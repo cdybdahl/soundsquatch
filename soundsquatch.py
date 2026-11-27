@@ -4285,8 +4285,28 @@ def playlist(pid):
                                    "art": t.get("artwork_track_id") or "", "remote_art": t.get("artwork_url") or "", "url": t.get("url") or ""} for t in got.get("playlisttracks_loop") or []]}
 
 
+SONG_URL = re.compile(r"^[a-z][a-z0-9+._-]{0,40}://\S{1,400}$")  # a song's address: a file, or a streaming service's (qobuz://N.flac)
+
+
+def song_urls(req):
+    """The addresses a request names (urls, or one url), only those that look like one."""
+    got = req.get("urls") if isinstance(req.get("urls"), list) else [req.get("url")]
+    return [u for u in got[:300] if isinstance(u, str) and SONG_URL.match(u)]
+
+
+def away_queue(req):
+    """Songs off the shelves by their addresses (an away album's), played next or at the end of the queue."""
+    player, urls = req.get("player") or PLAYER, song_urls(req)
+    if not lms_qobuz.PLAYER.match(player) or not urls:
+        return {"error": "nothing to queue"}
+    for u in (reversed(urls) if req.get("how") == "next" else urls):  # inserted last first, so they play in order
+        rpc(player, "playlist", "insert" if req.get("how") == "next" else "add", u)
+    return {"ok": True, "queued": len(urls)}
+
+
 def playlist_add(req):
-    """Adds an album's tracks, or one track, to a playlist (a new one when a name is given instead)."""
+    """Adds an album's tracks, one track, or songs by their addresses (off the shelves too) to a playlist (a new one when
+    a name is given instead)."""
     pid = req.get("playlist_id")
     if not pid and (req.get("name") or "").strip():
         made = rpc("", "playlists", "new", f"name:{req['name'].strip()[:100]}")
@@ -4298,7 +4318,7 @@ def playlist_add(req):
     elif req.get("track_id"):
         urls = [t.get("url") for t in rpc("", "titles", "0", "1", f"track_id:{int(req['track_id'])}", "tags:u").get("titles_loop") or []]
     else:
-        urls = [req.get("url")] if req.get("url") else []
+        urls = song_urls(req)
     for u in [u for u in urls if u]:
         rpc("", "playlists", "edit", "cmd:add", f"playlist_id:{pid}", f"url:{u}")
     return {"ok": True, "playlist_id": pid, "added": len([u for u in urls if u])}
@@ -6488,7 +6508,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-radio": artist_radio, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-radio": artist_radio, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:

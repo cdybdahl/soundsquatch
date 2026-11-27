@@ -879,7 +879,7 @@ VIEWS.away = function (el, arg) {
       if (t) t.outerHTML = `<p class="dim">${r.error === "no Qobuz" ? (isMA() ? `Not on your shelves, and Music Assistant has no streaming service to find it on.` : `Not on your shelves, and Lyrion has no ${SVC()} plugin to find it on.`) : r.error === "failed" ? `${SVC()} didn't answer. The squatch knocked twice.` : `${SVC()} doesn't have this one.`} <a href="#/search" data-act="findWork" data-v="${esc(artist + " " + title)}">Search for it</a></p>`;
       $(".aw-acts", el).hidden = true;
     } else {
-      t.outerHTML = `<div class="tracks${mag ? " mag-tracks" : ""}">${r.tracks.map(s => `<div class="trk" data-act="awayTrack" data-v="${s.k}"><span class="n">${s.n}</span><span class="tt">${esc(s.title)}</span></div>`).join("")}</div>`;
+      t.outerHTML = `<div class="tracks${mag ? " mag-tracks" : ""}">${r.tracks.map((s, i) => `<div class="trk" data-act="awayTrack" data-v="${s.k}"><span class="n">${s.n}</span><span class="tt">${esc(s.title)}</span><button class="trk-more" data-act="awayTrackMenu" data-v="${i}" aria-label="More">${icon("more")}</button></div>`).join("")}</div>`;
       const d = r.details, facts = [d.type && d.type !== "Album" ? d.type : "", r.year, d.label, d.genre, d.length ? d.length.replace(/^0:/, "") : ""].filter(Boolean);
       const f = $(".aw-facts", el); if (f) f.innerHTML = mag ? facts.filter(v => v !== r.year).map(esc).join(" &middot; ") + ` &middot; On ${SVC()}` : ["Not on your shelves"].concat(facts).map(esc).join(" &middot; ");
       const y = $(".aw-year", el); if (y && r.year) y.textContent = ", " + r.year;
@@ -2537,13 +2537,14 @@ function ctxOf(ctx) { // what the sheets need: artist, title, whether it's on th
   if (ctx.k === "away") { const r = (current && current.el.away) || {}; return { artist: r.artist || "", title: r.album || "", kept: !!r.kept, away: r }; }
   return Object.assign({ kept: !!ctx.lib || /^file:/.test(ctx.url || "") }, ctx, { title: ctx.album || "" });
 }
+const awayUrls = () => (((current && current.el.away) || {}).tracks || []).map(s => s.url).filter(Boolean); // the album off the shelves, song by song
 function addToSheet(ctx) {
   const c = ctxOf(ctx), row = (what, ic, words, off) => `<button class="btn ghost" data-act="addToDo" data-v="${what}" ${off ? "disabled" : ""}>${icon(ic)} ${words}</button>`;
   const streamed = ctx.k === "away" || (ctx.k === "np" && /^\w+:\/\/\d+\./.test(ctx.url || "") && !/^file:/.test(ctx.url || ""));
   const rows = [
     c.kept ? row("", "check", "In your library", true) : streamed ? row("library", "plus", "Your library") : "",
     ctx.k !== "np" ? row("next", "next_up", "Play next") + row("queue", "queue", "End of the queue") : "",
-    ctx.k === "album" || (ctx.k === "np" && +ctx.id > 0) ? row("playlist", "list", "A playlist…") : "",
+    ctx.k === "album" || (ctx.k === "np" && (+ctx.id > 0 || ctx.url)) || (ctx.k === "away" && awayUrls().length) ? row("playlist", "list", "A playlist…") : "",
     on("features", "stations") && c.artist ? row("station", "radio_plus", `A station <span class="dim">(${esc(splitArtist(c.artist))})</span>`) : "",
     ctx.k === "album" && A.cfg && A.cfg.have && A.cfg.have.listenlater ? row("later", "clock", "Listen Later") : "",
     !isMA() && (ctx.k === "album" || (ctx.k === "np" && ctx.url)) ? row("fav", "link", "Lyrion's Favorites") : ""].join("");
@@ -2801,6 +2802,24 @@ const ACT = {
     }).catch(() => toast("The server didn't answer"));
   },
   awayTrack: v => { const r = current && current.el.away; if (!r) return; inOrder().then(() => api("/api/away-play", { term: r.term, index: r.i, qid: r.qid || "", track: +v, how: "play", player: A.room })).then(() => { toast(`Playing in ${roomName(A.room)}`); setTimeout(poll, 800); }).catch(() => toast("The server didn't answer")); },
+  // a song off the shelves: what a song on them can do (by its address, which the service gives with the album's songs)
+  awayTrackMenu: v => {
+    const r = current && current.el.away, s = r && r.tracks[+v]; if (!s) return;
+    const b = (act, val, ic, words, ghost) => `<button class="btn${ghost ? " ghost" : ""}" data-act="${act}" data-v="${val}">${icon(ic)} ${words}</button>`;
+    openSheet(`<div data-away-track="${+v}"><div class="kicker">${esc(r.artist)}</div><h3>${esc(s.title)}</h3><div class="dim">${esc(r.album)}</div>
+      <div class="acts col">${b("awayTrackDo", "play", "play", "Spin from here")}${s.url ? b("awayTrackDo", "next", "next_up", "Spin it next", 1) + b("awayTrackDo", "queue", "queue", "Add to the queue", 1) + b("awayTrackDo", "playlist", "list", "Add to a playlist", 1) : ""}
+      <button class="btn ghost" data-act="banDo" data-v="track" data-artist="${esc(r.artist)}" data-title="${esc(s.title)}">${icon("ban")} Never play this track</button></div></div>`);
+  },
+  awayTrackDo: (v, t) => {
+    const r = current && current.el.away, s = r && r.tracks[+t.closest("[data-away-track]").dataset.awayTrack]; if (!s) return;
+    if (v === "playlist") { A.plUrls = [s.url]; return openPlaylistPicker("urls"); }
+    closeSheet();
+    if (v === "play") return ACT.awayTrack(String(s.k));
+    inOrder().then(() => api("/api/away-queue", { urls: [s.url], how: v, player: A.room })).then(o => {
+      if (o.error) return toast(o.error);
+      toast(v === "next" ? `${s.title} plays next` : `${s.title} is queued`); setTimeout(poll, 800);
+    }).catch(() => toast("The server didn't answer"));
+  },
   awayChip: (v, t, e) => { if (e) { e.preventDefault(); e.stopPropagation(); } const x = JSON.parse(v); toast("Starting it…");
     api("/api/away?" + new URLSearchParams({ artist: x[0], album: x[1], cover: x[2] || "", player: A.room || "" })).then(r => r.album_id ? ACT.playAlbum(String(r.album_id)) : r.term || r.qid ? inOrder().then(() => api("/api/qobuz", { action: "play", term: r.term || "", index: r.i, qid: r.qid || "", album: r.album, artist: r.artist, player: A.room })).then(() => { toast(`Spinning ${r.album} in ${roomName(A.room)}`); setTimeout(poll, 800); }) : toast(`${SVC()} doesn't have this one`)).catch(() => toast("The server didn't answer")); },
   newRelease: v => { const r = JSON.parse(v); if (r.qobuz) openQobuz({ artist: r.qobuz.artist, album: r.qobuz.album, cover: r.cover, i: r.qobuz.i, page: r.artist }); else location.hash = artistHref(r.artist); },
@@ -3147,6 +3166,7 @@ const ACT = {
   addToDo: (v, t) => {
     const holder = t.closest("[data-ctx]"), ctx = JSON.parse(holder.dataset.ctx), c = ctxOf(ctx);
     if (v === "station") return ACT.seedSheet(splitArtist(c.artist));
+    if (v === "playlist" && (ctx.k === "away" || (ctx.k === "np" && !(+ctx.id > 0)))) { A.plUrls = ctx.k === "away" ? awayUrls() : [ctx.url]; return openPlaylistPicker("urls"); }
     if (v === "playlist") return openPlaylistPicker((ctx.k === "album" ? "album:" : "track:") + (ctx.k === "album" ? c.id : ctx.id));
     closeSheet();
     if (ctx.k === "away") return ACT.awayAct(v === "library" ? "keep" : v, t);
@@ -3372,7 +3392,8 @@ const ACT = {
   plPick: (v, t) => {
     const what = t.closest("[data-what]").dataset.what.split(":"), body = { playlist_id: v ? +v : null };
     if (!v) { body.name = (prompt("Name the new playlist:") || "").trim(); if (!body.name) return; }
-    body[what[0] === "album" ? "album_id" : "track_id"] = +what[1];
+    if (what[0] === "urls") body.urls = A.plUrls || []; // songs off the shelves, by their addresses
+    else body[what[0] === "album" ? "album_id" : "track_id"] = +what[1];
     closeSheet();
     api("/api/playlist-add", body).then(r => { if (r.error) return toast(SERVER() + " wouldn't add it"); toast(`Added ${r.added} ${r.added === 1 ? "track" : "tracks"}${body.name ? " to " + body.name : ""}`); forgetPlaylists(); })
       .catch(() => toast(SERVER() + " didn't answer"));

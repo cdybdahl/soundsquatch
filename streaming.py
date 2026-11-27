@@ -107,13 +107,13 @@ class Qobuz:
                     "tracks": [], "details": {}, "year": "", "kept": False} if qid else None
         term, best, (item, name, img, path) = hit
         a, t = split(name)
-        entries = rpc(player, "qobuz", "items", "0", "100", f"item_id:{path}", f"search:{term}").get("loop_loop") or []
+        entries = rpc(player, "qobuz", "items", "0", "100", f"item_id:{path}", f"search:{term}", "want_url:1").get("loop_loop") or []  # each song's address (qobuz://N.flac): queued and kept in playlists as the shelves' are
         tracks, details = [], {}
         for n, x in enumerate(entries):
             nm = x.get("name") or ""
             if x.get("isaudio") and " by " in nm:
                 song = nm[:-len(" from " + t)] if nm.endswith(" from " + t) else nm.rsplit(" from ", 1)[0]
-                tracks.append({"n": len(tracks) + 1, "title": song.rsplit(" by ", 1)[0], "k": n})
+                tracks.append({"n": len(tracks) + 1, "title": song.rsplit(" by ", 1)[0], "k": n, "url": x.get("url") or ""})
             elif ": " in nm and nm.split(": ", 1)[0] in DETAILS:
                 details[DETAILS[nm.split(": ", 1)[0]]] = nm.split(": ", 1)[1]
         m = re.match(r"(\d+)/(\d+)/(\d{4})$", details.get("released", ""))
@@ -264,12 +264,12 @@ class Tidal:
             return None
         x, rid = found[best], self._album_id(found[best])
         a, t = self._name(x)
-        songs = rpc(player, "tidal_browse", "items", "0", "200", "type:album", f"id:{rid}").get("loop_loop") or []  # TRIAL
+        songs = rpc(player, "tidal_browse", "items", "0", "200", "type:album", f"id:{rid}", "want_url:1").get("loop_loop") or []  # TRIAL
         info = rpc(player, "tidal_info", "items", "0", "50", "type:album", f"id:{rid}", "menu:1").get("item_loop") or []
         facts = dict((y.get("text") or "").split(": ", 1) for y in info if y.get("type") == "text" and ": " in (y.get("text") or ""))
         return {"artist": a or artist, "album": t, "cover": self._cover(x), "term": term, "i": best,
                 "details": {k2: facts[k1] for k1, k2 in (("Duration", "length"), ("Year", "released")) if facts.get(k1)},
-                "tracks": [{"n": n + 1, "title": (s.get("name") or "").split("\n")[0], "k": n} for n, s in enumerate(y for y in songs if y.get("isaudio") or y.get("type") == "audio")],
+                "tracks": [{"n": n + 1, "title": (s.get("name") or "").split("\n")[0], "k": n, "url": s.get("url") or ""} for n, s in enumerate(y for y in songs if y.get("isaudio") or y.get("type") == "audio")],
                 "year": facts.get("Year", ""), "kept": any("Remove from TIDAL favorites" in (y.get("text") or "") for y in info)}
 
     def play_release(self, term, i, track, how, player, qid=None):

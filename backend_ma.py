@@ -389,6 +389,9 @@ def lms(pid, cmd):
         if head == "titles" and tagged.get("track_id") and int(tagged["track_id"]) in _uris:  # one song, by our number for it
             t = c.call("music/item_by_uri", uri=_uris[int(tagged["track_id"])]) or {}
             return {"count": 1, "titles_loop": [_track_row(t)]} if t else {}
+        if head == "playlist" and len(plain) > 2 and plain[1] in ("add", "insert") and "://" in plain[2]:  # a song by its address (one off the shelves): next, or at the end
+            c.call("player_queues/play_media", queue_id=pid, media=plain[2], option="add" if plain[1] == "add" else "next")
+            return {}
         if head == "playlist" and len(plain) > 2 and plain[1] == "play" and plain[2].startswith("http"):  # an address (the turntable's live stream)
             c.call("player_queues/play_media", queue_id=pid, media=plain[2], option="replace")
             return {}
@@ -670,7 +673,7 @@ class Service:
         secs = sum(int(s.get("duration") or 0) for s in songs)
         return {"artist": (a.get("artists") or [{}])[0].get("name", artist), "album": a.get("name") or title, "cover": picture(a), "term": term, "i": best,
                 "details": {"length": f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}" if secs else ""},
-                "tracks": [{"n": s.get("track_number") or n + 1, "title": s.get("name") or "", "k": n} for n, s in enumerate(songs)],
+                "tracks": [{"n": s.get("track_number") or n + 1, "title": s.get("name") or "", "k": n, "url": s.get("uri") or ""} for n, s in enumerate(songs)],
                 "year": a.get("year") or "", "kept": a.get("provider") == "library" or any(m.get("in_library") for m in a.get("provider_mappings") or [])}
 
     def play_release(self, term, i, track, how, player, qid=None):
