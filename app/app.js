@@ -416,7 +416,7 @@ const markAt = t => { const el = t.closest(".mk"), i = el.dataset.mark.indexOf("
 
 /* ───────────────────────── pieces ───────────────────────── */
 // a page still waiting on what it needs: the picture disc turning at 33⅓ in the middle of it
-const gathering = cls => `<div class="gather ${cls || ""}"><img src="disc.png" alt=""><p>Squatch is gathering the details&hellip;</p></div>`;
+const gathering = (cls, words) => `<div class="gather ${cls || ""}"><img src="disc.png" alt=""><p>${words || "Squatch is gathering the details"}&hellip;</p></div>`;
 // the disc as a hype sticker on a cover's corner: the album has a take captured from the turntable
 const capSticker = a => a[9] === "joining" ? `<span class="joining-tag">Joining</span>` : a[9] === "vinyl" || (a[10] || []).some(v => v[5] === "vinyl") ? `<img class="cap-sticker" src="disc-128.png" alt="Captured from vinyl" title="Captured from your vinyl">` : "";
 function albumCard(a, cls) {
@@ -853,20 +853,22 @@ VIEWS.away = function (el, arg) {
   const artist = x[0] || "", title = x[1] || "", mag = magOn(), more = artist ? albumsBy(artist).filter(a => !a.archive) : [];
   const art = c => c ? `<img src="${esc(pic(c, 800))}" alt="">` : `<div class="noart big sq" title="No cover found yet">${icon("squatch")}</div>`;
   const acts = big => (big ? `<button class="btn" data-act="awayAct" data-v="play">${icon("play")} Spin it</button>` : `<button class="al-spin" data-act="awayAct" data-v="play">${icon("play")} Spin it</button>`) + addToBtn({ k: "away" }, big) + banBtn({ k: "away" }, big);
-  const rows = `<div class="tracks loading-rows">${"<div class='trk ph'></div>".repeat(8)}</div>`;
+  const wait = gathering("small", "The squatch is quietly gathering the details"); // while the service (the tracks) and Wikipedia (the story) are asked
+  const rows = `<div class="tracks loading-rows">${wait}</div>`;
+  const storyWait = mag ? `<div class="aw-story mag-body mag-review"><div class="mag-dept">The story</div>${wait}</div>` : `<div class="aw-story sec review"><div class="kicker">About the record</div>${wait}</div>`;
   const by = artist ? `<a href="${artistHref(artist)}">${esc(artist)}</a>` : "";
   el.innerHTML = mag ? `<article class="mag mag-al">${magRun("The Records")}
     <div class="al-open"><figure class="mag-cover"><div class="album-art">${art(x[2])}</div></figure>
       <div class="al-head"><div class="mag-dept">Not on your shelves</div><h1 class="mag-head mag-head-album">${esc(title)}</h1>
         <p class="mag-deck mag-album-deck">${by ? "By " + by : ""}<span class="aw-year"></span>.</p><div class="mag-by aw-facts"></div>
         <div class="al-acts aw-acts">${acts(false)}</div></div></div>
-    <div class="al-body"><div class="al-main"><div class="mag-dept">The tracks</div>${rows}<div class="aw-story"></div></div>
+    <div class="al-body"><div class="al-main"><div class="mag-dept">The tracks</div>${rows}${storyWait}</div>
     <aside class="al-aside">${more.length ? `<div class="mag-recs"><div class="ff-h">On your shelves</div>${more.map(a => `<a class="mr" href="${albumHref(a[0])}"><img loading="lazy" src="${cover(a[4], 150)}" alt=""><span class="y">${a[3] || "&mdash;"}</span><b>${esc(a[1])}</b></a>`).join("")}</div>` : ""}</aside></div></article>`
     : `${pageBar(esc(title || "Album"), ["Not on your shelves", esc(artist)], "", true)}<div class="album-bg">${x[2] ? `<img src="${esc(pic(x[2], 150))}" alt="">` : ""}</div><div class="album">
     <div class="album-art">${art(x[2])}</div>
     <div class="album-head"><div class="kicker al-kick aw-facts">Not on your shelves</div><h1 class="al-title">${esc(title)}</h1><div class="byline">${by.replace("<a ", `<a class="by al-by" `)}</div>
       <div class="acts aw-acts">${acts(true)}</div>${rows}</div></div>
-    <div class="aw-story"></div>${more.length ? section("Already on your shelves", "More by " + esc(artist), shelf(more.map(a => albumCard(a)))) : ""}`;
+    ${storyWait}${more.length ? section("Already on your shelves", "More by " + esc(artist), shelf(more.map(a => albumCard(a)))) : ""}`;
   const img = $(".album-art img", el); if (img) tint(img, el);
   api("/api/away?" + new URLSearchParams({ artist: artist, album: title, cover: x[2] || "", player: A.room || "" })).then(r => {
     if (!el.isConnected) return;
@@ -887,11 +889,12 @@ VIEWS.away = function (el, arg) {
     }
     return api("/api/review?" + new URLSearchParams({ artist: r.artist || artist, album: r.album || title }));
   }).then(rv => {
-    const box = $(".aw-story", el); if (!rv || !box || !el.isConnected) return;
-    const review = paras(rv.review || "");
-    if (review.length) box.outerHTML = mag ? `<div class="mag-body mag-review"><div class="mag-dept">The story</div>${folded(review, 3, artist)}<div class="credit">From Wikipedia</div></div>`
+    const box = $(".aw-story", el); if (!box || !el.isConnected) return;
+    const review = paras((rv && rv.review) || "");
+    if (!review.length) return box.remove(); // nothing written about it: the place it held goes
+    box.outerHTML = mag ? `<div class="mag-body mag-review"><div class="mag-dept">The story</div>${folded(review, 3, artist)}<div class="credit">From Wikipedia</div></div>`
       : `<section class="sec review"><div class="kicker">About the record</div>${folded(review, 3, artist)}<div class="credit">From Wikipedia</div></section>`;
-  }).catch(() => { const t = $(".tracks.loading-rows", el); if (t) t.outerHTML = `<p class="dim">${SVC()} didn't answer. The squatch knocked twice.</p>`; });
+  }).catch(() => { const t = $(".tracks.loading-rows", el), b = $(".aw-story", el); if (t) t.outerHTML = `<p class="dim">${SVC()} didn't answer. The squatch knocked twice.</p>`; if (b) b.remove(); });
 };
 /* ───────────────────────── an artist ───────────────────────── */
 VIEWS.artist = function (el, name) {
@@ -1350,7 +1353,7 @@ VIEWS.album = function (el, id) {
       ${title ? `<div class="al-marks">${albumStars(a)}</div>` : ""}
       <div class="acts"><button class="btn" data-act="playAlbum" data-v="${a[0]}">${icon("play")} Spin it</button>${title ? addToBtn({ k: "album", id: a[0] }, true) + moreOfBtn({ k: "album", id: a[0] }, true) + banBtn({ k: "album", id: a[0] }, true) : ""}</div>
       <div class="tracks loading-rows">${"<div class='trk ph'></div>".repeat(8)}</div></div></div>
-    <div id="al-review"></div><div id="al-credits"></div><div id="al-plays"></div><div id="al-sounds"></div>
+    <section class="sec review" id="al-review"><div class="kicker">About the record</div>${gathering("small", "The squatch is quietly gathering the details")}</section><div id="al-credits"></div><div id="al-plays"></div><div id="al-sounds"></div>
     ${more.length ? section("Also on your shelves", "More by " + esc(artist), shelf(more.map(x => albumCard(x)))) : ""}<div id="al-sim"></div>`;
   const img = $(".album-art img", el); if (img) tint(img, el);
   if (title) lrFill(el, a[0]);
