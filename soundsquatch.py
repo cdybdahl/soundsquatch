@@ -75,7 +75,7 @@ import genres as house_genres  # noqa: E402
 import turntable  # noqa: E402
 from PIL import Image  # noqa: E402  (python3-pil, already on the server)
 
-LMS = os.environ.get("LMS_URL", "http://127.0.0.1:9000")  # where it looks first; found on the network when not there (find_lms)
+LMS = os.environ.get("LMS_URL", "http://127.0.0.1:9000")  # where it looks first; found on the network when not there (find_lms). LMS_URL is deprecated (Settings holds the address); kept so a house that set it starts as before
 BIND = os.environ.get("MUSIC_APP_BIND", "0.0.0.0")
 PORT = int(os.environ.get("MUSIC_APP_PORT", "8097"))
 APP = os.path.join(HERE, "app")
@@ -255,7 +255,9 @@ def find_lms():
 
 def reach_lms():
     """At the start: Lyrion where the settings say, else where it is found; a found address is kept in the settings. An
-    address the house set itself (in Settings, or LMS_URL) is kept even when Lyrion isn't answering there (it may only be starting)."""
+    address the house set itself in Settings is kept even when Lyrion isn't answering there (it may only be starting)."""
+    if os.environ.get("LMS_URL") and os.environ["LMS_URL"].rstrip("/") != LMS:  # deprecated: it only gives a first start its address
+        print(f"LMS_URL ({os.environ['LMS_URL']}) is not used: Lyrion's address is the one in Settings ({LMS}). Take the line out of compose.yaml", flush=True)
     try:
         rpc("", "serverstatus", "0", "0", timeout=5)
         return
@@ -263,8 +265,8 @@ def reach_lms():
         return  # it's there (asking for a password, say): the first screen asks for what it wants
     except Exception:
         pass
-    if settings.get("found_by_hand") or os.environ.get("LMS_URL"):
-        return  # an address the house gave (here or in compose's LMS_URL): Lyrion may only be starting, as it is after a reboot
+    if settings.get("found_by_hand"):
+        return  # an address the house gave: Lyrion may only be starting, as it is after a reboot
     found = find_lms()
     if found and found != LMS:
         save_settings({"connections": {"lms_url": found}, "found": True})

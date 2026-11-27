@@ -88,7 +88,9 @@ Everything works meanwhile, and pages fill in as it goes (Discover says how far 
 and after that only new albums are looked up.
 
 On **Docker Desktop** (a Mac or Windows PC), follow the note in `compose.yaml` first: Docker Desktop doesn't share the
-host's network by default, so Soundsquatch publishes its port and is told Lyrion's address instead of finding it.
+host's network by default, so Soundsquatch publishes its port and asks for Lyrion's address on the first screen instead of finding it.
+Lyrion's address lives in Settings, not in `compose.yaml`: an `LMS_URL` line there is no longer needed (it only ever gave the
+first start its address, and was ignored once one was saved).
 
 Open `http://<that machine>:8097` on an iPad, a phone or a browser. Soundsquatch finds Lyrion by itself, the way
 players do. If it can't, it asks for Lyrion's address on the first screen, and for a username and password if Lyrion has password
