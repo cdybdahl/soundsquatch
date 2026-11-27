@@ -1194,7 +1194,7 @@ VIEWS.front = function (el) {
     const frontBody = body.join("\n");
     el.innerHTML = `<article class="mag fp">
       <header class="fp-plate"><div class="fp-line"><span>Vol. 1 &middot; No. ${issue} &middot; ${edition()}</span><span>${esc(date)}</span><span>${A.albums.length.toLocaleString()} records on the shelves</span></div>
-        <h1>Sound<em>squatch</em></h1><div class="fp-line fp-tag"><span>Your music, connected.</span><button class="mast-search" data-act="searchOpen" aria-label="Search">${icon("search")}</button></div></header>
+        <h1>Sound<em>squatch</em></h1><div class="fp-line fp-tag"><a class="fp-gear" href="#/settings" aria-label="Settings">${icon("gear")}</a><span>Your music, connected.</span><button class="mast-search" data-act="searchOpen" aria-label="Search">${icon("search")}</button></div></header>
       <div class="fp-top">${lead ? story(lead, true) : `<p class="dim">No stories today.</p>`}<div class="fp-also">${rest.map(x => story(x, false)).join("")}
         <div class="fp-lucky"><button data-act="surprise">${icon("dice")} A record at random</button><button data-act="pickArtist">${icon("person")} An artist at random</button></div></div></div>
       ${picked || A.heroPick ? `<div class="fp-back"><button data-act="heroBack">Back to today's paper</button></div>` : ""}

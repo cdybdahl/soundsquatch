@@ -1051,6 +1051,10 @@ html.mag .mast-line span { letter-spacing: .24em; }
 .fp-plate h1 em { font-weight: 400; color: var(--accent); }
 .fp-tag { border-bottom: 0; justify-content: center; position: relative; font: italic 600 17px var(--display); letter-spacing: 0; text-transform: none; }
 .fp-tag .mast-search { position: absolute; right: 0; width: 34px; height: 34px; }
+/* the phone's way to Settings (its tabs have no room for it; the rail has it on wider screens), across from the search */
+.fp-gear { display: none; position: absolute; left: 0; top: 50%; margin-top: -17px; width: 34px; height: 34px; border-radius: 17px; border: 1px solid var(--rule); color: var(--ink); align-items: center; justify-content: center; }
+.fp-gear .ic { width: 18px; height: 18px; }
+@media (max-width: 760px) { .fp-gear { display: flex; } .fp-tag .mast-search { top: 50%; margin-top: -17px; } }
 .fp-top { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 40px; margin-top: 30px; }
 .fp-story figure { margin: 0 0 14px; }
 .fp-story figure img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; box-shadow: 0 0 0 1px rgba(236, 228, 214, .18); }
