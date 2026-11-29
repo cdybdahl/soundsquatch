@@ -1,20 +1,19 @@
-"""Whose album is it: album_people, which puts each album on the pages of the artists Lyrion credits on it.
+"""Whose album is it: album_people must put each album on artists' pages exactly as Lyrion does (and so Material):
+Slim/Menu/BrowseLibrary/Releases.pm in Lyrion 9.1. Nothing more, nothing less.
 
-The rule is Lyrion's (what Material shows), nothing guessed:
-  - album artists tagged: the album is theirs, each as Lyrion lists them (one tag naming several as one, "A & B", is
-    one artist of that name); everyone else credited on it appears on it;
-  - no album artist tagged: it is the artist's on half its songs or more; anyone on fewer appears on it;
-  - every artist credited on an album is one or the other, so it is the house's on their page, never shown as the
-    streaming service's (the QOBUZ copy);
-  - a credit joining artists Lyrion also lists on their own ("Brian Eno & Jon Hassell" on the album and every song):
-    each appears on it, else their page would show the house's record as the service's.
+Lyrion's rule, as its roles come in each song's credits:
+  - an album is its album artists' own (ALBUMARTIST), each as Lyrion lists them: one tag naming several as one
+    ("A & B") is one artist of that name;
+  - with no album artist tagged, it is the own of every artist credited as its songs' artist (ARTIST), however few
+    songs they are on;
+  - anyone credited only as a track artist (TRACKARTIST: a song's artist on an album with an album artist) or as the
+    band appears on it (Lyrion's Appearances);
+  - an artist Lyrion doesn't credit on it (only named within a joined credit) is not on it at all.
 
-Regressions this guards against:
-  - 0.15.0 (7d6c3d7): an album by two artists showed as the house's under one and QOBUZ under the other.
-  - 0.15.1 (2f6ed17): a guest on every song of an album with an album artist tagged is not its artist.
-  - 0.15.1 again (reported after a wipe and rescan): a duet album tagged "A & B" was QOBUZ on B's page.
+Regressions this guards against: 0.15.0 (7d6c3d7) and 0.15.1 (2f6ed17, d4f81c7, a07eb33) each had a rule of their own
+(half the songs, names taken apart); a tester found duet albums wrong after a rescan.
 
-Run: python3 tests/test_album_people.py (check.py runs it too)."""
+Run: python3 tests/test_album_people.py (check.py runs it too, and install.sh stops if it fails)."""
 import os
 import sys
 import tempfile
@@ -24,64 +23,49 @@ os.environ.setdefault("SOUNDSQUATCH_DATA", tempfile.mkdtemp())
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import soundsquatch as ss  # noqa: E402
 
-PEOPLE = {"1": "Alpha", "2": "Beta", "3": "Alpha & Beta", "4": "Alpha, Beta", "5": "Alpha feat. Beta", "6": "Gamma", "7": "Gamma & Delta"}
+PEOPLE = {"1": "Alpha", "2": "Beta", "3": "Alpha & Beta", "6": "Gamma"}
 
 
-def songs(album, n, artist=(), albumartist=()):
-    """n songs of an album, each tagged with these artist and album artist ids, as Lyrion's titles list has them."""
-    return [{"album_id": album, "artist_ids": ",".join(artist), "albumartist_ids": ",".join(albumartist)} for _ in range(n)]
-
-
-def people(albums, tracks):
-    ss.rpc = lambda player, *cmd, **kw: {"artists_loop": [{"id": int(i), "artist": n} for i, n in PEOPLE.items()]}
-    return ss.album_people(albums, tracks)
+def songs(n, albumartist=(), artist=(), trackartist=(), band=()):
+    """n songs of album 10, credited by role as Lyrion's titles list has them (tags:S)."""
+    return [{"album_id": 10, "albumartist_ids": ",".join(albumartist), "artist_ids": ",".join(artist),
+             "trackartist_ids": ",".join(trackartist), "band_ids": ",".join(band)} for _ in range(n)]
 
 
 class AlbumPeople(unittest.TestCase):
-    def check(self, shelf_artist, tracks, by, appears_on=()):
-        joint, appears = people([[10, "The Record", shelf_artist]], tracks)
-        self.assertEqual(sorted(joint.get(10, [])), sorted(by), "whose album it is besides the shelves' artist")
+    def check(self, shelf_artist, tracks, own, appears_on):
+        ss.rpc = lambda player, *cmd, **kw: {"artists_loop": [{"id": int(i), "artist": n} for i, n in PEOPLE.items()]}
+        joint, appears = ss.album_people([[10, "The Record", shelf_artist]], tracks)
+        self.assertEqual(sorted(joint.get(10, [])), sorted(own), "whose own album it is besides the shelves' artist")
         self.assertEqual(sorted(w for w, ids in appears.items() if 10 in ids), sorted(ss.key(w) for w in appears_on), "who appears on it")
-        # never QOBUZ: every artist credited on it, other than the shelves' own, is its artist or appears on it
-        credited = {PEOPLE[i] for t in tracks for i in (t["artist_ids"] + "," + t["albumartist_ids"]).split(",") if i}
-        for who in credited - {shelf_artist}:
-            self.assertTrue(who in by or ss.key(who) in [ss.key(w) for w in appears_on], f"{who} is credited on it but it isn't on their page")
 
-    # album artists tagged as Lyrion lists them (a multi-valued tag, or split by Lyrion's split characters)
-    def test_two_album_artists_tagged(self):
-        self.check("Alpha", songs(10, 10, artist=("1", "2"), albumartist=("1", "2")), by=["Beta"])
+    # album artists tagged as separate values (a multi-valued tag, or split by Lyrion's split characters)
+    def test_two_album_artists(self):
+        self.check("Alpha", songs(10, albumartist=("1", "2"), trackartist=("1", "2")), own=["Beta"], appears_on=[])
 
-    # the report: one album artist tag naming both. Lyrion's artist is "Alpha & Beta"; Alpha and Beta appear on it
-    # (owned on their pages, under Appears on), as Material shows it
-    def test_album_artist_joined_with_ampersand(self):
-        self.check("Alpha & Beta", songs(10, 10, artist=("1", "2"), albumartist=("3",)), by=[], appears_on=["Alpha", "Beta"])
+    # the report: one album artist tag naming both. Lyrion's album artist is "Alpha & Beta"; Alpha and Beta, credited
+    # as its songs' track artists, are under Appearances
+    def test_joined_album_artist_with_separate_track_artists(self):
+        self.check("Alpha & Beta", songs(10, albumartist=("3",), trackartist=("1", "2")), own=[], appears_on=["Alpha", "Beta"])
 
-    def test_album_artist_joined_with_comma(self):
-        self.check("Alpha, Beta", songs(10, 10, artist=("1", "2"), albumartist=("4",)), by=[], appears_on=["Alpha", "Beta"])
-
-    def test_album_artist_joined_with_feat(self):
-        self.check("Alpha feat. Beta", songs(10, 10, artist=("1", "2"), albumartist=("5",)), by=[], appears_on=["Alpha", "Beta"])
-
-    # 0.15.1's rule: a guest on every song of an album with its album artist tagged appears on it, it isn't theirs
-    def test_guest_on_every_song_of_a_tagged_album(self):
-        self.check("Alpha", songs(10, 10, artist=("1", "6"), albumartist=("1",)), by=[], appears_on=["Gamma"])
-
-    def test_guest_on_a_few_songs_of_a_tagged_album(self):
-        self.check("Alpha", songs(10, 8, artist=("1",), albumartist=("1",)) + songs(10, 2, artist=("2",), albumartist=("1",)), by=[], appears_on=["Beta"])
-
-    # the joined credit, nobody credited apart: each appears on it (0.15.0's QOBUZ under the other name)
+    # only the joined name credited anywhere: Lyrion puts it on neither Alpha's nor Beta's page
     def test_joined_credit_only(self):
-        self.check("Alpha & Beta", songs(10, 10, artist=("3",), albumartist=("3",)), by=[], appears_on=["Alpha", "Beta"])
+        self.check("Alpha & Beta", songs(10, albumartist=("3",), artist=("3",)), own=[], appears_on=[])
 
-    def test_joined_credit_of_someone_unknown_alone(self):  # "Gamma & Delta": Delta isn't an artist of their own here
-        self.check("Gamma & Delta", songs(10, 10, artist=("7",), albumartist=("7",)), by=[], appears_on=[])
+    # a guest on every song of an album with an album artist: a track artist, under Appearances
+    def test_guest_on_every_song(self):
+        self.check("Alpha", songs(10, albumartist=("1",), trackartist=("6",)), own=[], appears_on=["Gamma"])
 
-    # no album artist tagged: the artist on half its songs or more is its artist; fewer, a guest
-    def test_untagged_half_the_songs(self):
-        self.check("Alpha", songs(10, 5, artist=("1",)) + songs(10, 5, artist=("2",)), by=["Beta"])
+    def test_guest_on_one_song(self):
+        self.check("Alpha", songs(9, albumartist=("1",)) + songs(1, albumartist=("1",), trackartist=("6",)), own=[], appears_on=["Gamma"])
 
-    def test_untagged_guest(self):
-        self.check("Alpha", songs(10, 9, artist=("1",)) + songs(10, 1, artist=("1", "6")), by=[], appears_on=["Gamma"])
+    # no album artist: every artist credited as a song's artist has it as their own, on however few songs
+    def test_untagged_every_song_artist_is_its_artist(self):
+        self.check("Alpha", songs(9, artist=("1",)) + songs(1, artist=("2",)), own=["Beta"], appears_on=[])
+
+    # the band: Lyrion's Band group, an appearance here
+    def test_band(self):
+        self.check("Alpha", songs(10, albumartist=("1",), band=("6",)), own=[], appears_on=["Gamma"])
 
 
 if __name__ == "__main__":

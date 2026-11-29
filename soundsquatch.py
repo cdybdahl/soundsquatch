@@ -1708,64 +1708,40 @@ CREDITED_ROLES = ("albumartist", "artist", "trackartist", "band")  # who plays i
 
 
 def album_people(albums, tracks):
-    """Every artist on each album, as Lyrion credits them (as Material shows them): the ones it is by and the ones who
-    appear on it, nothing guessed. An album whose songs are tagged with album artists is by those, each as Lyrion lists
-    them (a tag naming several as one, "A & B", is one artist of that name, as in Lyrion); everyone else credited on
-    it appears on it. An album with no album artist tagged is by anyone the artist on half its songs or more; an
-    artist on fewer appears on it (a guest, a featured singer). Every artist credited on an album is one or the
-    other, so it is theirs on their page, never the streaming service's. Returns ({album id: [the others it is by]},
-    {artist key: [album ids they appear on]}), the album's own artist (the shelves') left out of both."""
+    """Every artist on each album, exactly as Lyrion credits them (Slim/Menu/BrowseLibrary/Releases.pm, what Material
+    shows on an artist's page): an album is its album artists' own; with no album artist tagged, it is the own of
+    every artist credited as its songs' artist; anyone credited only as a track artist or the band appears on it.
+    Nothing guessed: no share of its songs, no names taken apart (an artist credited only within "A & B" is not on
+    it, as in Lyrion). Returns ({album id: [the others it is by]}, {artist key: [album ids they appear on]}), the
+    album's own artist (the shelves') left out of both."""
     names = {}
     try:
         for c in rpc("", "artists", "0", "100000", timeout=60).get("artists_loop") or []:
             names[str(c["id"])] = c.get("artist") or ""
     except Exception:
         return {}, {}
-    of = {}  # Lyrion album id → (tracks, {contributor id: songs as an artist}, {album artist ids})
+    of = {}  # Lyrion album id → {role: contributor ids}: album artists, artists (its songs'), track artists, bands
     for t in tracks:
-        aid = str(t.get("album_id"))
-        n, plays, leads = of.setdefault(aid, [0, Counter(), set()])
-        of[aid][0] = n + 1
-        for role in ("artist", "trackartist", "band"):
-            for i in str(t.get(role + "_ids") or "").split(","):
-                if i:
-                    plays[i] += 1
-        for i in str(t.get("albumartist_ids") or "").split(","):
-            if i:
-                leads.add(i)
+        roles = of.setdefault(str(t.get("album_id")), {"albumartist": set(), "artist": set(), "trackartist": set(), "band": set()})
+        for role, ids in roles.items():
+            ids.update(i for i in str(t.get(role + "_ids") or "").split(",") if i)
     bare = lambda n: re.sub(r"[^a-z0-9]", "", key(n))  # "June Of '44" and "June Of 44" are one band
-    known = {key(v): v for v in names.values() if v}
     joint, appears = {}, {}
     for e in albums:
         main = bare(e[2])
-        ids = [str(e[0])] + [str(v[0]) for v in (e[10] if len(e) > 10 and e[10] else [])]
-        total, plays, leads = 0, Counter(), set()
-        for i in ids:
-            n, p, l = of.get(i, (0, Counter(), set()))
-            total, plays, leads = total + n, plays + p, leads | l
-        by = [names[i] for i in leads if names.get(i)]  # album artists tagged: they are its artists (Lyrion's rule)
-        if not leads:  # untagged: anyone on half its songs
-            by += [names[i] for i, n in plays.items() if names.get(i) and total and n >= total / 2]
-        seen = set()
-        by = [n for n in by if bare(n) != main and key(n) not in NOT_ARTISTS and not (bare(n) in seen or seen.add(bare(n)))]
+        roles = {"albumartist": set(), "artist": set(), "trackartist": set(), "band": set()}
+        for i in [str(e[0])] + [str(v[0]) for v in (e[10] if len(e) > 10 and e[10] else [])]:
+            for role, ids in of.get(i, {}).items():
+                roles[role] |= ids
+        own = roles["albumartist"] or roles["artist"]  # its album artists; with none, its songs' artists (Lyrion's main releases)
+        others = (roles["artist"] | roles["trackartist"] | roles["band"]) - own  # Lyrion's Appearances (and Band)
+        ok = lambda i: names.get(i) and bare(names[i]) != main and key(names[i]) not in NOT_ARTISTS
+        by = sorted({names[i] for i in own if ok(i)})
         if by:
             joint[e[0]] = by
-        for i, n in plays.items():
-            who = names.get(i)
-            if who and total and bare(who) != main and bare(who) not in seen and key(who) not in NOT_ARTISTS:  # everyone else credited
-                appears.setdefault(key(who), []).append(e[0])
-                seen.add(bare(who))
-        # a name Lyrion credits that joins artists it also lists on their own ("Brian Eno & Jon Hassell", credited on the
-        # album and every song so): each appears on it, the house's on their page and not the streaming service's. Not
-        # their own record: Lyrion credits the pair
-        for credit in {e[2]} | {names[i] for i in set(plays) | leads if names.get(i)}:
-            parts = re.split(r"\s+(?:&|and|with|x)\s+", credit)
-            if len(parts) > 1 and all(key(p) in known for p in parts):
-                for p in parts:
-                    who = known[key(p)]
-                    if bare(who) != main and bare(who) not in seen and key(who) not in NOT_ARTISTS:
-                        appears.setdefault(key(who), []).append(e[0])
-                        seen.add(bare(who))
+        for i in others:
+            if ok(i) and names[i] not in by:
+                appears.setdefault(key(names[i]), []).append(e[0])
     return joint, appears
 
 

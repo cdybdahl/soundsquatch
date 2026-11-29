@@ -349,7 +349,7 @@ function shelfName(n) { const info = A.artistInfo && A.artistInfo.get(ak(n)); re
 const onShelves = name => A.artistInfo.has(ak(name));
 // the albums an artist appears on (a guest, a song on a compilation), newest first; their own albums left out
 // the others an album is by (beside the shelves' artist), each a link: " & Angel Olsen"
-const alsoBy = (a, cls) => ((A.joint || {})[a[0]] || []).filter(n => norm(n) !== norm(a[2])).map(n => ` &amp; <a ${cls ? `class="${cls}" ` : ""}href="${artistHref(n)}">${esc(n)}</a>`).join("");
+const alsoBy = (a, cls) => (/^various( artists?)?$/i.test(String(a[2]).trim()) ? [] : (A.joint || {})[a[0]] || []).filter(n => norm(n) !== norm(a[2])).map(n => ` &amp; <a ${cls ? `class="${cls}" ` : ""}href="${artistHref(n)}">${esc(n)}</a>`).join("");
 const appearsOn = name => (A.appears && A.appears.get(ak(name)) || []).filter(a => albumsBy(name).indexOf(a) < 0).slice().sort((a, b) => (b[3] || 0) - (a[3] || 0));
 const albumsBy = name => (A.byArtist.get(ak(name)) || []).slice().sort((a, b) => (a[3] || 9999) - (b[3] || 9999));
 
