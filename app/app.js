@@ -925,7 +925,7 @@ VIEWS.artist = function (el, name) {
       <div class="cols"><article class="story">${p.partial && !text ? `<p class="dim">The world hide-and-seek champion squatch is searching for their story&hellip;</p>` : folded(paras(text), 2, realName)}
         ${(p.qobuz || p.wiki) && has("mai") ? `<button class="more-story" data-act="story" data-v="${esc(realName)}">Wikipedia's full story</button><div class="full-story"></div>` : ""}
         ${p.wiki && p.wiki.url ? `<div class="credit">Sources: ${p.qobuz && p.qobuz.name ? (p.qobuz.service === "tidal" ? "TIDAL, " : "Qobuz, ") : ""}Wikipedia${p.mb && p.mb.mbid ? ", MusicBrainz" : ""}</div>` : ""}</article>
-      <aside class="side">${heard.plays ? `<div class="box"><div class="kicker">The listening log</div><div class="stat"><b>${heard.plays}</b> plays, <b>${heard.finished}</b> heard through${heard.skipped ? `, <b>${heard.skipped}</b> skipped early` : ""}</div>${heard.last ? `<div class="dim">last ${new Date(heard.last * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</div>` : ""}</div>` : ""}
+      <aside class="side">${topSongs(realName, false)}${heard.plays ? `<div class="box"><div class="kicker">The listening log</div><div class="stat"><b>${heard.plays}</b> plays, <b>${heard.finished}</b> heard through${heard.skipped ? `, <b>${heard.skipped}</b> skipped early` : ""}</div>${heard.last ? `<div class="dim">last ${new Date(heard.last * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</div>` : ""}</div>` : ""}
         ${Object.keys(rels).map(w => `<div class="box"><div class="kicker">${esc(w.charAt(0).toUpperCase() + w.slice(1))}</div>${rels[w].slice(0, 12).map(r => `<a class="rel-name ${onShelves(r.name) ? "own" : ""}" href="${artistHref(r.name)}">${esc(r.name)}${r.begin ? ` <span>${r.begin}${r.end ? "–" + r.end : ""}</span>` : ""}</a>`).join("")}</div>`).join("")}
         ${p.mb && p.mb.homepage ? `<div class="box"><div class="kicker">Elsewhere</div><div class="dim">${esc(p.mb.homepage.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</div></div>` : ""}</aside></div>
       ${discography(mine, shows, p, realName)}
@@ -954,6 +954,31 @@ VIEWS.artist = function (el, name) {
 };
 // the house's 1001 Albums project: today's album, large, with how far the project has come; on the shelves it's
 // theirs (its page, played from there), else its page from the streaming service
+/* an artist's three best-known songs (the service's most played): each plays on a tap, its ⋯ the rest; the house's own
+   copy where the shelves have it. Fetched once a visit; the place held meanwhile, and gone when there are none */
+const topKept = new Map();
+function topSongs(name, mag) {
+  const k = norm(name), got = topKept.get(k);
+  if (got === undefined) {
+    topKept.set(k, null);
+    api("/api/top-songs?" + new URLSearchParams({ name: name, player: A.room || "" })).then(r => { topKept.set(k, r.songs || []); fillTop(k); })
+      .catch(() => { topKept.set(k, []); fillTop(k); });
+  }
+  if (got && !got.length) return "";
+  return `<div class="top-songs ${mag ? "mag-recs" : "box"}" data-k="${esc(k)}" data-name="${esc(name)}">${mag ? `<div class="ff-h">Best known</div>` : `<div class="kicker">Best known</div>`}${got ? topRows(k, got) : gathering("small", "The squatch is humming the hits")}</div>`;
+}
+const topArt = t => { const a = t.mine && A.byId.get(t.album_id); return a ? cover(a[4], 150) : t.cover ? pic(t.cover, 160) : ""; }; // the shelves' cover for the house's own copy
+const topRows = (k, songs) => songs.map((t, i) => `<div class="ts" data-act="topPlay" data-v="${esc(k)}:${i}">${topArt(t) ? `<img loading="lazy" src="${esc(topArt(t))}" alt="">` : `<span class="noart"></span>`}
+  <span class="ts-w"><b>${esc(t.title)}</b><em>${esc(t.album)}${t.mine ? " &middot; on your shelves" : ""}</em></span><button class="trk-more" data-act="topMenu" data-v="${esc(k)}:${i}" aria-label="More">${icon("more")}</button></div>`).join("");
+function fillTop(k) {
+  const songs = topKept.get(k) || [];
+  document.querySelectorAll(".top-songs").forEach(box => {
+    if (box.dataset.k !== k) return;
+    if (!songs.length) return box.remove();
+    const g = box.querySelector(".gather"); if (g) g.outerHTML = topRows(k, songs);
+  });
+}
+const topSong = v => { const at = v.lastIndexOf(":"), k = v.slice(0, at), songs = topKept.get(k) || []; return [songs[+v.slice(at + 1)], k]; };
 function card1001(x) {
   const open = x.album_id ? albumHref(x.album_id) : awayHref(x.artist, x.album, x.image);
   const spin = x.album_id ? `<button class="btn" data-act="playAlbum" data-v="${x.album_id}">${icon("play")} Spin it</button>`
@@ -1051,7 +1076,7 @@ VIEWS.mag = function (el, name) {
           ${fact("Members", members.length ? members.slice(0, 6).map(esc).join(", ") + (members.length > 6 ? "…" : "") : "")}
           ${(mb.genres || []).length ? fact("Sounds like", tags.map(esc).join(", ") + ` <button class="g-edit ff-edit" data-act="artistTags" aria-label="Choose their tags">${icon("edit")}</button>`) : ""}
           ${fact("In the house", heard.plays ? `${heard.plays} plays, ${heard.finished} heard through${heard.last ? ", last " + new Date(heard.last * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""}` : "Not played yet")}
-        </dl></div>
+        </dl></div>${topSongs(realName, true)}
         ${studio.length ? `<div class="mag-recs"><div class="ff-h">The records</div>${studio.map(k => `<div class="mr-k">${k[1]}</div>${byYear(kinds[k[0]]).map(a =>
           `<a class="mr" href="${albumHref(a[0])}"><img loading="lazy" src="${cover(a[4], 150)}" alt=""><span class="y">${yearOf(a) || "&mdash;"}</span><b>${esc(a[1])}</b></a>`).join("")}`).join("")}</div>` : ""}
         ${vinylOnly.length ? `<div class="mag-recs"><div class="ff-h">Only on ${A.physWord}</div>${vinylOnly.map(r =>
@@ -2821,6 +2846,25 @@ const ACT = {
     inOrder().then(() => api("/api/away-queue", { urls: [s.url], how: v, player: A.room })).then(o => {
       if (o.error) return toast(o.error);
       toast(v === "next" ? `${s.title} plays next` : `${s.title} is queued`); setTimeout(poll, 800);
+    }).catch(() => toast("The server didn't answer"));
+  },
+  topPlay: v => { const s = topSong(v)[0]; if (s) ACT.topDo("play", null, v); },
+  topMenu: v => {
+    const s = topSong(v)[0], box = document.querySelector(`.top-songs[data-k="${CSS.escape(topSong(v)[1])}"]`), who = box ? box.dataset.name : ""; if (!s) return;
+    const b = (val, ic, words, ghost) => `<button class="btn${ghost ? " ghost" : ""}" data-act="topDo" data-v="${val}">${icon(ic)} ${words}</button>`;
+    openSheet(`<div data-top="${esc(v)}"><div class="kicker">${esc(who)}</div><h3>${esc(s.title)}</h3><div class="dim">${esc(s.album)}${s.mine ? " &middot; on your shelves" : ""}</div>
+      <div class="acts col">${b("play", "play", "Spin it")}${b("next", "next_up", "Spin it next", 1)}${b("queue", "queue", "Add to the queue", 1)}${b("playlist", "list", "Add to a playlist", 1)}${b("album", "disc", "Go to the album", 1)}
+      <button class="btn ghost" data-act="banDo" data-v="track" data-artist="${esc(who)}" data-title="${esc(s.title)}">${icon("ban")} Never play this track</button></div></div>`);
+  },
+  topDo: (v, t, at) => {
+    const ref = typeof at === "string" ? at : t.closest("[data-top]").dataset.top, got = topSong(ref), s = got[0]; if (!s) return;
+    const box = document.querySelector(`.top-songs[data-k="${CSS.escape(got[1])}"]`), who = box ? box.dataset.name : "";
+    if (v === "playlist") { A.plUrls = [s.url]; return openPlaylistPicker("urls"); }
+    closeSheet();
+    if (v === "album") { location.hash = s.mine && A.byId.has(s.album_id) ? albumHref(s.album_id) : awayHref(who, s.album, s.cover); return; }
+    inOrder().then(() => api("/api/away-queue", { urls: [s.url], how: v, player: A.room })).then(o => {
+      if (o.error) return toast(o.error);
+      toast(v === "play" ? `Spinning ${s.title} in ${roomName(A.room)}` : v === "next" ? `${s.title} plays next` : `${s.title} is queued`); setTimeout(poll, 800);
     }).catch(() => toast("The server didn't answer"));
   },
   awayChip: (v, t, e) => { if (e) { e.preventDefault(); e.stopPropagation(); } const x = JSON.parse(v); toast("Starting it…");

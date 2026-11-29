@@ -56,6 +56,9 @@ class Qobuz:
     def search(self, term, player):
         return [split(n) + (lms_qobuz.cover(img),) for _, n, img, _ in lms_qobuz.releases(term, player)[1]]
 
+    def top_songs(self, name, player):
+        return lms_qobuz.top_songs(name, player)
+
     def act(self, req, player):
         term = (req.get("term") or "").strip()[:120]
         qid = lms_qobuz.album_id(req.get("cover")) or (req["qid"] if re.fullmatch(r"[A-Za-z0-9]{1,40}", str(req.get("qid") or "")) else None)

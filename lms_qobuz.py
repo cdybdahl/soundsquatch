@@ -227,6 +227,28 @@ def artist_sheet(name, player):
             "similar": [{"name": x.get("name") or "", "image": cover(x.get("image") or "")} for x in similar if x.get("name")]}
 
 
+def top_songs(name, player, n=3):
+    """An artist's best-known songs: the first n of the Songs section of their Qobuz page (most played first) that
+    stream and are theirs (a shared page's namesakes' left out), one of each title: [{title, album, url, cover}]."""
+    page = artist_page(name, player)
+    if not page or not page[3].get("Songs"):
+        return []
+    who, out, seen = page[1], [], set()
+    for x in rpc(player, "qobuz", "items", "0", "40", f"item_id:{page[3]['Songs']}", f"search:{name}", "want_url:1").get("loop_loop") or []:
+        nm, url = (x.get("name") or "").lstrip("* ").strip(), x.get("url") or ""
+        m = re.match(r"(.+) by (.+?) from (.+)$", nm)
+        if not url or not m or not (same_name(m.group(2), who) or same_name(m.group(2), name)):
+            continue  # a song Qobuz won't stream (marked *), or someone else's
+        k = plain(re.sub(r"\s+-\s+.*$", "", m.group(1)))  # "Song - Remastered 2011" is Song
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append({"title": m.group(1), "album": m.group(3), "url": url, "cover": cover(x.get("image") or "")})
+        if len(out) >= n:
+            break
+    return out
+
+
 def cover(img):
     """The cover's own address on Qobuz, out of Lyrion's image proxy, so it loads wherever the page is read."""
     m = re.match(r"^/imageproxy/([^/]+)/", img)

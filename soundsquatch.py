@@ -2034,6 +2034,50 @@ def build_now(name):
     threading.Thread(target=go, name="urgent", daemon=True).start()
 
 
+def top_songs(name, player=""):
+    """An artist's three best-known songs (the service's most played), kept a month (none found, a week); each the house's
+    own copy where the shelves have it (its track and album), else the service's to stream."""
+    k = key(name)
+    if not k or k in NOT_ARTISTS:
+        return {"songs": []}
+    kept = top_cache.get(k)
+    if kept and time.time() - kept[0] < (STALE if kept[1] else 7 * 86400):
+        return {"songs": kept[1]}
+    s = svc()
+    if not s or not hasattr(s, "top_songs"):
+        return {"songs": []}
+    player = player if lms_qobuz.PLAYER.match(player or "") else PLAYER
+    try:
+        songs = s.top_songs(name, player)
+    except Exception as e:
+        note_error(f"top songs for {name}: {type(e).__name__}: {e}"[:200])
+        return {"songs": []}
+    for t in songs:  # the house's own copy, when the shelves have the song: it plays from there, its album the shelves'
+        try:
+            found = rpc("", "titles", "0", "40", f"search:{t['title'][:100]}", "tags:aleu").get("titles_loop") or []
+        except Exception:
+            found = []
+        mine = [f for f in found if lms_qobuz.plain(f.get("title")) == lms_qobuz.plain(t["title"]) and lms_qobuz.same_name(f.get("artist") or "", name)]
+        if mine:
+            t.update(url=mine[0].get("url") or t["url"], track_id=int(mine[0]["id"]), album_id=int(mine[0].get("album_id") or 0), album=mine[0].get("album") or t["album"], mine=True)
+    top_cache[k] = (time.time(), songs)
+    with db_lock, db() as c:
+        c.execute("insert or replace into kv values (?,?)", ("top-songs:" + k, json.dumps([time.time(), songs], ensure_ascii=False)))
+    return {"songs": songs}
+
+
+class TopCache(dict):  # the songs found, kept in the database between starts
+    def get(self, k, default=None):
+        if k not in self:
+            got = kv_get("top-songs:" + k)
+            if got:
+                self[k] = tuple(got)
+        return dict.get(self, k, default)
+
+
+top_cache = TopCache()
+
+
 def profile_for_app(name):
     """The profile as it is now; one never fetched comes back at once with only its name, the app asking again shortly."""
     d, fetched, complete = get_profile(name)
@@ -4299,10 +4343,15 @@ def song_urls(req):
 
 
 def away_queue(req):
-    """Songs off the shelves by their addresses (an away album's), played next or at the end of the queue."""
+    """Songs by their addresses (an away album's, an artist's top songs), played now, next or at the end of the queue."""
     player, urls = req.get("player") or PLAYER, song_urls(req)
     if not lms_qobuz.PLAYER.match(player) or not urls:
         return {"error": "nothing to queue"}
+    if req.get("how") == "play":
+        rpc(player, "playlist", "play", urls[0])
+        for u in urls[1:]:
+            rpc(player, "playlist", "add", u)
+        return {"ok": True, "queued": len(urls)}
     for u in (reversed(urls) if req.get("how") == "next" else urls):  # inserted last first, so they play in order
         rpc(player, "playlist", "insert" if req.get("how") == "next" else "add", u)
     return {"ok": True, "queued": len(urls)}
@@ -6381,6 +6430,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(album_ratings(int(qs.get("album_id", "0"))) if HAVE.get("ratings") else {"error": "no Ratings Light"})
             if url.path == "/api/away" and not library_ready():
                 return self.reply({"error": "starting", "starting": True}, status=503)
+            if url.path == "/api/top-songs":
+                return self.reply(top_songs(qs.get("name", "")[:200], qs.get("player", "")))
             if url.path == "/api/away":
                 return self.reply(away_album(qs.get("artist", ""), qs.get("album", ""), qs.get("player", ""), fresh=qs.get("again") == "1", cover=qs.get("cover", "")[:500]))
             if url.path == "/api/review" and qs.get("album"):  # a record off the shelves, by its names
