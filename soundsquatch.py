@@ -1615,13 +1615,14 @@ def repair_do(req):
             backend_ma.drop_dead(dead)
     return out
 
+JOINED = re.compile(r"\s*(?:,|&|/|;|\+|\s(?:and|with|x|feat\.?|ft\.?|featuring|vs\.?)\s)\s*", re.I)  # where one tag joins several artists
 CREDITED_ROLES = ("albumartist", "artist", "trackartist", "band")  # who plays it (composers and conductors are the credits')
 
 
 def album_people(albums, tracks):
     """Every artist on each album, as Lyrion has them by role: the ones it is by and the ones who appear on it. As Lyrion
     reads them: an album whose songs are tagged with album artists is by those (and "A & B" taken apart where each is
-    known); everyone else on it appears on it, however many of its songs they play. An album with no album artist tagged
+    known, or where each plays half its songs); everyone else on it appears on it, however many of its songs they play. An album with no album artist tagged
     is by anyone the artist on half its songs or more; an artist on fewer appears on it (a guest, a featured singer). Returns ({album id: [the others it is by]}, {artist key: [album ids
     they appear on]}), the album's own artist (the shelves') left out of both."""
     names = {}
@@ -1653,8 +1654,11 @@ def album_people(albums, tracks):
             n, p, l = of.get(i, (0, Counter(), set()))
             total, plays, leads = total + n, plays + p, leads | l
         by = [names[i] for i in leads if names.get(i)]
-        if not leads:  # album artists tagged: only they are its artists (Lyrion's rule); untagged, the ones on half its songs
-            by += [names[i] for i, n in plays.items() if names.get(i) and total and n >= total / 2]
+        # album artists tagged: only they are its artists (Lyrion's rule), and the artists on half its songs whom the tag
+        # names ("A & B", "A, B", "A feat. B" tagged as one album artist: B's album too, not a record B appears on);
+        # untagged, anyone on half its songs
+        named = {bare(x) for n in by + [e[2]] for x in JOINED.split(n) if bare(x)}
+        by += [names[i] for i, n in plays.items() if names.get(i) and total and n >= total / 2 and (not leads or bare(names[i]) in named)]
         parts = re.split(r"\s+(?:&|and|with|x)\s+", e[2])  # "A & B" taken apart only when each part is an artist of its own
         by += [known[key(p)] for p in parts] if len(parts) > 1 and all(key(p) in known for p in parts) else []
         seen = set()

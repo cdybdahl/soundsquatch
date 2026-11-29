@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Checks the app's script before it is installed (install.sh runs this and stops if it fails): it must parse in
-JavaScriptCore, the engine Safari uses, and use nothing older Safari lacks; one such line stops the whole page.
+JavaScriptCore, the engine Safari uses, and use nothing older Safari lacks; one such line stops the whole page. The
+server's tests (tests/) must pass too.
 A check whose tool is missing on this machine is skipped, and says so."""
 import glob
 import os
@@ -28,12 +29,15 @@ def main():
                 problems.append(f"{name}: does not parse in Safari's engine: {out[:160]}")
     if not os.path.exists(JSC):
         print("  syntax check skipped: JavaScriptCore's jsc is not on this machine")
+    tests = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", os.path.join(HERE, "tests"), "-q"], capture_output=True, text=True, timeout=300, cwd=HERE)
+    if tests.returncode:
+        problems.append("the server's tests failed:\n" + tests.stderr.strip()[-3000:])
     if problems:
         print("error: the app did not pass its checks:", file=sys.stderr)
         for p in problems:
             print("  " + p, file=sys.stderr)
         sys.exit(1)
-    print("  the app parses in Safari's engine and uses nothing older Safari lacks")
+    print("  the app parses in Safari's engine and uses nothing older Safari lacks; the server's tests pass")
 
 
 if __name__ == "__main__":
