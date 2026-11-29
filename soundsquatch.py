@@ -1289,6 +1289,95 @@ def genre_choices():
     return names + added
 
 
+WHO_PREVIEW = {}  # (name key, mbid) → a preview, kept for the choice that follows it
+
+
+def artist_who(name, mbid=""):
+    urgent[0] += 1  # someone is waiting on this: the background work stands aside at MusicBrainz
+    try:
+        return _artist_who(name, mbid)
+    finally:
+        urgent[0] -= 1
+
+
+def _artist_who(name, mbid=""):
+    """Who an artist name is: MusicBrainz's artists of that exact name, each in a line (what they are, where from, when,
+    their genres), the house's current one marked; or, given one of them, a preview of what their page would say (the
+    facts, the members, the records, Wikipedia's story) beside the service's biography, nothing saved."""
+    name = (name or "").strip()[:200]
+    if not name:
+        return {"error": "no artist"}
+    d = get_profile(name)[0] or {}
+    now = (d.get("mb") or {}).get("mbid") or ""
+    if not mbid:
+        found = mb_get("artist", query=f'artist:"{name}"', limit=100).get("artists", [])
+        exact = [a for a in found if (a.get("name") or "").lower() == name.lower()][:12]
+        out = []
+        for a in exact:
+            life = a.get("life-span") or {}
+            out.append({"mbid": a["id"], "type": a.get("type") or "", "what": a.get("disambiguation") or "",
+                        "area": (a.get("begin-area") or {}).get("name") or (a.get("area") or {}).get("name") or a.get("country") or "",
+                        "years": "–".join(x for x in ((life.get("begin") or "")[:4], (life.get("end") or "")[:4]) if x),
+                        "genres": [t["name"] for t in sorted(a.get("tags") or [], key=lambda t: -t.get("count", 0))[:4]], "now": a["id"] == now})
+        out.sort(key=lambda c: not c["now"])  # the current one first
+        return {"name": name, "candidates": out, "locked": bool(d.get("lock")), "story": (d.get("lock") or {}).get("story", "")}
+    if not re.match(r"^[0-9a-f-]{36}$", mbid):
+        return {"error": "not an artist"}
+    mb = mb_artist(mbid)
+    try:
+        wiki = part_wiki(mb)
+    except Exception:
+        wiki = {}
+    try:
+        rgs = part_rgs(mb) or []
+    except Exception:
+        rgs = []
+    WHO_PREVIEW[(key(name), mbid)] = (mb, wiki, rgs)
+    members = [r["name"] for r in mb.get("rels", []) if r.get("type") == "member of band" and r.get("dir") == "backward"][:8]
+    return {"mbid": mbid, "area": mb.get("area", ""), "begin": mb.get("begin", ""), "end": mb.get("end", ""), "genres": mb.get("genres", []),
+            "what": mb.get("disambiguation", ""), "members": members,
+            "records": [f'{g["title"]} ({g["date"][:4]})' if g["date"] else g["title"] for g in sorted(rgs, key=lambda g: g["date"])][:10],
+            "wiki": (wiki.get("extract") or "")[:900], "wiki_title": wiki.get("title") or "",
+            "qobuz": ((d.get("qobuz") or {}).get("bio") or "")[:900]}
+
+
+def artist_who_choose(req):
+    urgent[0] += 1
+    try:
+        return _artist_who_choose(req)
+    finally:
+        urgent[0] -= 1
+
+
+def _artist_who_choose(req):
+    """The house's choice of who an artist is, kept: their page is made again from that MusicBrainz artist (the facts, the
+    story, the records, the photographs) and stays so through every refresh, the story from Wikipedia or the service as
+    chosen. Or, with reset, Soundsquatch chooses again."""
+    name = (req.get("artist") or "").strip()[:200]
+    have, fetched, complete = get_profile(name)
+    if not name or not have:
+        return {"error": "no such artist"}
+    d = dict(have)
+    if req.get("reset"):
+        d.pop("lock", None)
+    else:
+        mbid = req.get("mbid") or ""
+        if not re.match(r"^[0-9a-f-]{36}$", mbid):
+            return {"error": "not an artist"}
+        d["lock"] = {"mbid": mbid, "story": "wiki" if req.get("story") == "wiki" else "qobuz", "at": time.time()}
+    for p in ("mb", "wiki", "rgs", "photos", "_tried", "_photos_at"):
+        d.pop(p, None)
+    if not d.get("lock") or d["lock"]["story"] == "wiki" or req.get("reset"):
+        d.pop("qobuz", None)  # the service's sheet again: its story left out, or put back
+    pre = WHO_PREVIEW.pop((key(name), (d.get("lock") or {}).get("mbid")), None)
+    if pre:
+        d["mb"], d["wiki"], d["rgs"] = pre
+    put_profile(name, d, False)
+    build(name)  # what's still missing, now: the service's sheet, the photographs
+    got = get_profile(name)[0] or d
+    return {"ok": True, "locked": bool(got.get("lock"))}
+
+
 def artist_tags_edit(req):
     """An artist's tags (MusicBrainz's) hidden on their page, or shown again; Soundsquatch's alone, as nothing in the files holds them."""
     k = key(req.get("artist") or "")
@@ -1696,7 +1785,7 @@ def mb_get(path, **query):
     """MusicBrainz, a request a second across every thread (lms_qobuz.py's own calls come through here too). It answers
     503 when busy: asked again, a little later each time. The crawler stands aside while someone is waiting on an artist."""
     url = lms_qobuz.MB + path + "?" + urllib.parse.urlencode(dict(query, fmt="json"))
-    while threading.current_thread().name in ("crawler", "credits") and urgent[0]:
+    while threading.current_thread().name in ("crawler", "credits", "vetting") and urgent[0]:
         time.sleep(0.2)
     for wait in (3, 10, 30, None):
         with mb_lock:
@@ -1732,10 +1821,13 @@ def part_qobuz(name):
     return sheet
 
 
-def part_mb(name, qobuz=None):
-    """MusicBrainz's entry for the artist: the one of that name whose releases best match the shelves, then Qobuz's
-    albums (as lms_qobuz.py chooses), with where they are from, their years, their genres and the people and groups they
-    are tied to. Namesakes none of whose releases match: none of them (better no story than someone else's)."""
+def part_mb(name, qobuz=None, lock=None):
+    """MusicBrainz's entry for the artist: the one the house chose for the name (Who this is), else the one of that name
+    whose releases best match the shelves, then Qobuz's albums (as lms_qobuz.py chooses), with where they are from, their
+    years, their genres and the people and groups they are tied to. Namesakes none of whose releases match: none of them
+    (better no story than someone else's)."""
+    if (lock or {}).get("mbid"):
+        return mb_artist(lock["mbid"])
     candidates = lms_qobuz.mb_releases(name)
     if not candidates:
         return {}
@@ -1745,7 +1837,12 @@ def part_mb(name, qobuz=None):
     best = max(candidates, key=score)
     if len(candidates) > 1 and sum(score(best)) == 0:
         return {}
-    a = mb_get(f"artist/{best[0]}", inc="artist-rels+url-rels+genres")
+    return mb_artist(best[0])
+
+
+def mb_artist(mbid):
+    """One MusicBrainz artist, by id, as a profile keeps it."""
+    a = mb_get(f"artist/{mbid}", inc="artist-rels+url-rels+genres")
     rels, links = [], {}
     for r in a.get("relations", []):
         if r.get("target-type") == "artist" and r.get("artist"):
@@ -1865,6 +1962,8 @@ def build(name, only=None):
     d = dict(have) if have else {"name": name}
     if have and time.time() - fetched > STALE:
         d = {"name": name}
+        if have.get("lock"):  # the house's own choice of who this is outlasts every refresh
+            d["lock"] = have["lock"]
         if "photos" in have and (have["photos"] or time.time() - have.get("_photos_at", fetched) < NOTHING_AGAIN):
             d.update(photos=have["photos"], _photos_at=have.get("_photos_at", fetched))
     missing = [p for p in PARTS if p not in d and (only is None or p in only)]
@@ -1872,8 +1971,10 @@ def build(name, only=None):
         try:
             if p == "qobuz":
                 got = part_qobuz(name)
+                if got and (d.get("lock") or {}).get("story") == "wiki":
+                    got["bio"] = ""  # the house chose Wikipedia's story over the service's (often a namesake's)
             elif p == "mb":
-                got = part_mb(name, d.get("qobuz"))
+                got = part_mb(name, d.get("qobuz"), d.get("lock"))
             elif p == "wiki":
                 got = part_wiki(d.get("mb")) if "mb" in d else None
             elif p == "rgs":
@@ -6407,6 +6508,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(b"", "text/plain", "no-store", 404)
             if url.path == "/api/focus":
                 return self.reply(focus(qs.get("u", "")[:2000]), cache="max-age=86400")
+            if url.path == "/api/artist-who":
+                return self.reply(artist_who(qs.get("name", ""), qs.get("mbid", "")))
             if url.path == "/api/artist-photos":
                 return self.reply(artist_photo_choices(qs.get("name", "")))
             if url.path == "/img":
@@ -6554,7 +6657,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"id": 1, "result": got}, extra={"X-Shelves": library.get("etag") or ""})
             return self.pass_to_lms("POST", body)
         guarded = {"/api/ma/config/save", "/api/ma/config/action", "/api/settings", "/api/import", "/api/album-genres", "/api/track-title", "/api/art", "/api/remove", "/api/restore", "/api/artist-photo",
-                   "/api/ban", "/api/station-edit", "/api/artist-tags"}  # what changes the house for everyone: settings, files, never-play, stations
+                   "/api/ban", "/api/station-edit", "/api/artist-tags", "/api/artist-who"}  # what changes the house for everyone: settings, files, never-play, stations
         if self.path in guarded and not pin_ok(self.headers.get("X-Soundsquatch-PIN")):
             return self.reply({"error": "pin", "pin": True}, status=403)
         routes = {"/api/ban": ban, "/api/station-edit": station_edit, "/api/settings": save_settings, "/api/keep": keep_from_log, "/api/repair-options": repair_options, "/api/repair": repair_do,
@@ -6563,7 +6666,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-radio": artist_radio, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:
@@ -6651,7 +6754,7 @@ if __name__ == "__main__":
     start_recorder()
     start_turntable()
     lapsed_local_artwork()
-    for job in (lambda: (replaygain_captures(), mark_captures(), vet_kept_similar()), lambda: (carry_ratings(), retire_hearts()), lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
+    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
         threading.Thread(target=job, name=job.__name__, daemon=True).start()
     threading.Thread(target=credits_loop, name="credits", daemon=True).start()
     threading.Thread(target=lifedates_loop, name="credits", daemon=True).start()  # stands aside at MusicBrainz as the credits pass does

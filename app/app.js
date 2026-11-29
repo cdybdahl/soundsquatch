@@ -924,7 +924,8 @@ VIEWS.artist = function (el, name) {
         ${on("features", "stations") ? `<button class="btn ghost seed-btn ${isSeed(realName) ? "on" : ""}" data-act="seedSheet" data-v="${esc(realName)}" aria-label="Add to a station">${icon("radio_plus")}</button>` : ""}</div></div></div>
       <div class="cols"><article class="story">${p.partial && !text ? `<p class="dim">The world hide-and-seek champion squatch is searching for their story&hellip;</p>` : folded(paras(text), 2, realName)}
         ${(p.qobuz || p.wiki) && has("mai") ? `<button class="more-story" data-act="story" data-v="${esc(realName)}">Wikipedia's full story</button><div class="full-story"></div>` : ""}
-        ${p.wiki && p.wiki.url ? `<div class="credit">Sources: ${p.qobuz && p.qobuz.name ? (p.qobuz.service === "tidal" ? "TIDAL, " : "Qobuz, ") : ""}Wikipedia${p.mb && p.mb.mbid ? ", MusicBrainz" : ""}</div>` : ""}</article>
+        ${p.wiki && p.wiki.url ? `<div class="credit">Sources: ${p.qobuz && p.qobuz.name ? (p.qobuz.service === "tidal" ? "TIDAL, " : "Qobuz, ") : ""}Wikipedia${p.mb && p.mb.mbid ? ", MusicBrainz" : ""}</div>` : ""}
+        <button class="who-edit" data-act="artistWho">${p.lock ? "Chosen by you &middot; choose again" : "Not them? Choose who this is"}</button></article>
       <aside class="side">${topSongs(realName, false)}${heard.plays ? `<div class="box"><div class="kicker">The listening log</div><div class="stat"><b>${heard.plays}</b> plays, <b>${heard.finished}</b> heard through${heard.skipped ? `, <b>${heard.skipped}</b> skipped early` : ""}</div>${heard.last ? `<div class="dim">last ${new Date(heard.last * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</div>` : ""}</div>` : ""}
         ${Object.keys(rels).map(w => `<div class="box"><div class="kicker">${esc(w.charAt(0).toUpperCase() + w.slice(1))}</div>${rels[w].slice(0, 12).map(r => `<a class="rel-name ${onShelves(r.name) ? "own" : ""}" href="${artistHref(r.name)}">${esc(r.name)}${r.begin ? ` <span>${r.begin}${r.end ? "–" + r.end : ""}</span>` : ""}</a>`).join("")}</div>`).join("")}
         ${p.mb && p.mb.homepage ? `<div class="box"><div class="kicker">Elsewhere</div><div class="dim">${esc(p.mb.homepage.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</div></div>` : ""}</aside></div>
@@ -1060,7 +1061,7 @@ VIEWS.mag = function (el, name) {
       <div class="mag-dept">Profile</div>
       <h1 class="mag-head">${esc(realName)}</h1>
       ${deck ? `<p class="mag-deck">${esc(deck)}</p>` : ""}
-      <div class="mag-by">Words <b>${writer ? esc(writer) + "</b> for <b>AllMusic" : p.qobuz && p.qobuz.bio ? "Qobuz" : "Wikipedia"}</b>${credit ? ` &middot; Photograph <b>${credit}</b>` : ""} &middot; Shelved <b>${mine.length} ${mine.length === 1 ? "record" : "records"}</b></div>
+      <div class="mag-by">Words <b>${writer ? esc(writer) + "</b> for <b>AllMusic" : p.qobuz && p.qobuz.bio ? "Qobuz" : "Wikipedia"}</b>${credit ? ` &middot; Photograph <b>${credit}</b>` : ""} &middot; Shelved <b>${mine.length} ${mine.length === 1 ? "record" : "records"}</b> &middot; <button class="who-edit" data-act="artistWho">${p.lock ? "Chosen by you" : "Not them?"}</button></div>
       <nav class="mag-tabs">${[["story", "The story", ""], ["records", "The records", studioCount], ["live", "Live", liveCount]].filter(t => t[0] !== "live" || t[2]).map(t =>
         `<button class="${t[0] === tab ? "on" : ""}" data-act="magTab" data-v="${t[0]}">${t[1]}${t[2] ? ` <span>${t[2]}</span>` : ""}</button>`).join("")}
         <div class="mag-actbar">${mine.length ? `<button data-act="shuffleArtist" data-v="${esc(name)}">${icon("play")} Spin a record</button><button data-act="artistRadio" data-v="${esc(name)}">${icon("radio")} Their radio</button>` : ""}
@@ -2981,6 +2982,44 @@ const ACT = {
   artSave: () => { if (A.artPick) artDone(Object.assign({ id: A.artFor }, A.artPick)); },
   artUndo: () => artDone({ id: A.artFor, undo: true }),
   // an artist's picture: one of those Soundsquatch has of them, or one from this device (kept here, not in the files)
+  // who an artist name is: MusicBrainz's artists of that name, each previewed, the one chosen kept for good
+  artistWho: () => {
+    const t = pageArtist(); if (!t) return;
+    const name = t.name; A.whoFor = name; A.whoPick = null; A.whoStory = "";
+    openSheet(`<div class="kicker">Who this is</div><h3>${esc(name)}</h3>
+      <p class="plan-note">Several artists can share a name. Choose the one your records are by: their page is made from them, and stays that way until you choose again.</p>
+      <div class="who-list"><p class="dim">The squatch is asking around for everyone who goes by this name&hellip;</p></div>
+      <div class="who-preview" hidden></div>
+      <div class="acts col"><button class="btn" data-act="whoSave" disabled>This is them</button><span id="who-reset"></span><button class="btn ghost" data-act="closeSheet">Not now</button></div>`);
+    api("/api/artist-who?name=" + encodeURIComponent(name)).then(r => {
+      const box = $("#sheet .who-list"); if (!box || A.whoFor !== name) return;
+      box.innerHTML = (r.candidates || []).length ? r.candidates.map(c => `<button class="who-c ${c.now ? "now" : ""}" data-act="whoPick" data-v="${esc(c.mbid)}">
+          <b>${esc(c.what || c.type || "No description on MusicBrainz")}</b><span>${[c.area, c.years, (c.genres || []).join(", ")].filter(Boolean).map(esc).join(" &middot; ")}</span>${c.now ? `<em>On their page now</em>` : ""}</button>`).join("")
+        : `<p class="dim">MusicBrainz knows nobody by this name, so there's no one else to choose.</p>`;
+      if (r.locked) $("#who-reset").innerHTML = `<button class="btn ghost" data-act="whoReset">Let Soundsquatch choose again</button>`;
+    }).catch(() => { const box = $("#sheet .who-list"); if (box) box.innerHTML = `<p class="dim">MusicBrainz didn't answer. The squatch knocked twice.</p>`; });
+  },
+  whoPick: (v, t) => {
+    Array.from($("#sheet").querySelectorAll(".who-c.on")).forEach(b => b.classList.remove("on"));
+    t.classList.add("on"); A.whoPick = v; $("#sheet [data-act=whoSave]").disabled = true;
+    const box = $("#sheet .who-preview"); box.hidden = false; box.innerHTML = `<p class="dim">Reading up on them&hellip;</p>`;
+    api("/api/artist-who?name=" + encodeURIComponent(A.whoFor) + "&mbid=" + encodeURIComponent(v)).then(p => {
+      if (A.whoPick !== v || !box.isConnected) return;
+      if (p.error) { box.innerHTML = `<p class="dim">${esc(p.error)}</p>`; return; }
+      const now = t.classList.contains("now"), first = x => esc(standfirst(x, 320));
+      A.whoStory = p.wiki && !(now && p.qobuz) ? "wiki" : p.qobuz ? "qobuz" : "wiki";
+      const facts = [p.what, p.area, [p.begin, p.end].filter(Boolean).join("–"), (p.genres || []).join(", ")].filter(Boolean).map(esc).join(" &middot; ");
+      const opt = (k, label, text) => `<button class="who-s ${A.whoStory === k ? "on" : ""}" data-act="whoStorySet" data-v="${k}"><b>${label}</b><p>${first(text)}</p></button>`;
+      box.innerHTML = `<div class="kicker">What their page would say</div>${facts ? `<p class="who-facts">${facts}</p>` : ""}
+        ${(p.members || []).length ? `<p class="who-line"><b>Members</b> ${p.members.map(esc).join(", ")}</p>` : ""}
+        ${(p.records || []).length ? `<p class="who-line"><b>Records</b> ${p.records.map(esc).join(", ")}</p>` : ""}
+        ${p.wiki || p.qobuz ? `<div class="who-line"><b>Their story, from</b></div><div class="who-stories">${p.wiki ? opt("wiki", `Wikipedia${p.wiki_title ? ": " + esc(p.wiki_title) : ""}`, p.wiki) : ""}${p.qobuz ? opt("qobuz", `${esc(SVC())}'s biography`, p.qobuz) : ""}</div>` : `<p class="dim">No story written about them yet.</p>`}`;
+      $("#sheet [data-act=whoSave]").disabled = false;
+    }).catch(() => { if (box.isConnected) box.innerHTML = `<p class="dim">MusicBrainz didn't answer. The squatch knocked twice.</p>`; });
+  },
+  whoStorySet: (v, t) => { A.whoStory = v; Array.from($("#sheet").querySelectorAll(".who-s")).forEach(b => b.classList.toggle("on", b === t)); },
+  whoSave: () => { if (A.whoPick) whoDone({ artist: A.whoFor, mbid: A.whoPick, story: A.whoStory }); },
+  whoReset: () => whoDone({ artist: A.whoFor, reset: true }),
   artistPic: () => {
     const t = pageArtist(); if (!t) return;
     const name = t.name; A.picFor = name; A.picPick = null;
@@ -3598,6 +3637,14 @@ function shrinkPicture(file, done) {
   };
   img.onerror = () => toast("That picture couldn't be read");
   img.src = url;
+}
+function whoDone(body) {
+  closeSheet(); toast(body.reset ? "Letting Soundsquatch choose again…" : "Making their page again…");
+  api("/api/artist-who", body).then(r => {
+    if (r.error) return toast(r.error);
+    A.profiles.delete(norm(body.artist)); redraw();
+    toast(body.reset ? "Soundsquatch chooses who they are again" : "Their page is theirs now, and stays that way");
+  }).catch(() => toast("The server didn't answer"));
 }
 function picDone(body) {
   closeSheet(); toast(body.reset ? "Letting Soundsquatch choose…" : "Saving their picture…");
