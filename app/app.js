@@ -296,12 +296,12 @@ function kindOf(a, rgs) {
 // an artist's whole discography: the records on the shelves and theirs on Qobuz that aren't, one list per kind, each in
 // the order they first came out (MusicBrainz's date for the record, not the pressing's; else the shelves' year; Qobuz's
 // own with no date known go last). Items: { a } a record on the shelves, { q } one on Qobuz, with y its year
-function discItems(mine, p) {
+function discItems(mine, p, also) {
   const who = plain((p.qobuz && p.qobuz.name) || p.name || ""), out = { album: [], ep: [], live: [], comp: [] };
   // one record whatever the edition: "Mogwai Young Team" is Young Team, "Either/Or: Expanded Edition" and "Reckoning - Deluxe Edition" the records themselves
   const EDITION = /\s*(?:[-\u2013\u2014:\/]|\bthe\b)?\s*(?:\d{2,4}\s*)?(?:(?:super\s+)?deluxe|remaster(?:ed)?|expanded|anniversary|collector'?s|special\s+edition|legacy\s+edition|bonus|reissue|definitive)\b.*$/i;
   const same = t => { const k = plain(String(t).replace(EDITION, "") || t); return who && k.length > who.length + 3 && k.indexOf(who) === 0 ? k.slice(who.length) : k; };
-  const seen = new Set(mine.map(a => same(a[1])));
+  const seen = new Set(mine.concat(also || []).map(a => same(a[1]))); // the albums they appear on are the house's too: listed under Appears on, never as the service's
   mine.forEach(a => out[kindOf(a, p.rgs)].push({ a, y: firstYear(a[1], p.rgs) || a[3] || 0 }));
   ((p.qobuz && p.qobuz.releases) || []).forEach(r => {
     if (seen.has(same(r.album))) return; // on the shelves already, or another edition of one Qobuz has listed
@@ -326,7 +326,7 @@ const discF = items => discBar(items) ? device.get("disc", "all") : "all";
 const discHas = list => (list.some(x => x.a) ? " k-own" : "") + (list.some(x => x.q) ? " k-q" : "");
 const mark = (html, cls) => html.replace(/class="/, `class="${cls} `); // a card's first class list, with the filter's mark
 function discography(mine, shows, p, realName) {
-  const items = discItems(mine, p), card = x => x.a ? albumCard(x.a) : qCard({ artist: x.q.artist || realName, album: x.q.album, cover: x.q.cover });
+  const items = discItems(mine, p, appearsOn(realName)), card = x => x.a ? albumCard(x.a) : qCard({ artist: x.q.artist || realName, album: x.q.album, cover: x.q.cover });
   const kinds = KINDS.filter(k => items[k[0]].length || (k[0] === "live" && shows.length));
   if (!kinds.length) return "";
   const body = kinds.map(k => section("", k[1], `<div class="grid">${items[k[0]].map(x => mark(card(x), x.a ? "d-own" : "d-q")).join("")}${k[0] === "live" ? shows.map(x => mark(archCard(x), "d-own")).join("") : ""}</div>`,
@@ -1044,7 +1044,7 @@ VIEWS.mag = function (el, name) {
     mine.forEach(a => kinds[kindOf(a, p.rgs)].push(a));
     const studio = [["album", "LPs"], ["ep", "EPs & singles"], ["comp", "Compilations"]].filter(k => kinds[k[0]].length);
     // the buyer's guide: the shelves' records and Qobuz's (the ones not on the shelves, marked), each kind in the order they came out
-    const items = discItems(mine, p), f = discF(items), bar = discBar(items);
+    const items = discItems(mine, p, appearsOn(realName)), f = discF(items), bar = discBar(items);
     const entry = x => x.a ? `<li class="d-own"><a href="${albumHref(x.a[0])}"><img loading="lazy" src="${cover(x.a[4], 300)}" alt=""><span class="y">${x.y || "&mdash;"}</span><b>${esc(x.a[1])}</b><em>${[(x.a[8] || [])[0] || "", (x.a[10] || []).length ? (x.a[10].length + 1) + " pressings" : ""].filter(Boolean).join(" &middot; ")}</em></a></li>`
       : `<li class="d-q"><a class="mag-away" href="${awayHref(x.q.artist || realName, x.q.album, x.q.cover)}">${x.q.cover ? `<img loading="lazy" src="${esc(pic(x.q.cover, 320))}" alt="">` : `<span class="noart"></span>`}<span class="y">${x.y || "&mdash;"}</span><b>${esc(x.q.album)}</b><em class="q-tag">On ${SVC()}</em></a></li>`;
     const guideK = (k, word) => `<div class="disc-k${discHas(items[k])}"><h2>${word} <span>${items[k].length}</span></h2><ol>${items[k].map(entry).join("")}</ol></div>`;
