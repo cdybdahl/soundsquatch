@@ -4025,7 +4025,7 @@ def person(mbid, name, local=False):
             if a and e:
                 shelves.append({"album_id": a[0], "roles": [r for r, _ in e["roles"]]})
         got = c.execute("select data, fetched from persons where mbid = ?", (mbid,)).fetchone()
-    if got and time.time() - got[1] < STALE and '"v": 2' in got[0]:  # kept from before portraits and records' kinds: asked again
+    if got and time.time() - got[1] < STALE and '"v": 3' in got[0]:  # kept from before their bands: asked again
         data = json.loads(got[0])
     elif local:  # what the shelves know, at once; the app asks again for the rest
         return {"name": name, "mbid": mbid, "shelves": shelves, "work": [], "pending": True, "type": "", "area": "", "begin": "", "end": "", "disambiguation": "",
@@ -4033,7 +4033,7 @@ def person(mbid, name, local=False):
     else:
         urgent[0] += 1
         try:
-            p = mb_get(f"artist/{mbid}", inc="release-rels+release-group-rels+url-rels")
+            p = mb_get(f"artist/{mbid}", inc="release-rels+release-group-rels+url-rels+artist-rels")
         finally:
             urgent[0] -= 1
         seen, work = {}, []
@@ -4066,9 +4066,18 @@ def person(mbid, name, local=False):
                     pass
         for w in work:
             w["artist"], w["type"] = by_id.get(w["release"] or w["group"], ("", ""))
-        data = {"name": p.get("name") or name, "type": p.get("type") or "", "area": (p.get("area") or {}).get("name") or "",
+        bands, seen_band = [], set()  # the bands they have been in (and, for a band, its members), oldest first
+        for x in p.get("relations", []):
+            a = x.get("artist") or {}
+            if x.get("target-type") != "artist" or x.get("type") != "member of band" or not a.get("id") or a["id"] in seen_band:
+                continue
+            seen_band.add(a["id"])
+            bands.append({"name": a.get("name") or "", "mbid": a["id"], "band": x.get("direction") == "forward",
+                          "begin": (x.get("begin") or "")[:4], "end": (x.get("end") or "")[:4], "role": ", ".join(x.get("attributes") or [])})
+        bands.sort(key=lambda b: (not b["band"], b["begin"] or "9999"))
+        data = {"name": p.get("name") or name, "type": p.get("type") or "", "area": (p.get("area") or {}).get("name") or "", "bands": bands,
                 "begin": ((p.get("life-span") or {}).get("begin") or "")[:4], "end": ((p.get("life-span") or {}).get("end") or "")[:4],
-                "disambiguation": p.get("disambiguation") or "", "photo": wikidata_photo(p), "v": 2, "work": sorted(work, key=lambda w: w["date"] or "0", reverse=True)[:240]}
+                "disambiguation": p.get("disambiguation") or "", "photo": wikidata_photo(p), "v": 3, "work": sorted(work, key=lambda w: w["date"] or "0", reverse=True)[:240]}
         with db_lock, db() as c:
             c.execute("insert or replace into persons values (?,?,?)", (mbid, json.dumps(data, ensure_ascii=False), time.time()))
     owned = {lms_qobuz.plain(a[1]) for a in by_copy.values()}

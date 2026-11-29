@@ -1778,3 +1778,7 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .who-line b { color: var(--ink); margin-right: 6px; }
 .who-stories { display: flex; flex-direction: column; gap: 6px; }
 .who-s p { font: 13px/1.45 var(--serif); color: var(--dim); margin: 4px 0 0; }
+
+/* a person's bands (a band's members) on their page: names in columns of links */
+.assoc { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 24px; }
+.assoc .rel-name em { display: block; font: italic 13px var(--serif); color: var(--dim); }

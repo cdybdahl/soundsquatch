@@ -140,10 +140,13 @@ function folded(list, n, ctx) {
 const linkCache = {};
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const COMMON = ["live", "music", "christmas", "love", "home", "light", "air", "yes", "low"]; // one-word names that are words first (Low only mid-sentence, as below)
+const relsOf = ctx => { const d = ctx && A.profiles.get(norm(ctx)); return (d && d.mb && d.mb.rels) || []; }; // the artist's people, from MusicBrainz
 function linkRule(ctx) {
-  const k = norm(ctx || "") + "|" + A.artists.length;
+  const k = norm(ctx || "") + "|" + A.artists.length + "|" + relsOf(ctx).length;
   if (linkCache[k]) return linkCache[k];
-  const albums = {}, artists = {};
+  const albums = {}, artists = {}, people = {};
+  // their members and kin by full name ("Doug Scharin"), to a person's page; those on the shelves are linked as artists below
+  relsOf(ctx).forEach(r => { if (r.mbid && r.name && r.name.indexOf(" ") > 0 && !onShelves(r.name)) people[esc(r.name)] = personHref(r); });
   (ctx ? albumsBy(ctx) : []).forEach(a => { const t = a[1].replace(/\s*[(\[].*$/, "").trim(); if (t.length >= 4 && norm(t) !== norm(ctx)) albums[esc(t).toLowerCase()] = [esc(t), albumHref(a[0])]; });
   A.artists.forEach(a => {
     const n = a[0], one = n.indexOf(" ") < 0;
@@ -154,7 +157,8 @@ function linkRule(ctx) {
   const edge = body => "(^|[^A-Za-z0-9&;])(" + body + ")(?=[^A-Za-z0-9]|$)";
   return (linkCache[k] = {
     albums: Object.keys(albums).length ? { to: albums, re: new RegExp(edge(alt(Object.keys(albums).map(t => albums[t][0]))), "gi") } : null,
-    artists: Object.keys(artists).length ? { to: artists, re: new RegExp(edge(alt(Object.keys(artists))), "g") } : null
+    artists: Object.keys(artists).length ? { to: artists, re: new RegExp(edge(alt(Object.keys(artists))), "g") } : null,
+    people: Object.keys(people).length ? { to: people, re: new RegExp(edge(alt(Object.keys(people))), "g") } : null
   });
 }
 function linked(text, ctx) {
@@ -171,6 +175,7 @@ function linked(text, ctx) {
   });
   if (rule.albums) html = pass(html, rule.albums, k => rule.albums.to[k][1], true); // the records first, whatever their capitals
   if (rule.artists) html = html.split(/(<a [^>]*>.*?<\/a>)/).map(part => part.indexOf("<a ") === 0 ? part : pass(part, rule.artists, k => rule.artists.to[k], false)).join("");
+  if (rule.people) html = html.split(/(<a [^>]*>.*?<\/a>)/).map(part => part.indexOf("<a ") === 0 ? part : pass(part, rule.people, k => rule.people.to[k], false)).join("");
   return html;
 }
 function standfirst(t, n) {
@@ -927,7 +932,7 @@ VIEWS.artist = function (el, name) {
         ${p.wiki && p.wiki.url ? `<div class="credit">Sources: ${p.qobuz && p.qobuz.name ? (p.qobuz.service === "tidal" ? "TIDAL, " : "Qobuz, ") : ""}Wikipedia${p.mb && p.mb.mbid ? ", MusicBrainz" : ""}</div>` : ""}
         <button class="who-edit" data-act="artistWho">${p.lock ? "Chosen by you &middot; choose again" : "Not them? Choose who this is"}</button></article>
       <aside class="side">${topSongs(realName, false)}${heard.plays ? `<div class="box"><div class="kicker">The listening log</div><div class="stat"><b>${heard.plays}</b> plays, <b>${heard.finished}</b> heard through${heard.skipped ? `, <b>${heard.skipped}</b> skipped early` : ""}</div>${heard.last ? `<div class="dim">last ${new Date(heard.last * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</div>` : ""}</div>` : ""}
-        ${Object.keys(rels).map(w => `<div class="box"><div class="kicker">${esc(w.charAt(0).toUpperCase() + w.slice(1))}</div>${rels[w].slice(0, 12).map(r => `<a class="rel-name ${onShelves(r.name) ? "own" : ""}" href="${artistHref(r.name)}">${esc(r.name)}${r.begin ? ` <span>${r.begin}${r.end ? "–" + r.end : ""}</span>` : ""}</a>`).join("")}</div>`).join("")}
+        ${Object.keys(rels).map(w => `<div class="box"><div class="kicker">${esc(w.charAt(0).toUpperCase() + w.slice(1))}</div>${rels[w].slice(0, 12).map(r => `<a class="rel-name ${onShelves(r.name) ? "own" : ""}" href="${relHref(r)}">${esc(r.name)}${r.begin ? ` <span>${r.begin}${r.end ? "–" + r.end : ""}</span>` : ""}</a>`).join("")}</div>`).join("")}
         ${p.mb && p.mb.homepage ? `<div class="box"><div class="kicker">Elsewhere</div><div class="dim">${esc(p.mb.homepage.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</div></div>` : ""}</aside></div>
       ${discography(mine, shows, p, realName)}
       ${appearsOn(realName).length ? section("On other people's records", "Appears on", shelf(appearsOn(realName).map(a => albumCard(a)))) : ""}
@@ -1029,7 +1034,7 @@ VIEWS.mag = function (el, name) {
     const sentences = text.replace(/\s+/g, " ").match(/[^.!?]+[.!?]+(\s|$)/g) || [];
     const deck = standfirst(list[0] || "", 170);
     const quote = sentences.slice(2).map(x => x.trim()).filter(x => x.length > 70 && x.length < 170).sort((a, b) => b.length - a.length)[0] || "";
-    const members = (mb.rels || []).filter(r => r.type === "member of band" && r.dir === "backward").map(r => r.name);
+    const members = (mb.rels || []).filter(r => r.type === "member of band" && r.dir === "backward").map(r => `<a class="inlink" href="${relHref(r)}">${esc(r.name)}</a>`);
     el.artistTags = { name, all: (mb.genres || []).slice(0, 16), hidden: p.hidden_tags || [] }; // for the pickers: their picture, their tags
     const tags = ((mb.genres || []).filter(g => (p.hidden_tags || []).indexOf(g) < 0)).slice(0, 4);
     // kindred artists, Qobuz's: the ones new to the house first (the point is finding them), then the ones already here
@@ -1074,7 +1079,7 @@ VIEWS.mag = function (el, name) {
         <aside class="mag-side"><div class="ff"><div class="ff-h">Fact file</div><dl>
           ${fact(mb.type === "Person" ? "Born" : "Formed", mb.begin ? esc(mb.begin) + (mb.area ? ", " + esc(mb.area) : "") : "")}
           ${fact(mb.end ? (mb.type === "Person" ? "Died" : "Disbanded") : "", mb.end ? esc(mb.end) : "")}
-          ${fact("Members", members.length ? members.slice(0, 6).map(esc).join(", ") + (members.length > 6 ? "…" : "") : "")}
+          ${fact("Members", members.length ? members.slice(0, 6).join(", ") + (members.length > 6 ? "…" : "") : "")}
           ${(mb.genres || []).length ? fact("Sounds like", tags.map(esc).join(", ") + ` <button class="g-edit ff-edit" data-act="artistTags" aria-label="Choose their tags">${icon("edit")}</button>`) : ""}
           ${fact("In the house", heard.plays ? `${heard.plays} plays, ${heard.finished} heard through${heard.last ? ", last " + new Date(heard.last * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""}` : "Not played yet")}
         </dl></div>${topSongs(realName, true)}
@@ -1884,6 +1889,9 @@ const ROLE_ORDER = ["producer", "co-producer", "executive producer", "additional
   "design", "graphic design", "illustration", "photography", "liner notes"];
 function roleRank(r) { const i = ROLE_ORDER.indexOf(r); return i >= 0 ? i : r.indexOf("vocal") >= 0 ? 15 : ["design", "photo", "art", "liner"].some(w => r.indexOf(w) >= 0) ? 30 : 18; }
 const personHref = p => `#/person/${p.mbid}/${encodeURIComponent(p.name)}`;
+// someone an artist is tied to (a member, a band they were in): their artist page when the shelves have them, else
+// their person page (what they played on and the bands they were in), never an empty artist page
+const relHref = r => onShelves(r.name) || !r.mbid ? artistHref(r.name) : personHref(r);
 function personLink(p, extra) { return `<a class="pname ${onShelves(p.name) ? "own" : ""}" href="${personHref(p)}">${esc(p.name)}</a>${extra ? `<span class="ptracks">${extra}</span>` : ""}`; }
 function trackList(ts) { return ts.length ? ts.length > 6 ? `${ts.length} tracks` : (ts.length === 1 ? "track " : "tracks ") + ts.join(", ") : ""; }
 function creditsHtml(c) {
@@ -1905,11 +1913,16 @@ VIEWS.person = function (el, arg) {
     if (p.error) { $(".hist", el).innerHTML = `<p class="dim center">MusicBrainz doesn't know them.</p>`; return; }
     const meta = [p.type === "Group" ? "Band" : p.type, p.area, p.begin ? p.begin + (p.end ? "–" + p.end : "") : ""].filter(Boolean).map(esc).join(" &middot; ");
     const mine = p.shelves.map(s => [A.byId.get(s.album_id), s.roles]).filter(x => x[0]);
+    // and every record Lyrion credits them on: their own, and those they appear on (a drummer's sessions)
+    albumsBy(p.name).concat(appearsOn(p.name)).forEach(a => { if (!mine.some(x => x[0][0] === a[0])) mine.push([a, [norm(a[2]) === norm(p.name) ? "their record" : "appears on"]]); });
+    const bands = p.bands || [];
     const rest = p.work.filter(w => !w.owned);
     el.innerHTML = `${pageBar(esc(p.name), [meta || "Credits", `${mine.length} on your shelves &middot; ${p.work.length} credits`],
         p.artist ? `<a class="pill" href="${artistHref(p.artist)}">${icon("person")}<span class="pl">Their own records</span></a>` : "", true)}
       ${p.photo ? `<div class="person-ph"><img decoding="async" src="${esc(pic(p.photo, 320))}" alt="" onerror="this.parentNode.remove()"></div>` : ""}
       ${p.disambiguation ? `<p class="person-note">${esc(p.disambiguation)}</p>` : ""}
+      ${bands.length ? section(p.type === "Group" ? "The band" : "Bands and groups", p.type === "Group" ? "Members" : "Associated with", `<div class="assoc">${bands.map(b =>
+        `<a class="rel-name ${onShelves(b.name) ? "own" : ""}" href="${b.band ? artistHref(b.name) : relHref(b)}">${esc(b.name)}${b.begin || b.role ? ` <span>${[b.begin ? b.begin + (b.end ? "–" + b.end : "") : "", b.role].filter(Boolean).map(esc).join(" &middot; ")}</span>` : ""}${onShelves(b.name) ? ` <em>on your shelves</em>` : ""}</a>`).join("")}</div>`) : ""}
       ${mine.length ? section("In the library", "On your shelves", `<div class="grid">${mine.map(x => albumCard(x[0]).replace('<div class="s">', `<div class="role">${esc(x[1].join(", "))}</div><div class="s">`)).join("")}</div>`) : ""}
       ${rest.length ? section("Beyond the shelves", "Also worked on", `<div class="grid">${rest.map(workCard).join("")}</div>`) : ""}
       ${p.pending ? `<p class="dim center">Asking MusicBrainz what else they worked on&hellip;</p>` : !mine.length && !rest.length ? `<p class="dim center">No other credits on MusicBrainz.</p>` : ""}`;
