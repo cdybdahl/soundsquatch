@@ -425,7 +425,7 @@ const markAt = t => { const el = t.closest(".mk"), i = el.dataset.mark.indexOf("
 /* ───────────────────────── pieces ───────────────────────── */
 // a page still waiting on what it needs: the picture disc turning at 33⅓ in the middle of it
 // a search that came back empty, said the squatch's way
-const hidden = what => `<p class="dim hidden-from">Successfully hidden from the squatch: ${what}</p>`;
+const hidden = (what, name) => `<p class="dim hidden-from">Successfully hidden from the squatch: ${what}${name ? ` <button class="look-again" data-act="lookAgain" data-v="${esc(name)}">Look again</button>` : ""}</p>`;
 const gathering = (cls, words) => `<div class="gather ${cls || ""}"><img src="disc.png" alt=""><p>${words || "Squatch is gathering the details"}&hellip;</p></div>`;
 // the disc as a hype sticker on a cover's corner: the album has a take captured from the turntable
 const capSticker = a => a[9] === "joining" ? `<span class="joining-tag">Joining</span>` : a[9] === "vinyl" || (a[10] || []).some(v => v[5] === "vinyl") ? `<img class="cap-sticker" src="disc-128.png" alt="Captured from vinyl" title="Captured from your vinyl">` : "";
@@ -937,14 +937,14 @@ VIEWS.artist = function (el, name) {
         ${mine.length ? `<button class="btn ghost" data-act="playAlbum" data-v="${mine[mine.length - 1][0]}">${icon("play")} Latest on the shelves</button>` : ""}
         ${banBtn({ k: "artist", artist: realName }, true)}
         ${on("features", "stations") ? `<button class="btn ghost seed-btn ${isSeed(realName) ? "on" : ""}" data-act="seedSheet" data-v="${esc(realName)}" aria-label="Add to a station">${icon("radio_plus")}</button>` : ""}</div></div></div>
-      <div class="cols"><article class="story">${text ? folded(paras(text), 2, realName) : p.partial && tries < 40 ? gathering("small", "The squatch is quietly gathering their story") : hidden("no one seems to have written their story yet.")}
+      <div class="cols"><article class="story">${text ? folded(paras(text), 2, realName) : p.partial && tries < 40 ? gathering("small", "The squatch is quietly gathering their story") : hidden("no one seems to have written their story yet.", name)}
         ${(p.qobuz || p.wiki) && has("mai") ? `<button class="more-story" data-act="story" data-v="${esc(realName)}">Wikipedia's full story</button><div class="full-story"></div>` : ""}
         ${p.wiki && p.wiki.url ? `<div class="credit">Sources: ${p.qobuz && p.qobuz.name ? (p.qobuz.service === "tidal" ? "TIDAL, " : "Qobuz, ") : ""}Wikipedia${p.mb && p.mb.mbid ? ", MusicBrainz" : ""}</div>` : ""}
         ${mbx() ? `<button class="who-edit" data-act="artistWho">${p.lock ? "Chosen by you &middot; choose again" : "Not them? Choose who this is"}</button>` : ""}</article>
       <aside class="side">${topSongs(realName, false)}${heard.plays ? `<div class="box"><div class="kicker">The listening log</div><div class="stat"><b>${heard.plays}</b> plays, <b>${heard.finished}</b> heard through${heard.skipped ? `, <b>${heard.skipped}</b> skipped early` : ""}</div>${heard.last ? `<div class="dim">last ${new Date(heard.last * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</div>` : ""}</div>` : ""}
         ${Object.keys(rels).map(w => `<div class="box"><div class="kicker">${esc(w.charAt(0).toUpperCase() + w.slice(1))}</div>${rels[w].slice(0, 12).map(r => `<a class="rel-name ${onShelves(r.name) ? "own" : ""}" href="${relHref(r)}">${esc(r.name)}${r.begin ? ` <span>${r.begin}${r.end ? "–" + r.end : ""}</span>` : ""}</a>`).join("")}</div>`).join("")}
         ${p.mb && p.mb.homepage ? `<div class="box"><div class="kicker">Elsewhere</div><div class="dim">${esc(p.mb.homepage.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</div></div>` : ""}</aside></div>
-      ${discography(mine, shows, p, realName) || (mine.length || shows.length ? "" : p.partial && tries < 40 ? gathering("small", "The squatch is digging through the crates") : hidden(`${SVC()} doesn't seem to have their records.`))}
+      ${discography(mine, shows, p, realName) || (mine.length || shows.length ? "" : p.partial && tries < 40 ? gathering("small", "The squatch is digging through the crates") : hidden(`${SVC()} doesn't seem to have their records.`, name))}
       ${appearsOn(realName).length ? section("On other people's records", "Appears on", shelf(appearsOn(realName).map(a => albumCard(a)))) : ""}
       <div id="ar-arch">${archShelf(archArtistCache.get(norm(realName)) && archArtistCache.get(norm(realName)).done)}</div>
       ${(p.kexp || []).length ? section("Live on KEXP", "In the studio", shelf(p.kexp.map(kexpCard))) : ""}
@@ -1090,7 +1090,7 @@ VIEWS.mag = function (el, name) {
       <div class="mag-page" data-tab="story" ${tab === "story" || (tab === "live" && !liveCount) ? "" : "hidden"}>
       ${p.hero ? `<figure class="mag-fig"><button class="pic-edit" data-act="artistPic" aria-label="Change their picture">${icon("edit")}</button><img src="${esc(pic(p.hero, 1600))}" data-focus="${esc(p.hero)}" alt=""><figcaption>${esc(realName)}${mb.area ? ", of " + esc(mb.area) : ""}${mb.begin ? `, ${mb.begin}${mb.end ? "–" + mb.end : " to the present"}` : ""}.</figcaption></figure>` : ""}
       <div class="mag-cols">
-        <div class="mag-body">${body || (going ? gathering("small", "The squatch is quietly gathering their story") : hidden("no one seems to have written their story yet."))}</div>
+        <div class="mag-body">${body || (going ? gathering("small", "The squatch is quietly gathering their story") : hidden("no one seems to have written their story yet.", name))}</div>
         <aside class="mag-side"><div class="ff"><div class="ff-h">Fact file</div><dl>
           ${fact(mb.type === "Person" ? "Born" : "Formed", mb.begin ? esc(mb.begin) + (mb.area ? ", " + esc(mb.area) : "") : "")}
           ${fact(mb.end ? (mb.type === "Person" ? "Died" : "Disbanded") : "", mb.end ? esc(mb.end) : "")}
@@ -1104,7 +1104,7 @@ VIEWS.mag = function (el, name) {
           `<a class="mr" href="#/record/${r[0]}">${r[4] ? `<img loading="lazy" src="${esc(pic(r[4], 150))}" alt="">` : `<i class="mr-blank"></i>`}<span class="y">${r[3] || "&mdash;"}</span><b>${esc(r[1])}<em>${esc(r[5] || "")}</em></b></a>`).join("")}</div>` : ""}</aside>
       </div></div>
       <div class="mag-page" data-tab="records" ${tab === "records" ? "" : "hidden"}>
-      ${recKinds.length ? `<section class="mag-guide disc" data-f="${f}"><div class="mag-dept">Buyer's guide</div>${bar}${recKinds.map(k => guideK(k[0], k[1])).join("")}</section>` : going ? gathering("small", "The squatch is digging through the crates") : hidden(`${SVC()} doesn't seem to have their records.`)}
+      ${recKinds.length ? `<section class="mag-guide disc" data-f="${f}"><div class="mag-dept">Buyer's guide</div>${bar}${recKinds.map(k => guideK(k[0], k[1])).join("")}</section>` : going ? gathering("small", "The squatch is digging through the crates") : hidden(`${SVC()} doesn't seem to have their records.`, name)}
       ${appearsOn(realName).length ? `<section class="mag-guide"><div class="mag-dept">Appears on</div><ol class="mag-appears">${appearsOn(realName).map(a => `<li class="d-own"><a href="${albumHref(a[0])}"><img loading="lazy" src="${cover(a[4], 300)}" alt=""><span class="y">${a[3] || "&mdash;"}</span><b>${esc(a[1])}</b><em>${esc(a[2])}</em></a></li>`).join("")}</ol></section>` : ""}</div>
       ${liveCount ? `<div class="mag-page" data-tab="live" ${tab === "live" ? "" : "hidden"}><section class="mag-guide"><div class="mag-dept">On stage</div>
         ${items.live.length ? `<div class="disc" data-f="${f}">${items.live.some(x => x.q) ? bar : ""}${guideK("live", "Live records")}</div>` : ""}
@@ -3584,6 +3584,16 @@ const ACT = {
   },
   searchClose: () => { if (history.length > 1 && A.searchFrom !== undefined) history.back(); else location.hash = "#/"; },
   searchFor: v => { const q = $("#q"); if (q) { q.value = v; runSearch(current.el, v); } },
+  // an artist's page come back empty: the server lets go of what it didn't find and asks again; the page drawn afresh
+  lookAgain: v => {
+    document.querySelectorAll(".look-again").forEach(b => { b.disabled = true; b.textContent = "Looking\u2026"; });
+    api("/api/artist?again=1&name=" + encodeURIComponent(v)).catch(() => {}).then(() => {
+      A.profiles.delete(norm(v));
+      const h = location.hash, cur = A.views.get(h);
+      if (cur) { cur.el.parentNode.removeChild(cur.el); A.views.delete(h); }
+      route();
+    });
+  },
   findWork: v => { lastQ = v; const s = A.views.get("#/search"); if (s) { s.el.remove(); A.views.delete("#/search"); } location.hash = "#/search"; },
   addToPlaylist: v => openPlaylistPicker(v),
   plPick: (v, t) => {

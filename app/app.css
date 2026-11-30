@@ -1796,3 +1796,6 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .mb-days th { text-align: left; font: 700 11px var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); padding: 6px 8px 6px 0; border-bottom: 1px solid var(--rule); }
 .mb-days td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
 .mb-days td:last-child { color: var(--dim); }
+/* Look again: after "Successfully hidden from the squatch", a quiet link that asks once more */
+.hidden-from .look-again { background: none; border: 0; padding: 0; margin-left: 4px; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.hidden-from .look-again:disabled { color: var(--dim); text-decoration: none; cursor: default; }

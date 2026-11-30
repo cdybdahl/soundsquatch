@@ -2256,8 +2256,34 @@ class TopCache(dict):  # the songs found, kept in the database between starts
 top_cache = TopCache()
 
 
-def profile_for_app(name):
-    """The profile as it is now; one never fetched comes back at once with only its name, the app asking again shortly."""
+def look_again(name):
+    """Look again (the app's button on an empty story or records): the parts that came back empty or failed are let go and
+    asked for at once, not after RETRY or STALE; what was found is kept. Not while the artist is already being fetched."""
+    d, fetched, complete = get_profile(name)
+    if key(name) in building or d is None:
+        return
+    d = dict(d)
+    q = d.get("qobuz")
+    if q is not None and not (q.get("releases") or q.get("bio")):
+        d.pop("qobuz")
+    if not (d.get("wiki") or {}).get("extract"):
+        d.pop("wiki", None)
+    if not d.get("mb"):  # no MusicBrainz entry: the story (Wikipedia, through it) and the release groups wait on it
+        d.pop("mb", None)
+        d.pop("wiki", None)
+        d.pop("rgs", None)
+    if not d.get("rgs"):
+        d.pop("rgs", None)
+    d.pop("_tried", None)
+    put_profile(name, d, False)
+
+
+def profile_for_app(name, again=False):
+    """The profile as it is now; one never fetched comes back at once with only its name, the app asking again shortly.
+    again: Look again (look_again), then fetched at once."""
+    if again:
+        look_again(name)
+        build_now(name)
     d, fetched, complete = get_profile(name)
     if d is None:
         build_now(name)
@@ -6786,7 +6812,7 @@ class Handler(BaseHTTPRequestHandler):
                 body, etag = library_payload()
                 return self.reply_zipped(body, etag)
             if url.path == "/api/artist" and qs.get("name", "").strip():
-                return self.reply(profile_for_app(qs["name"].strip()[:200]))
+                return self.reply(profile_for_app(qs["name"].strip()[:200], again=qs.get("again") == "1"))
             if url.path == "/api/album" and not library_ready():
                 return self.reply({"error": "starting", "starting": True}, status=503)
             if url.path == "/api/album":
