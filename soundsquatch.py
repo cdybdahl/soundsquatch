@@ -5167,7 +5167,7 @@ def ban(req):
     if lms_qobuz.PLAYER.match(player):
         cur = (rpc(player, "status", "-", "1", "tags:at").get("playlist_loop") or [{}])[0]
         if banned(cur, {(kind, k)}):
-            rpc(player, "playlist", "index", "+1")  # banned while it plays: skipped, whoever put it on
+            skip_ahead(player)  # banned while it plays: skipped, whoever put it on
         threading.Thread(target=sweep_room, args=(player,), daemon=True).start()
     return {"ok": True, "artist": artist, "title": title}
 
@@ -5221,11 +5221,22 @@ def stall_watch():
             try:
                 got = ban({"kind": "track", "player": pid})  # the song now playing, kept out from now on, and skipped
                 if got.get("error"):
-                    rpc(pid, "playlist", "index", "+1")
+                    skip_ahead(pid)
                 print(f"stalled: {p.get('name')}: {what} never started; on the never-play list, and skipped", flush=True)
                 note_error(f"{p.get('name')}: {what} never started (its stream didn't come); put on the never-play list and skipped"[:200])
             except Exception as e:
                 note_error(f"stall {p.get('name')}: {type(e).__name__}: {e}"[:200])
+
+
+def skip_ahead(player):
+    """The room on to the next song in its queue, by its place: Lyrion ignores "+1" while it waits on a stream that never
+    comes, but not a place named outright. At the queue's end, the room stops."""
+    st = rpc(player, "status", "-", "1")
+    nxt = int(st.get("playlist_cur_index") or 0) + 1
+    if nxt < int(st.get("playlist_tracks") or 0):
+        rpc(player, "playlist", "index", str(nxt))
+    else:
+        rpc(player, "stop")
 
 
 def banned(t, keys):
