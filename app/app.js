@@ -586,9 +586,14 @@ function settlingStrip(el) {
 }
 const timeLeft = m => m < 45 ? "under an hour" : m < 150 ? "an hour or two" : m < 420 ? "a few hours" : "most of a day"; // loose on purpose: MusicBrainz sets the pace
 function nowArtist() { const t = curTrack(); return t && t.artist ? splitArtist(t.artist) : ""; }
+// the artist a credit is by: "A feat. B" is A's; "A & B", "A, B", "A and B" is A's only when A is on the shelves, as
+// "City and Colour", "Iron & Wine" and "Mumford & Sons" are one artist each
 function splitArtist(s) {
   if (onShelves(s)) return s;
-  return s.split(/\s+(?:feat\.?|ft\.?|featuring|with|&|and|x|vs\.?)\s+|\s*[,;\/]\s*/i)[0].trim() || s;
+  const lead = s.split(/\s+(?:feat\.?|ft\.?|featuring)\s+/i)[0].trim() || s;
+  if (onShelves(lead)) return lead;
+  const first = lead.split(/\s+(?:with|&|and|x|vs\.?)\s+|\s*[,;\/]\s*/i)[0].trim();
+  return first && first !== lead && onShelves(first) ? first : lead;
 }
 function drawDiscover(el) {
   if (magOn()) return VIEWS.front(el);

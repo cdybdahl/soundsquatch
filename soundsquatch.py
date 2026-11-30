@@ -2444,15 +2444,19 @@ def watcher():
 
 
 def split_artists(s):
-    """ "A & B", "A, B", "A feat. B": the first named is the one profiled (the band, usually), unless the whole is known."""
+    """ "A feat. B" is A's; "A & B", "A, B" is A's when A is on the shelves; anything else is the whole name."""
     s = s.strip()
     if not s:
         return []
     with lib_lock:
         if key(s) in library["artists"]:
             return [s]
-    first = re.split(r"\s+(?:feat\.?|ft\.?|featuring|with|&|and|x|vs\.?)\s+|\s*[,;/]\s*", s, flags=re.I)[0].strip()
-    return [first] if first else [s]
+    lead = re.split(r"\s+(?:feat\.?|ft\.?|featuring)\s+", s, flags=re.I)[0].strip() or s  # "A feat. B": A's, always
+    first = re.split(r"\s+(?:with|&|and|x|vs\.?)\s+|\s*[,;/]\s*", lead, flags=re.I)[0].strip()
+    with lib_lock:  # "A & B", "A, B": A's only when A is on the shelves ("City and Colour", "Iron & Wine" are one artist)
+        if first and first != lead and key(first) in library["artists"] and key(lead) not in library["artists"]:
+            return [first]
+    return [lead]
 
 
 def library_loop():
