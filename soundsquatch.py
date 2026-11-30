@@ -5172,6 +5172,62 @@ def ban(req):
     return {"ok": True, "artist": artist, "title": title}
 
 
+STALL_AFTER = 45  # seconds a song may sit "waiting to play" (a normal start takes a few)
+STALL_CAP = 3  # skips a room may make so in a quarter of an hour, so a dead service doesn't empty a queue
+
+
+def stall_watch():
+    """A song whose stream never comes: Lyrion asks for it and waits, the player sits silent, and nothing moves on (a Qobuz
+    track gone bad does it, now and then, for twenty minutes and more). Seen waiting well past a normal start, it goes on
+    the never-play list and the room skips ahead; radio streams (no length) are left to themselves."""
+    seen, acted, done = {}, {}, set()  # player → (the song, since when waiting); player → [when it skipped]; (player, song) acted on
+    while True:
+        time.sleep(5)
+        try:
+            players = [p for p in rpc("", "players", "0", "100").get("players_loop") or [] if p.get("connected")]
+        except Exception:
+            continue
+        for p in players:
+            pid = p.get("playerid") or ""
+            try:
+                st = rpc(pid, "status", "-", "1", "tags:atdu")
+            except Exception:
+                continue
+            cur = (st.get("playlist_loop") or [{}])[0]
+            meta = st.get("remoteMeta") or {}
+            try:
+                length = float(st.get("duration") or meta.get("duration") or cur.get("duration") or 0)
+            except (TypeError, ValueError):
+                length = 0
+            song = (st.get("playlist_cur_index"), cur.get("url") or cur.get("title"))
+            if st.get("mode") != "play" or not st.get("waitingToPlay") or length <= 0:
+                seen.pop(pid, None)
+                continue
+            if not seen.get(pid) or seen[pid][0] != song:
+                seen[pid] = (song, time.time())
+                continue
+            if time.time() - seen[pid][1] < STALL_AFTER:
+                continue
+            seen.pop(pid, None)
+            if (pid, song) in done:
+                continue  # acted on already, and the room didn't move on (the player itself wedged): once is enough
+            done.add((pid, song))
+            recent = [t for t in acted.get(pid, []) if time.time() - t < 900]
+            what = f'{cur.get("title") or meta.get("title") or "?"} — {cur.get("artist") or meta.get("artist") or "?"}'
+            if len(recent) >= STALL_CAP:
+                note_error(f"{p.get('name')}: {what} won't start, and the room has skipped {STALL_CAP} already; left as it is"[:200])
+                continue
+            acted[pid] = recent + [time.time()]
+            try:
+                got = ban({"kind": "track", "player": pid})  # the song now playing, kept out from now on, and skipped
+                if got.get("error"):
+                    rpc(pid, "playlist", "index", "+1")
+                print(f"stalled: {p.get('name')}: {what} never started; on the never-play list, and skipped", flush=True)
+                note_error(f"{p.get('name')}: {what} never started (its stream didn't come); put on the never-play list and skipped"[:200])
+            except Exception as e:
+                note_error(f"stall {p.get('name')}: {type(e).__name__}: {e}"[:200])
+
+
 def banned(t, keys):
     a, ti = t.get("artist") or "", t.get("title") or ""
     return ("artist", ban_key("artist", a)) in keys or any(("artist", ban_key("artist", x)) in keys for x in split_artists(a)) or ("track", ban_key("track", a, ti)) in keys
@@ -7157,7 +7213,7 @@ if __name__ == "__main__":
     start_recorder()
     start_turntable()
     lapsed_local_artwork()
-    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
+    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), stall_watch, lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
         threading.Thread(target=job, name=job.__name__, daemon=True).start()
     threading.Thread(target=credits_loop, name="credits", daemon=True).start()
     threading.Thread(target=lifedates_loop, name="credits", daemon=True).start()  # stands aside at MusicBrainz as the credits pass does
