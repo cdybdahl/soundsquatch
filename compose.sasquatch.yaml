@@ -15,3 +15,4 @@ services:
     environment:
       TZ: America/Chicago
       MUSIC_APP_BIND: 192.168.1.6
+      SOUNDSQUATCH_MB_EXTRAS: "1"                       # this house tries what leans on MusicBrainz anew, held back from releases

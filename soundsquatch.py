@@ -109,7 +109,7 @@ DISCOGS_TOKEN = os.path.join(DATA, ".discogs_token")  # the house's Discogs toke
 MA_TOKEN = os.environ.get("MA_TOKEN_FILE", os.path.join(DATA, ".ma_token"))  # Music Assistant's long-lived token, when it is the music server
 HA_TOKEN = os.environ.get("HA_TOKEN_FILE", os.path.join(DATA, ".ha_token"))  # Soundsquatch's own long-lived token (stations)
 AUDIO = (".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".aif", ".aiff", ".alac", ".ape", ".wv", ".dsf", ".dff")  # the playlist a room's music is saved to on its way to another room
-VERSION = "0.15.1 beta"  # the release tag is v + its number
+VERSION = "0.16.0 beta"  # the release tag is v + its number
 AGENT = {"User-Agent": f"Soundsquatch/{VERSION.split()[0]} (a home music app; https://github.com/cdybdahl/soundsquatch)"}
 NOT_ARTISTS = {"various artists", "various", "unknown artist", "unknown", "", "artist", "no artist", "various artist"}  # and tags left as placeholders
 
@@ -639,7 +639,7 @@ def settings_for_app():
     checks, guess = check_settings(), ma_guess()
     conn = dict(settings["connections"], lms_password="")  # the password is never sent back
     return {"connections": conn, "lms_password_set": bool(settings["connections"]["lms_password"]), "features": settings["features"], "discover": settings["discover"], "discover_order": settings["house"]["discover_order"],
-            "rooms": settings["house"]["rooms"], "pin": bool(settings["house"]["pin"]), "home_room": home_room(), "version": VERSION, "update": UPDATE or None,
+            "rooms": settings["house"]["rooms"], "pin": bool(settings["house"]["pin"]), "home_room": home_room(), "version": VERSION, "update": UPDATE or None, "mb_extras": MB_EXTRAS,
             "turntable": turntable_for_settings(), "scrobble": scrobble_for_settings(), "discogs": dict({k: v for k, v in (kv_get("discogs", {}) or {}).items() if k != "records"}, set=bool(discogs_token()), records=len((kv_get("discogs", {}) or {}).get("records", []))),
             "have": dict(HAVE, ratings=HAVE.get("ratings") and ratings_ready()), "backend": "ma" if backend_ma.ON else "lyrion", "ma_url": backend_ma.MA_URL if backend_ma.ON else "",
             "service": {"key": svc().key, "label": svc().label} if svc() else None, "token_set": os.path.exists(HA_TOKEN), "ma_token_set": os.path.exists(MA_TOKEN), "ma_guess": guess, "checks": checks,
@@ -1833,6 +1833,12 @@ def mb_summary(days=7):
 
 
 MB_PAUSE = [0.0]  # MusicBrainz said no (503 after waiting): every lookup rests until then, instead of asking again and again
+
+
+# The features that lean on MusicBrainz anew (label pages, a person's bands and trail, people and labels in search,
+# members and story names to person pages, choosing who an artist is, the one-time vetting of kept profiles): held
+# back from releases until MusicBrainz and Soundsquatch agree on how much it asks. On for this house (its compose).
+MB_EXTRAS = os.environ.get("SOUNDSQUATCH_MB_EXTRAS") == "1"
 
 
 def mb_get(path, **query):
@@ -6775,12 +6781,18 @@ class Handler(BaseHTTPRequestHandler):
                 st = mb_stats(int(qs.get("days") or 30))
                 return self.reply({"days": st, "summary": mb_summary(30), "agent": lms_qobuz.MB_AGENT["User-Agent"], "version": VERSION,
                                    "library": {"albums": len(library["albums"]), "artists": len(library["artists"])}})
+            if url.path == "/api/mb-search" and not MB_EXTRAS:
+                return self.reply({"error": "not in this release"}, status=404)
             if url.path == "/api/mb-search":
                 return self.reply(mb_search(qs.get("q", "")))
             if url.path == "/api/explored":
                 return self.reply(explored())
+            if url.path == "/api/trail" and not MB_EXTRAS:
+                return self.reply({"error": "not in this release"}, status=404)
             if url.path == "/api/trail":
                 return self.reply(trail(qs.get("mbid", ""), qs.get("name", "")[:200], qs.get("player", "")))
+            if url.path == "/api/label" and not MB_EXTRAS:
+                return self.reply({"error": "not in this release"}, status=404)
             if url.path == "/api/label":
                 return self.reply(label_page(qs.get("name", ""), qs.get("mbid", "")))
             if url.path == "/api/top-songs":
@@ -7004,7 +7016,7 @@ if __name__ == "__main__":
     start_recorder()
     start_turntable()
     lapsed_local_artwork()
-    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
+    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
         threading.Thread(target=job, name=job.__name__, daemon=True).start()
     threading.Thread(target=credits_loop, name="credits", daemon=True).start()
     threading.Thread(target=lifedates_loop, name="credits", daemon=True).start()  # stands aside at MusicBrainz as the credits pass does

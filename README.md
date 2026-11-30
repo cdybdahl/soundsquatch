@@ -50,7 +50,8 @@ few more. Expect rough edges, and please say what you find.
 
 - **Lyrion Music Server** 9.x, on your network, with the music in it already. Soundsquatch is a way of browsing and
   playing it; Lyrion stays the player, the library and the queue.
-- **Docker** on a machine on the same network (the Lyrion machine itself is fine).
+- **Docker** on a machine on the same network (the Lyrion machine itself is fine), or **Home Assistant** with
+  add-ons (Home Assistant OS or Supervised) on a 64-bit Intel/AMD or ARM machine.
 - Optional Lyrion plugins, each found by itself and left out when it isn't there:
   - **Qobuz**: Qobuz releases, artists' stories and similar artists, search beyond your shelves
   - **TIDAL**: the same from TIDAL (no artist stories: those come from Wikipedia). With both signed in, Qobuz is used
@@ -92,7 +93,17 @@ host's network by default, so Soundsquatch publishes its port and asks for Lyrio
 Lyrion's address lives in Settings, not in `compose.yaml`: an `LMS_URL` line there is no longer needed (it only ever gave the
 first start its address, and was ignored once one was saved).
 
-Open `http://<that machine>:8097` on an iPad, a phone or a browser. Soundsquatch finds Lyrion by itself, the way
+#### Or as a Home Assistant add-on
+
+In Home Assistant: **Settings → Add-ons → Add-on Store → ⋮ → Repositories**, add
+`https://github.com/cdybdahl/soundsquatch`, then install **Soundsquatch** from the store, start it and choose
+**Open Web UI**. The add-on runs the same release as the Docker image and updates through Home Assistant like any other
+add-on. It's on port **8098** (`http://<Home Assistant>:8098`), it can see Home Assistant's `share` and `media`
+folders, its data is included in Home Assistant's backups, and its connection to Home Assistant is made for you.
+
+#### Then
+
+Open `http://<that machine>:8097` (or the add-on's **8098**) on an iPad, a phone or a browser. Soundsquatch finds Lyrion by itself, the way
 players do. If it can't, it asks for Lyrion's address on the first screen, and for a username and password if Lyrion has password
 protection on (Lyrion's Settings, Security). It builds a profile for every artist on
 your shelves in the background, so the first day is sparser than the second.

@@ -73,6 +73,9 @@ const FORUM = "https://forums.lyrion.org/forum/user-forums/3rd-party-software/18
 // what this Lyrion has (the server asks it): a feature whose plugin is missing is off, whatever the setting
 // the streaming service Lyrion has a plugin for, by its name (Qobuz, TIDAL)
 const streams = () => !!(A.cfg ? A.cfg.service : true); // a streaming service, signed in (assumed until the app knows)
+// what leans on MusicBrainz anew (labels, a person's bands and trail, people in search, choosing who an artist is):
+// only where the server says so, until MusicBrainz and Soundsquatch agree on how much it asks
+const mbx = () => !!(A.cfg && A.cfg.mb_extras);
 const SVC = () => (A.cfg && A.cfg.service && A.cfg.service.label) || "Qobuz";
 const has = k => !A.cfg || !A.cfg.have || A.cfg.have[k] !== false;
 const NEEDS = { archive: "archive", stations: "radio" };
@@ -142,11 +145,11 @@ const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const COMMON = ["live", "music", "christmas", "love", "home", "light", "air", "yes", "low"]; // one-word names that are words first (Low only mid-sentence, as below)
 const relsOf = ctx => { const d = ctx && A.profiles.get(norm(ctx)); return (d && d.mb && d.mb.rels) || []; }; // the artist's people, from MusicBrainz
 function linkRule(ctx) {
-  const k = norm(ctx || "") + "|" + A.artists.length + "|" + relsOf(ctx).length;
+  const k = norm(ctx || "") + "|" + A.artists.length + "|" + relsOf(ctx).length + "|" + mbx();
   if (linkCache[k]) return linkCache[k];
   const albums = {}, artists = {}, people = {};
   // their members and kin by full name ("Doug Scharin"), to a person's page; those on the shelves are linked as artists below
-  relsOf(ctx).forEach(r => { if (r.mbid && r.name && r.name.indexOf(" ") > 0 && !onShelves(r.name)) people[esc(r.name)] = personHref(r); });
+  if (mbx()) relsOf(ctx).forEach(r => { if (r.mbid && r.name && r.name.indexOf(" ") > 0 && !onShelves(r.name)) people[esc(r.name)] = personHref(r); });
   (ctx ? albumsBy(ctx) : []).forEach(a => { const t = a[1].replace(/\s*[(\[].*$/, "").trim(); if (t.length >= 4 && norm(t) !== norm(ctx)) albums[esc(t).toLowerCase()] = [esc(t), albumHref(a[0])]; });
   A.artists.forEach(a => {
     const n = a[0], one = n.indexOf(" ") < 0;
@@ -935,7 +938,7 @@ VIEWS.artist = function (el, name) {
       <div class="cols"><article class="story">${p.partial && !text ? `<p class="dim">The world hide-and-seek champion squatch is searching for their story&hellip;</p>` : folded(paras(text), 2, realName)}
         ${(p.qobuz || p.wiki) && has("mai") ? `<button class="more-story" data-act="story" data-v="${esc(realName)}">Wikipedia's full story</button><div class="full-story"></div>` : ""}
         ${p.wiki && p.wiki.url ? `<div class="credit">Sources: ${p.qobuz && p.qobuz.name ? (p.qobuz.service === "tidal" ? "TIDAL, " : "Qobuz, ") : ""}Wikipedia${p.mb && p.mb.mbid ? ", MusicBrainz" : ""}</div>` : ""}
-        <button class="who-edit" data-act="artistWho">${p.lock ? "Chosen by you &middot; choose again" : "Not them? Choose who this is"}</button></article>
+        ${mbx() ? `<button class="who-edit" data-act="artistWho">${p.lock ? "Chosen by you &middot; choose again" : "Not them? Choose who this is"}</button>` : ""}</article>
       <aside class="side">${topSongs(realName, false)}${heard.plays ? `<div class="box"><div class="kicker">The listening log</div><div class="stat"><b>${heard.plays}</b> plays, <b>${heard.finished}</b> heard through${heard.skipped ? `, <b>${heard.skipped}</b> skipped early` : ""}</div>${heard.last ? `<div class="dim">last ${new Date(heard.last * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</div>` : ""}</div>` : ""}
         ${Object.keys(rels).map(w => `<div class="box"><div class="kicker">${esc(w.charAt(0).toUpperCase() + w.slice(1))}</div>${rels[w].slice(0, 12).map(r => `<a class="rel-name ${onShelves(r.name) ? "own" : ""}" href="${relHref(r)}">${esc(r.name)}${r.begin ? ` <span>${r.begin}${r.end ? "–" + r.end : ""}</span>` : ""}</a>`).join("")}</div>`).join("")}
         ${p.mb && p.mb.homepage ? `<div class="box"><div class="kicker">Elsewhere</div><div class="dim">${esc(p.mb.homepage.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</div></div>` : ""}</aside></div>
@@ -1075,7 +1078,7 @@ VIEWS.mag = function (el, name) {
       <div class="mag-dept">Profile</div>
       <h1 class="mag-head">${esc(realName)}</h1>
       ${deck ? `<p class="mag-deck">${esc(deck)}</p>` : ""}
-      <div class="mag-by">Words <b>${writer ? esc(writer) + "</b> for <b>AllMusic" : p.qobuz && p.qobuz.bio ? "Qobuz" : "Wikipedia"}</b>${credit ? ` &middot; Photograph <b>${credit}</b>` : ""} &middot; Shelved <b>${mine.length} ${mine.length === 1 ? "record" : "records"}</b> &middot; <button class="who-edit" data-act="artistWho">${p.lock ? "Chosen by you" : "Not them?"}</button></div>
+      <div class="mag-by">Words <b>${writer ? esc(writer) + "</b> for <b>AllMusic" : p.qobuz && p.qobuz.bio ? "Qobuz" : "Wikipedia"}</b>${credit ? ` &middot; Photograph <b>${credit}</b>` : ""} &middot; Shelved <b>${mine.length} ${mine.length === 1 ? "record" : "records"}</b>${mbx() ? ` &middot; <button class="who-edit" data-act="artistWho">${p.lock ? "Chosen by you" : "Not them?"}</button>` : ""}</div>
       <nav class="mag-tabs">${[["story", "The story", ""], ["records", "The records", studioCount], ["live", "Live", liveCount]].filter(t => t[0] !== "live" || t[2]).map(t =>
         `<button class="${t[0] === tab ? "on" : ""}" data-act="magTab" data-v="${t[0]}">${t[1]}${t[2] ? ` <span>${t[2]}</span>` : ""}</button>`).join("")}
         <div class="mag-actbar">${mine.length ? `<button data-act="shuffleArtist" data-v="${esc(name)}">${icon("play")} Spin a record</button><button data-act="artistRadio" data-v="${esc(name)}">${icon("radio")} Their radio</button>` : ""}
@@ -1908,11 +1911,11 @@ function roleRank(r) { const i = ROLE_ORDER.indexOf(r); return i >= 0 ? i : r.in
 const personHref = p => `#/person/${p.mbid}/${encodeURIComponent(p.name)}`;
 // someone an artist is tied to (a member, a band they were in): their artist page when the shelves have them, else
 // their person page (what they played on and the bands they were in), never an empty artist page
-const relHref = r => onShelves(r.name) || !r.mbid ? artistHref(r.name) : personHref(r);
+const relHref = r => onShelves(r.name) || !r.mbid || !mbx() ? artistHref(r.name) : personHref(r);
 function personLink(p, extra) { return `<a class="pname ${onShelves(p.name) ? "own" : ""}" href="${personHref(p)}">${esc(p.name)}</a>${extra ? `<span class="ptracks">${extra}</span>` : ""}`; }
 function trackList(ts) { return ts.length ? ts.length > 6 ? `${ts.length} tracks` : (ts.length === 1 ? "track " : "tracks ") + ts.join(", ") : ""; }
 const labelHref = name => "#/label/" + encodeURIComponent(name);
-const labelLinks = names => String(names).split(/,\s*/).filter(Boolean).map(n => `<a class="inlink" href="${labelHref(n)}">${esc(n)}</a>`).join(", ");
+const labelLinks = names => !mbx() ? esc(names) : String(names).split(/,\s*/).filter(Boolean).map(n => `<a class="inlink" href="${labelHref(n)}">${esc(n)}</a>`).join(", ");
 /* a record label: what the shelves have of it, and the rest of what it put out (MusicBrainz), newest first */
 VIEWS.label = function (el, arg) {
   const name = arg || ""; // the router has decoded it
@@ -1948,7 +1951,7 @@ VIEWS.person = function (el, arg) {
     const mine = p.shelves.map(s => [A.byId.get(s.album_id), s.roles]).filter(x => x[0]);
     // and every record Lyrion credits them on: their own, and those they appear on (a drummer's sessions)
     albumsBy(p.name).concat(appearsOn(p.name)).forEach(a => { if (!mine.some(x => x[0][0] === a[0])) mine.push([a, [norm(a[2]) === norm(p.name) ? "their record" : "appears on"]]); });
-    const bands = p.bands || [];
+    const bands = mbx() ? p.bands || [] : [];
     const rest = p.work.filter(w => !w.owned);
     el.innerHTML = `${pageBar(esc(p.name), [meta || "Credits", `${mine.length} on your shelves &middot; ${p.work.length} credits`],
         (p.artist ? `<a class="pill" href="${artistHref(p.artist)}">${icon("person")}<span class="pl">Their own records</span></a>` : ""), true)}
@@ -2741,7 +2744,7 @@ function runSearch(el, q) {
     }).catch(() => { b.innerHTML = ""; settle(0, true); });
   }, 700);
   // people and labels by name (a producer, a drummer, a label): MusicBrainz, a little after the typing stops
-  if (q.trim().length >= 4) mbT = setTimeout(() => {
+  if (mbx() && q.trim().length >= 4) mbT = setTimeout(() => {
     const b = $("#s-mb", el); if (!b) return;
     b.innerHTML = section("Beyond the shelves", "People and labels", gathering("small", "The squatch is asking around"));
     api("/api/mb-search?q=" + encodeURIComponent(q)).then(r => {
