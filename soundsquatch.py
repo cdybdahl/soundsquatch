@@ -4275,7 +4275,7 @@ def mb_search(q):
         return {"people": [], "labels": []}
     hit = MB_FOUND.get(key(q))
     if hit and time.time() - hit[0] < 86400:
-        return hit[1]
+        return known_photos(hit[1])
     out, busy = {"people": [], "labels": []}, False
     try:  # people: those MusicBrainz calls a person, and those it never said what they are (most who only appear in
         # credits, like Jim Minor of Compound Red); not groups, orchestras, choirs (the service's and the shelves' part)
@@ -4292,9 +4292,24 @@ def mb_search(q):
     except Exception:
         busy = True
     if busy:  # what it found is shown, and the app offers to ask again; nothing kept
-        return dict(out, error="busy")
+        return known_photos(dict(out, error="busy"))
     MB_FOUND[key(q)] = (time.time(), out)
-    return out
+    return known_photos(out)
+
+
+def known_photos(out):
+    """The people's portraits the house already has (their person page opened before, it found one): nothing asked, as
+    finding one is a MusicBrainz request a person (Wikidata's or Discogs's, through its links)."""
+    ids = [p["mbid"] for p in out.get("people") or []]
+    if not ids:
+        return out
+    try:
+        with db_lock, db() as c:
+            rows = c.execute(f"select mbid, data from persons where mbid in ({','.join('?' * len(ids))})", ids).fetchall()
+    except Exception:
+        return out
+    photo = {m: (json.loads(d) or {}).get("photo") or "" for m, d in rows}
+    return dict(out, people=[dict(p, photo=photo.get(p["mbid"], "")) for p in out["people"]])
 
 
 def genre_beyond(req):

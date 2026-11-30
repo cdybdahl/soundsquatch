@@ -1799,3 +1799,9 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 /* Look again: after "Successfully hidden from the squatch", a quiet link that asks once more */
 .hidden-from .look-again { background: none; border: 0; padding: 0; margin-left: 4px; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .hidden-from .look-again:disabled { color: var(--dim); text-decoration: none; cursor: default; }
+/* a person in search: their portrait (or their letter) in a small circle beside the name */
+.rel-name.who { display: flex; align-items: center; gap: 12px; }
+.rel-name.who img, .rel-name.who .mono { flex: none; width: 44px; height: 44px; border-radius: 50%; object-fit: cover; }
+.rel-name.who .mono { display: flex; align-items: center; justify-content: center; font: 600 18px var(--display); font-style: normal; color: var(--dim); background: var(--rule); }
+.rel-name.who b { font-weight: inherit; }
+.rel-name.who b span { display: block; margin-top: 2px; }

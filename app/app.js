@@ -2755,7 +2755,8 @@ function runSearch(el, q) {
     const busy = `<p class="dim hidden-from">MusicBrainz is swamped and turned the squatch away. <button class="look-again" data-act="mbSearchAgain">Look again</button></p>`;
     api("/api/mb-search?q=" + encodeURIComponent(q)).then(r => {
       if (lastQ !== q || !b.isConnected) return;
-      const rows = (r.people || []).map(p => `<a class="rel-name" href="${personHref(p)}">${esc(p.name)}${p.what ? ` <span>${esc(p.what)}</span>` : ""}</a>`)
+      const rows = (r.people || []).map(p => { const info = A.artistInfo && A.artistInfo.get(ak(p.name)), img = p.photo || (info && info[3]) || ""; // their portrait, when the house has one; else their letter
+        return `<a class="rel-name who" href="${personHref(p)}">${img ? `<img loading="lazy" src="${esc(pic(img, 160))}" alt="">` : `<i class="mono">${esc(p.name.slice(0, 1))}</i>`}<b>${esc(p.name)}${p.what ? ` <span>${esc(p.what)}</span>` : ""}</b></a>`; })
         .concat((r.labels || []).map(l => `<a class="rel-name" href="${labelHref(l.name)}">${esc(l.name)} <span>label${l.what ? " &middot; " + esc(l.what) : ""}</span></a>`));
       b.innerHTML = rows.length || r.error ? section("Beyond the shelves", "People and labels", (rows.length ? `<div class="assoc">${rows.join("")}</div>` : "") + (r.error ? busy : "")) : "";
     }).catch(() => { if (b.isConnected) b.innerHTML = section("Beyond the shelves", "People and labels", busy); });
