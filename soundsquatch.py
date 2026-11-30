@@ -3090,6 +3090,24 @@ def people_story(md, today, rng):
             "text": (wiki.get("extract") or "")[:600], "others": len(found) - 1}
 
 
+def released_on(a, rgs, md):
+    """The date an album on the shelves first came out, when it fell on this month and day ("MM-DD"); else None. Its
+    release group is the one of its own title, asides and all ("Yoshimi Battles the Pink Robots (Live at the OKC Zoo…)"
+    is another record; only the shelf copy's own "(Deluxe Edition)" is let go), the record itself before a demo or live
+    take of the same name, and never one dated more than a year after the album's own year: a reissue, a live take or a
+    new recording of the same name is not the day it came out."""
+    full = lambda t: re.sub(r"[^a-z0-9]", "", (t or "").lower().replace("&", "and"))
+    year = int(a[3]) if str(a[3] or "").isdigit() else None
+    # a year's grace: tags often carry the year it was recorded, the one before it came out
+    dated = [g for g in rgs if len(g.get("date") or "") == 10 and not (year and int(g["date"][:4]) > year + 1)]
+    own = [g for g in dated if full(g.get("title")) == full(a[1])]  # its very title, asides and all
+    if not own:  # else its title without the shelf copy's own aside ("(Deluxe Edition)")
+        own = [g for g in dated if full(g.get("title")) == lms_qobuz.plain(a[1])]
+    own = [g for g in own if not g.get("extra")] or own  # the record itself before a demo, live or compilation of its name
+    first = min(own, key=lambda g: g["date"], default=None)  # the earliest of its own title: the original
+    return first["date"] if first and first["date"][5:] == md else None
+
+
 def cover_stories():
     """Discover's cover, a new one each day: an album on the shelves released on this date (MusicBrainz's dates, from the
     profiles), a show in the Archive collections recorded on this date, and a record not heard lately. Each is drawn so
@@ -3114,10 +3132,9 @@ def cover_stories():
     dated = []
     for a in albums:
         d = profiles.get(key(a[2]), ({},))[0] or {}
-        for g in d.get("rgs") or []:
-            if len(g["date"]) == 10 and g["date"][5:] == md and lms_qobuz.plain(g["title"]) == lms_qobuz.plain(a[1]):
-                dated.append((a, g["date"]))
-                break
+        date = released_on(a, d.get("rgs") or [], md)
+        if date:
+            dated.append((a, date))
     if dated:
         dated.sort(key=lambda x: (not x[0][4], x[1]))  # with a cover first
         a, date = rng.choice([x for x in dated if x[0][4]] or dated)
