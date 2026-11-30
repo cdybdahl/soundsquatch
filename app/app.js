@@ -2246,7 +2246,8 @@ function drawSettings(el) {
     ${isMA() ? "" : inTab("house", section("What Lyrion adds", "Lyrion's plugins <span id=\"set-plugins\"></span>", `<p class="plan-note">Soundsquatch needs only Lyrion. Each of these plugins adds to it, and is found by itself; what one would add is left out while it isn't there. Install them from Lyrion's own Settings, under Manage Plugins.</p>
       ${PLUGINS.map(x => `<div class="set-row plugin ${has(x[0]) ? "" : "absent"}"><span><b>${esc(x[1])}</b><em>${x[2]}</em></span><span class="check ${has(x[0]) ? "good" : "bad"}">${has(x[0]) ? "installed" : "not installed"}</span></div>`).join("")}`))}
     ${inTab("house", section("For every screen in the house", "PIN", `<div class="set-row"><span><b>${c.pin ? "A PIN is set" : "No PIN"}</b><em>${c.pin ? "settings and changes to music files ask for it, once on each device" : "anyone on the network can change settings and music files"}</em></span><button class="pill" data-act="pinEdit">${c.pin ? "Change" : "Set one"}</button></div>`))}
-    ${inTab("help", section("When something's wrong", "Diagnostics", `<div class="set-row"><span><b>A report for the forum thread</b><em>versions, what was found, the last errors; no names, addresses or listening</em></span><button class="pill" data-act="diagnostics">Show it</button></div>`))}
+    ${inTab("help", section("When something's wrong", "Diagnostics", `<div class="set-row"><span><b>A report for the forum thread</b><em>versions, what was found, the last errors; no names, addresses or listening</em></span><button class="pill" data-act="diagnostics">Show it</button></div>
+      <div class="set-row"><span><b>MusicBrainz use</b><em>how often this house asks MusicBrainz, day by day, and what for</em></span><button class="pill" data-act="mbStats">Show it</button></div>`))}
     <p class="dim center set-foot">Soundsquatch ${esc(c.version || "")} &middot; settings for the house are saved on the server; this device's are saved in this browser.</p>
     <p class="dim center set-foot"><a href="https://www.buymeacoffee.com/mryeti" target="_blank" rel="noopener">Buy the sasquatch a beer</a></p>`;
   $(".settings", el).classList.toggle("editing", !!el.querySelector(".conn.open"));
@@ -2991,6 +2992,20 @@ const ACT = {
   },
   // the diagnostics a tester pastes: shown to read, copied (the clipboard needs https, so a selection otherwise), and
   // the forum thread opened beside it in the same tap (a link, so no browser stops the new tab)
+  // how much this house asks of MusicBrainz: each day's requests, what asked, how they went (for talking to MetaBrainz)
+  mbStats: () => {
+    openSheet(`<div class="kicker">MusicBrainz use</div><h3>Requests by day</h3>${gathering("small", "The squatch is counting on its fingers")}`);
+    api("/api/mb-stats?days=30").then(r => {
+      const sheet = $("#sheet .sheet-card"); if (!sheet) return;
+      const rows = r.days.slice().reverse();
+      const text = [`Soundsquatch ${r.version} · ${r.agent}`, `Library: ${r.library.albums} albums, ${r.library.artists} artists`].concat(r.summary)
+        .concat(rows.map(d => `${d.day}: ${d.sent} sent (${d.ok} ok, ${d.refused} turned away, ${d.failed} failed${d.rested ? ", " + d.rested + " held back" : ""}), avg ${d.sent ? Math.round(d.ms / d.sent) : 0} ms; ` + Object.keys(d.why).map(w => `${w} ${d.why[w]}`).join(", "))).join("\n");
+      sheet.innerHTML = `<div class="kicker">MusicBrainz use</div><h3>Requests by day (UTC)</h3>
+        ${rows.length ? `<table class="mb-days"><tr><th>Day</th><th>Sent</th><th>Turned away</th><th>Mostly for</th></tr>${rows.map(d => `<tr><td>${esc(d.day.slice(5))}</td><td>${d.sent.toLocaleString()}</td><td>${d.refused ? d.refused.toLocaleString() : ""}</td><td>${esc(Object.keys(d.why).slice(0, 2).join(", "))}</td></tr>`).join("")}</table>` : `<p class="dim">Nothing counted yet: counting began with this version.</p>`}
+        <textarea class="diag" readonly rows="8">${esc(text)}</textarea><div class="acts col"><button class="btn" data-act="copyMbStats">Copy it</button></div>`;
+    }).catch(() => toast("The server didn't answer"));
+  },
+  copyMbStats: () => { const t = $("#sheet textarea.diag"); if (!t) return; t.select(); try { navigator.clipboard.writeText(t.value).then(() => toast("Copied")).catch(() => { document.execCommand("copy"); toast("Copied"); }); } catch (e) { document.execCommand("copy"); toast("Copied"); } },
   diagnostics: () => {
     api("/api/diagnostics").then(r => {
       const text = r.text + `\nBrowser: ${navigator.userAgent}\nScreen: ${innerWidth}×${innerHeight}, ${magOn() ? "magazine" : "classic"} look`;

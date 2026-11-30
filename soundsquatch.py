@@ -783,6 +783,9 @@ def setup():
         c.execute("create table if not exists albums (k text primary key, data text, fetched real)")  # reviews, by copies(artist, album)
         c.execute("create table if not exists tracks (id integer primary key, scan text, data text)")  # an album's tracks, as of a library scan
         c.execute("create table if not exists stories (k text primary key, story text, fetched real)")
+        # every MusicBrainz request, counted by day, what asked (a page opened, a background pass), what was asked
+        # (artist, release…) and how it went: for Diagnostics, and for talking to MetaBrainz about how much we ask
+        c.execute("create table if not exists mb_stats (day text, why text, kind text, outcome text, n integer, ms integer, primary key (day, why, kind, outcome))")
         c.execute("create table if not exists stations (key text primary key, name text, blurb text, seeds text, pos integer)")
         c.execute("create table if not exists kv (k text primary key, v text)")
         c.execute("create table if not exists bans (kind text, k text, label text, at real, primary key (kind, k))")  # never play: artists, tracks
@@ -1765,6 +1768,70 @@ def library_payload():
 
 
 # ───────────────────────── the profile ─────────────────────────
+MB_WHY = {"crawler": "artist profiles", "credits_loop": "album credits", "lifedates_loop": "life dates", "genres_loop": "genres",
+          "vet_kept_similar": "vetting kindred spirits", "trail": "a person's trail", "label_page_of": "label pages", "mb_search": "search",
+          "person": "person pages", "build": "artist pages opened", "credits_for": "album credits", "connections": "connections"}
+
+
+def mb_why():
+    """What a MusicBrainz request is for: the outermost known caller on this thread (a background pass, or the page
+    someone opened), so the counts say where the asking comes from."""
+    f, found, page = sys._getframe(2), None, False
+    while f:
+        name = f.f_code.co_name
+        if name in MB_WHY:
+            found = MB_WHY[name]
+        page = page or name in ("do_GET", "do_POST")
+        f = f.f_back
+    t = threading.current_thread().name
+    if found == "album credits" and page:
+        found = "album credits (page opened)"
+    return found or ("pages opened" if page or t == "urgent" else t)
+
+
+def mb_count(why, kind, outcome, ms):
+    try:
+        with db_lock, db() as c:
+            c.execute("insert into mb_stats values (?,?,?,?,1,?) on conflict(day, why, kind, outcome) do update set n = n + 1, ms = ms + excluded.ms",
+                      (time.strftime("%Y-%m-%d", time.gmtime()), why, kind, outcome, int(ms)))
+    except Exception:
+        pass
+
+
+def mb_stats(days=30):
+    """MusicBrainz requests per day (UTC) for the last days: totals, by what asked, by what was asked, how they went."""
+    since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - days * 86400))
+    with db() as c:
+        rows = c.execute("select day, why, kind, outcome, n, ms from mb_stats where day >= ? order by day", (since,)).fetchall()
+    out = {}
+    for day, why, kind, outcome, n, ms in rows:
+        d = out.setdefault(day, {"day": day, "sent": 0, "ok": 0, "refused": 0, "failed": 0, "rested": 0, "ms": 0, "why": Counter(), "kind": Counter()})
+        d[outcome] = d.get(outcome, 0) + n
+        if outcome != "rested":
+            d["sent"] += n
+            d["ms"] += ms
+            d["why"][why] += n
+            d["kind"][kind] += n
+    return [dict(d, why=dict(d["why"].most_common()), kind=dict(d["kind"].most_common())) for d in out.values()]
+
+
+def mb_summary(days=7):
+    """The last days' MusicBrainz use in a few lines, for Diagnostics and for a letter."""
+    st = [d for d in mb_stats(days)]
+    if not st:
+        return ["MusicBrainz: no requests counted yet"]
+    sent = sum(d["sent"] for d in st)
+    why, kind = Counter(), Counter()
+    for d in st:
+        why.update(d["why"])
+        kind.update(d["kind"])
+    busiest = max(st, key=lambda d: d["sent"])
+    return [f"MusicBrainz, last {len(st)} days counted (UTC): {sent:,} requests, {sent // len(st):,} a day on average, busiest {busiest['day']} with {busiest['sent']:,}; "
+            f"turned away {sum(d['refused'] for d in st):,}, failed {sum(d['failed'] for d in st):,}, held back while resting {sum(d['rested'] for d in st):,}",
+            "  for: " + ", ".join(f"{w} {n:,}" for w, n in why.most_common()),
+            "  asked: " + ", ".join(f"{k} {n:,}" for k, n in kind.most_common())]
+
+
 MB_PAUSE = [0.0]  # MusicBrainz said no (503 after waiting): every lookup rests until then, instead of asking again and again
 
 
@@ -1772,21 +1839,30 @@ def mb_get(path, **query):
     """MusicBrainz, a request a second across every thread (lms_qobuz.py's own calls come through here too). It answers
     503 when busy: asked again, a little later each time. The crawler stands aside while someone is waiting on an artist."""
     url = lms_qobuz.MB + path + "?" + urllib.parse.urlencode(dict(query, fmt="json"))
+    why, kind = mb_why(), path.split("/")[0] + ("" if "/" in path else " search" if "query" in query else " browse")
     if time.time() < MB_PAUSE[0]:
+        mb_count(why, kind, "rested", 0)
         raise urllib.error.HTTPError(url, 503, "MusicBrainz is resting us", None, None)
     while threading.current_thread().name in ("crawler", "credits", "vetting") and urgent[0]:
         time.sleep(0.2)
     for wait in (3, 10, 30, None):
         with mb_lock:
+            t0 = time.time()
             try:
                 with urllib.request.urlopen(urllib.request.Request(url, headers=lms_qobuz.MB_AGENT), timeout=20) as r:
-                    return json.load(r)
+                    got = json.load(r)
+                mb_count(why, kind, "ok", (time.time() - t0) * 1000)
+                return got
             except urllib.error.HTTPError as e:
+                mb_count(why, kind, "refused" if e.code == 503 else "failed", (time.time() - t0) * 1000)
                 if e.code == 503 and wait is None:  # still turned away after a minute of waiting: a quarter of an hour's rest for every lookup
                     MB_PAUSE[0] = time.time() + 900
                     note_error("MusicBrainz is turning Soundsquatch away (503); its lookups rest for 15 minutes")
                 if e.code != 503 or wait is None:
                     raise
+            except (urllib.error.URLError, OSError, ValueError):  # no answer at all (a timeout, the network): counted too
+                mb_count(why, kind, "failed", (time.time() - t0) * 1000)
+                raise
             finally:
                 time.sleep(1.05)
         time.sleep(wait)
@@ -2259,6 +2335,7 @@ def diagnostics():
                 + (" (its library looks mixed up: reset its library database in its Settings, Core, Music)" if backend_ma.damaged() else "")] if backend_ma.ON else []),
              f"Lyrion counts {st.get('info total albums', '?')} albums, {st.get('info total artists', '?')} artists; group players {groups}",
              f"My Music: {my_music}",
+             *mb_summary(7),
              f"Write-ups: {pieces}; Music & Artist Information asked in {', '.join(mai_langs())}{' (its own setting)' if HAVE.get('mai_lang') else ''}",
              "Features at work: " + ", ".join(k for k in settings["features"] if feature(k)),
              f"Listening log: {'its own' if RECORDER['built_in'] else 'the house recorder'}; PIN {'set' if settings['house']['pin'] else 'none'}; music folders {len(MUSIC_DIRS)}",
@@ -6686,6 +6763,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(album_ratings(int(qs.get("album_id", "0"))) if HAVE.get("ratings") else {"error": "no Ratings Light"})
             if url.path == "/api/away" and not library_ready():
                 return self.reply({"error": "starting", "starting": True}, status=503)
+            if url.path == "/api/mb-stats":
+                st = mb_stats(int(qs.get("days") or 30))
+                return self.reply({"days": st, "summary": mb_summary(30), "agent": lms_qobuz.MB_AGENT["User-Agent"], "version": VERSION,
+                                   "library": {"albums": len(library["albums"]), "artists": len(library["artists"])}})
             if url.path == "/api/mb-search":
                 return self.reply(mb_search(qs.get("q", "")))
             if url.path == "/api/explored":
