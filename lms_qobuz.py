@@ -45,7 +45,8 @@ LIMIT = 24  # releases a search shows
 LOG = os.environ.get("LISTENING_URL", "")  # a listening log's own server, when the house runs one (standalone use only)
 MB = "https://musicbrainz.org/ws/2/"
 MB_CACHE = os.environ.get("MB_CACHE", "/tmp/lms_qobuz_mb")  # outside /config: nothing for the repo to see
-MB_AGENT = {"User-Agent": "Soundsquatch/1.0 (a home music app)", "Accept": "application/json"}
+# MusicBrainz asks every app to say who it is and how to reach its makers: "Name/version ( contact )"
+MB_AGENT = {"User-Agent": "Soundsquatch/1.0 ( https://github.com/cdybdahl/soundsquatch )", "Accept": "application/json"}
 
 
 def releases(term, player):

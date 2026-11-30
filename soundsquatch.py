@@ -115,7 +115,7 @@ NOT_ARTISTS = {"various artists", "various", "unknown artist", "unknown", "", "a
 
 # ───────────────────────── settings: settings.json beside the script, today's values the defaults ─────────────────────────
 SETTINGS_FILE = os.environ.get("SETTINGS_FILE", os.path.join(DATA, "settings.json"))
-DISCOVER_SECTIONS = ["cover", "stations", "because", "rotation", "back", "new", "spotlight", "fresh", "rediscover", "loved", "archive", "listenlater", "lbfresh", "pitchfork", "connections", "beyond", "round", "decade", "genre", "vinyl", "kexp", "sounds", "a1001"]
+DISCOVER_SECTIONS = ["cover", "stations", "because", "rotation", "back", "new", "spotlight", "fresh", "rediscover", "loved", "archive", "listenlater", "lbfresh", "pitchfork", "connections", "beyond", "round", "decade", "genre", "vinyl", "kexp", "sounds", "a1001", "explored"]
 DEFAULTS = {
     "connections": {"lms_url": LMS, "ha_url": HA_URL, "listening_db": LOG_DB, "lms_user": "", "lms_password": "", "ma_url": os.environ.get("MA_URL", "")},  # a login only for a Lyrion that asks for one
     "features": {"home_assistant": bool(HA_URL), "squatches": True, "stations": True, "archive": True, "history": True, "credits": True, "lyrics": True,
@@ -1765,10 +1765,15 @@ def library_payload():
 
 
 # ───────────────────────── the profile ─────────────────────────
+MB_PAUSE = [0.0]  # MusicBrainz said no (503 after waiting): every lookup rests until then, instead of asking again and again
+
+
 def mb_get(path, **query):
     """MusicBrainz, a request a second across every thread (lms_qobuz.py's own calls come through here too). It answers
     503 when busy: asked again, a little later each time. The crawler stands aside while someone is waiting on an artist."""
     url = lms_qobuz.MB + path + "?" + urllib.parse.urlencode(dict(query, fmt="json"))
+    if time.time() < MB_PAUSE[0]:
+        raise urllib.error.HTTPError(url, 503, "MusicBrainz is resting us", None, None)
     while threading.current_thread().name in ("crawler", "credits", "vetting") and urgent[0]:
         time.sleep(0.2)
     for wait in (3, 10, 30, None):
@@ -1777,6 +1782,9 @@ def mb_get(path, **query):
                 with urllib.request.urlopen(urllib.request.Request(url, headers=lms_qobuz.MB_AGENT), timeout=20) as r:
                     return json.load(r)
             except urllib.error.HTTPError as e:
+                if e.code == 503 and wait is None:  # still turned away after a minute of waiting: a quarter of an hour's rest for every lookup
+                    MB_PAUSE[0] = time.time() + 900
+                    note_error("MusicBrainz is turning Soundsquatch away (503); its lookups rest for 15 minutes")
                 if e.code != 503 or wait is None:
                     raise
             finally:
@@ -4085,6 +4093,158 @@ def person(mbid, name, local=False):
         w["owned"] = copies(w.get("artist", ""), w["title"]) in by_copy or (not w.get("artist") and lms_qobuz.plain(w["title"]) in owned)
         w["cover"] = f"https://coverartarchive.org/release/{w['release']}/front-250" if w["release"] else f"https://coverartarchive.org/release-group/{w['group']}/front-250" if w["group"] else ""
     return dict(data, mbid=mbid, shelves=shelves, artist=artists[key(data["name"])]["name"] if key(data["name"]) in artists else "")
+
+
+MB_FOUND = {}  # a search's people and labels, kept a day: MusicBrainz takes one request a second from the house
+
+
+def mb_search(q):
+    """People and labels MusicBrainz knows by a search's words (a producer, a session drummer, a label), close matches
+    only: for search beyond the shelves. Artists who make records are the service's and the shelves' part."""
+    q = re.sub(r"\s+", " ", (q or "").strip())[:80]
+    if len(q) < 4:
+        return {"people": [], "labels": []}
+    hit = MB_FOUND.get(key(q))
+    if hit and time.time() - hit[0] < 86400:
+        return hit[1]
+    try:
+        people = [{"name": x["name"], "mbid": x["id"], "what": x.get("disambiguation") or ""} for x in mb_get("artist", query=f'artist:"{q}" AND type:person', limit=8).get("artists", [])
+                  if int(x.get("score") or 0) >= 90][:5]
+        labels = [{"name": x["name"], "mbid": x["id"], "what": ", ".join(v for v in ((x.get("area") or {}).get("name"), (x.get("life-span") or {}).get("begin", "")[:4]) if v)}
+                  for x in mb_get("label", query=f'label:"{q}"', limit=5).get("labels", []) if int(x.get("score") or 0) >= 90][:3]
+    except Exception:
+        return {"people": [], "labels": [], "error": "busy"}
+    out = {"people": people, "labels": labels}
+    MB_FOUND[key(q)] = (time.time(), out)
+    return out
+
+
+def genre_beyond(req):
+    """A genre beyond the shelves: the artists the house's own in it point to most (their similar artists, as the
+    service lists them, kept in their profiles) who aren't on the shelves; the most pointed to first, each with the
+    two of the house's who point to them. Nothing asked of anyone: it is what the profiles already hold."""
+    mine = [a for a in (req.get("artists") or [])[:60] if isinstance(a, str)]
+    votes, why, pics = Counter(), {}, {}
+    for a in mine:
+        d = get_profile(a)[0] or {}
+        for x in (d.get("qobuz") or {}).get("similar") or []:
+            n = x.get("name") or ""
+            if not n or key(n) in library["artists"] or key(n) in NOT_ARTISTS:
+                continue
+            votes[key(n)] += 1
+            why.setdefault(key(n), [n, []])[1].append(a)
+            pics.setdefault(key(n), x.get("image") or "")
+    best = [k for k, v in votes.most_common(40) if v >= 2][:12] or [k for k, _ in votes.most_common(8)]
+    return {"artists": [{"name": why[k][0], "image": pics[k], "because": why[k][1][:2], "n": votes[k]} for k in best]}
+
+
+def explored(req=None):
+    """Recently explored: the artists and records off the shelves the house has opened lately, newest first (twenty),
+    for Discover; a page opened again moves to the front. Kept for everyone: a trail found on the iPad is on the wall."""
+    got = kv_get("explored", []) or []
+    if req:
+        kind, name, artist = req.get("kind"), (req.get("name") or "").strip()[:200], (req.get("artist") or "").strip()[:200]
+        if kind not in ("artist", "album") or not name:
+            return {"error": "nothing explored"}
+        if kind == "artist" and key(name) in library["artists"] or kind == "album" and any(key(a[2]) == key(artist) and lms_qobuz.plain(a[1]) == lms_qobuz.plain(name) for a in library["albums"]):
+            return {"ok": True}  # on the shelves: not a place explored
+        k = (kind, key(name), key(artist))
+        got = [dict(kind=kind, name=name, artist=artist, cover=(req.get("cover") or "")[:500], at=time.time())] + [x for x in got if (x["kind"], key(x["name"]), key(x.get("artist", ""))) != k]
+        kv_set("explored", got[:20])
+        return {"ok": True}
+    out = []
+    for x in got:
+        if x["kind"] == "artist" and key(x["name"]) in library["artists"]:
+            continue  # joined the shelves since
+        if x["kind"] == "artist" and not x.get("cover"):
+            d = get_profile(x["name"])[0]
+            x = dict(x, cover=pick_photo(d, "thumb") if d else "")
+        out.append(x)
+    return {"explored": out}
+
+
+def trail(mbid, name, player=""):
+    """A person's trail: the best-known songs of every band they have been in (and their own, as an artist), taken in
+    turn, the house's own copies where it has them. For "Play their trail" on their page."""
+    p = person(mbid, name)
+    if p.get("error"):
+        return {"error": p["error"], "songs": []}
+    who = [(b["name"], b["mbid"]) for b in p.get("bands") or [] if b.get("band")]
+    if p.get("type") != "Group":
+        who = [(p.get("name") or name, mbid)] + who
+
+    def theirs(w, wid):
+        """The band's best-known songs, only those from its own records on MusicBrainz: the service finds by name, and a
+        name can be a namesake's (HiM, Doug Scharin's band, is not HIM of Finland)."""
+        songs = top_songs(w, player).get("songs") or []
+        try:
+            titles = {lms_qobuz.plain(g.get("title")) for g in mb_get("release-group", artist=wid, limit=100).get("release-groups", [])}
+        except Exception:
+            return []
+        fits = lambda t: any(k and (t == k or t.startswith(k) or k.startswith(t)) for k in titles)
+        return [dict(t, artist=w) for t in songs if t.get("mine") or fits(lms_qobuz.plain(t.get("album")))]
+    lists = [theirs(w, wid) for w, wid in who[:10]]
+    who = [w for w, _ in who]
+    songs = [l[i] for i in range(3) for l in lists if i < len(l)]  # each band's best first, then each one's second…
+    return {"songs": songs[:15], "bands": [w for w, l in zip(who, lists) if l]}
+
+
+def label_page(name, mbid=""):
+    try:
+        return label_page_of(name, mbid)
+    except Exception as e:
+        return {"error": "busy" if isinstance(e, urllib.error.HTTPError) and e.code == 503 else "failed", "name": name}
+
+
+def label_page_of(name, mbid=""):
+    """A record label's page: from MusicBrainz, the label (by its id, else the one of that name) and its releases, one
+    each whatever the edition, newest first, marked where the shelves have them; kept a month."""
+    name = (name or "").strip()[:120]
+    if not re.fullmatch(r"[0-9a-f-]{36}", mbid or ""):
+        if not name:
+            return {"error": "no label"}
+        hit = kv_get("label-id:" + key(name))
+        if not hit:
+            found = mb_get("label", query=f'label:"{name}"', limit=10).get("labels", [])
+            same = [x for x in found if key(x.get("name")) == key(name)] or found[:1]
+            if not same:
+                return {"error": "MusicBrainz knows no such label", "name": name}
+            hit = same[0]["id"]
+            kv_set("label-id:" + key(name), hit)
+        mbid = hit
+    kept = kv_get("label:" + mbid)
+    if kept and time.time() - kept.get("at", 0) < STALE:
+        data = kept
+    else:
+        urgent[0] += 1
+        try:
+            lab = mb_get(f"label/{mbid}")
+            groups = {}
+            for offset in (0, 100, 200):
+                got = mb_get("release", label=mbid, inc="artist-credits+release-groups", limit=100, offset=offset)
+                for r in got.get("releases", []):
+                    g = r.get("release-group") or {}
+                    k = g.get("id") or r["id"]
+                    artist = "".join(c.get("name", "") + c.get("joinphrase", "") for c in r.get("artist-credit") or [])
+                    date = r.get("date") or ""
+                    if k not in groups or (date and date < (groups[k]["date"] or "9999")):
+                        groups[k] = {"title": g.get("title") or r.get("title") or "", "artist": artist, "date": date,
+                                     "type": g.get("primary-type") or "", "release": r["id"], "group": g.get("id") or ""}
+                if offset + 100 >= got.get("release-count", 0):
+                    break
+        finally:
+            urgent[0] -= 1
+        data = {"name": lab.get("name") or name, "mbid": mbid, "area": (lab.get("area") or {}).get("name") or "", "type": lab.get("type") or "",
+                "begin": ((lab.get("life-span") or {}).get("begin") or "")[:4], "end": ((lab.get("life-span") or {}).get("end") or "")[:4],
+                "releases": sorted(groups.values(), key=lambda w: w["date"] or "0", reverse=True), "at": time.time()}
+        kv_set("label:" + mbid, data)
+    with lib_lock:
+        by_copy = {copies(a[2], a[1]): a for a in library["albums"]}
+    for w in data["releases"]:
+        a = by_copy.get(copies(w["artist"], w["title"]))
+        w["album_id"] = a[0] if a else None
+        w["cover"] = f"https://coverartarchive.org/release-group/{w['group']}/front-250" if w["group"] else f"https://coverartarchive.org/release/{w['release']}/front-250"
+    return data
 
 
 # ───────────────────────── taking an album off the shelves ─────────────────────────
@@ -6526,6 +6686,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(album_ratings(int(qs.get("album_id", "0"))) if HAVE.get("ratings") else {"error": "no Ratings Light"})
             if url.path == "/api/away" and not library_ready():
                 return self.reply({"error": "starting", "starting": True}, status=503)
+            if url.path == "/api/mb-search":
+                return self.reply(mb_search(qs.get("q", "")))
+            if url.path == "/api/explored":
+                return self.reply(explored())
+            if url.path == "/api/trail":
+                return self.reply(trail(qs.get("mbid", ""), qs.get("name", "")[:200], qs.get("player", "")))
+            if url.path == "/api/label":
+                return self.reply(label_page(qs.get("name", ""), qs.get("mbid", "")))
             if url.path == "/api/top-songs":
                 return self.reply(top_songs(qs.get("name", "")[:200], qs.get("player", "")))
             if url.path == "/api/away":
@@ -6659,7 +6827,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:
