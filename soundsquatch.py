@@ -4119,52 +4119,60 @@ def person(mbid, name, local=False):
         urgent[0] += 1
         try:
             p = mb_get(f"artist/{mbid}", inc="release-rels+release-group-rels+url-rels+artist-rels")
+        except Exception:
+            if not got:
+                raise
+            p = None  # MusicBrainz not answering: the page as it was kept (from before their bands, perhaps), not an error
         finally:
             urgent[0] -= 1
-        seen, work = {}, []
-        for x in p.get("relations", []):
-            t = x.get("release") or x.get("release_group") or x.get("release-group")
-            if not t or x.get("target-type") not in ("release", "release_group", "release-group"):
-                continue
-            title, date = t.get("title") or "", t.get("date") or t.get("first-release-date") or ""
-            k = lms_qobuz.plain(title)
-            if k in seen:
-                w = seen[k]
-                if role_words(x) not in w["roles"]:
-                    w["roles"].append(role_words(x))
-                w["date"] = min(w["date"] or "9999", date or "9999").replace("9999", "")
-                continue
-            w = {"title": title, "date": date, "roles": [role_words(x)], "release": t.get("id") if x.get("target-type") == "release" else "",
-                 "group": t.get("id") if x.get("target-type") != "release" else ""}
-            seen[k] = w
-            work.append(w)
-        by_id = {}  # whose records they are: MusicBrainz's search takes forty ids at once
-        for field, ids in (("reid", [w["release"] for w in work if w["release"]]), ("rgid", [w["group"] for w in work if w["group"]])):
-            for i in range(0, min(len(ids), 240), 40):
-                try:
-                    kind = "release" if field == "reid" else "release-group"
-                    found = mb_get(kind, query=" OR ".join(f"{field}:{x}" for x in ids[i:i + 40]), limit=100).get(kind + "s", [])
-                    for f in found:
-                        by_id[f["id"]] = ("".join(c.get("name", "") + c.get("joinphrase", "") for c in f.get("artist-credit") or []),
-                                          (f.get("release-group") or {}).get("primary-type") or f.get("primary-type") or "")
-                except Exception:
-                    pass
-        for w in work:
-            w["artist"], w["type"] = by_id.get(w["release"] or w["group"], ("", ""))
-        bands, seen_band = [], set()  # the bands they have been in (and, for a band, its members), oldest first
-        for x in p.get("relations", []):
-            a = x.get("artist") or {}
-            if x.get("target-type") != "artist" or x.get("type") != "member of band" or not a.get("id") or a["id"] in seen_band:
-                continue
-            seen_band.add(a["id"])
-            bands.append({"name": a.get("name") or "", "mbid": a["id"], "band": x.get("direction") == "forward",
-                          "begin": (x.get("begin") or "")[:4], "end": (x.get("end") or "")[:4], "role": ", ".join(x.get("attributes") or [])})
-        bands.sort(key=lambda b: (not b["band"], b["begin"] or "9999"))
-        data = {"name": p.get("name") or name, "type": p.get("type") or "", "area": (p.get("area") or {}).get("name") or "", "bands": bands,
-                "begin": ((p.get("life-span") or {}).get("begin") or "")[:4], "end": ((p.get("life-span") or {}).get("end") or "")[:4],
-                "disambiguation": p.get("disambiguation") or "", "photo": wikidata_photo(p), "v": 3, "work": sorted(work, key=lambda w: w["date"] or "0", reverse=True)[:240]}
-        with db_lock, db() as c:
-            c.execute("insert or replace into persons values (?,?,?)", (mbid, json.dumps(data, ensure_ascii=False), time.time()))
+        if p is None:
+            data = json.loads(got[0])
+            data.setdefault("bands", [])
+        else:
+            seen, work = {}, []
+            for x in p.get("relations", []):
+                t = x.get("release") or x.get("release_group") or x.get("release-group")
+                if not t or x.get("target-type") not in ("release", "release_group", "release-group"):
+                    continue
+                title, date = t.get("title") or "", t.get("date") or t.get("first-release-date") or ""
+                k = lms_qobuz.plain(title)
+                if k in seen:
+                    w = seen[k]
+                    if role_words(x) not in w["roles"]:
+                        w["roles"].append(role_words(x))
+                    w["date"] = min(w["date"] or "9999", date or "9999").replace("9999", "")
+                    continue
+                w = {"title": title, "date": date, "roles": [role_words(x)], "release": t.get("id") if x.get("target-type") == "release" else "",
+                     "group": t.get("id") if x.get("target-type") != "release" else ""}
+                seen[k] = w
+                work.append(w)
+            by_id = {}  # whose records they are: MusicBrainz's search takes forty ids at once
+            for field, ids in (("reid", [w["release"] for w in work if w["release"]]), ("rgid", [w["group"] for w in work if w["group"]])):
+                for i in range(0, min(len(ids), 240), 40):
+                    try:
+                        kind = "release" if field == "reid" else "release-group"
+                        found = mb_get(kind, query=" OR ".join(f"{field}:{x}" for x in ids[i:i + 40]), limit=100).get(kind + "s", [])
+                        for f in found:
+                            by_id[f["id"]] = ("".join(c.get("name", "") + c.get("joinphrase", "") for c in f.get("artist-credit") or []),
+                                              (f.get("release-group") or {}).get("primary-type") or f.get("primary-type") or "")
+                    except Exception:
+                        pass
+            for w in work:
+                w["artist"], w["type"] = by_id.get(w["release"] or w["group"], ("", ""))
+            bands, seen_band = [], set()  # the bands they have been in (and, for a band, its members), oldest first
+            for x in p.get("relations", []):
+                a = x.get("artist") or {}
+                if x.get("target-type") != "artist" or x.get("type") != "member of band" or not a.get("id") or a["id"] in seen_band:
+                    continue
+                seen_band.add(a["id"])
+                bands.append({"name": a.get("name") or "", "mbid": a["id"], "band": x.get("direction") == "forward",
+                              "begin": (x.get("begin") or "")[:4], "end": (x.get("end") or "")[:4], "role": ", ".join(x.get("attributes") or [])})
+            bands.sort(key=lambda b: (not b["band"], b["begin"] or "9999"))
+            data = {"name": p.get("name") or name, "type": p.get("type") or "", "area": (p.get("area") or {}).get("name") or "", "bands": bands,
+                    "begin": ((p.get("life-span") or {}).get("begin") or "")[:4], "end": ((p.get("life-span") or {}).get("end") or "")[:4],
+                    "disambiguation": p.get("disambiguation") or "", "photo": wikidata_photo(p), "v": 3, "work": sorted(work, key=lambda w: w["date"] or "0", reverse=True)[:240]}
+            with db_lock, db() as c:
+                c.execute("insert or replace into persons values (?,?,?)", (mbid, json.dumps(data, ensure_ascii=False), time.time()))
     owned = {lms_qobuz.plain(a[1]) for a in by_copy.values()}
     for w in data["work"]:
         w["owned"] = copies(w.get("artist", ""), w["title"]) in by_copy or (not w.get("artist") and lms_qobuz.plain(w["title"]) in owned)
