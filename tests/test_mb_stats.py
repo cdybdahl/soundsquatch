@@ -32,7 +32,6 @@ class MbStats(unittest.TestCase):
     def setUp(self):
         ss.DB = os.path.join(tempfile.mkdtemp(), "cache.db")
         ss.setup()
-        ss.MB_PAUSE[0] = 0.0
         ss.note_error = lambda *a: None
 
     def counts(self):
@@ -44,17 +43,26 @@ class MbStats(unittest.TestCase):
             credits_loop()
         self.assertEqual(self.counts(), {("album credits", "release", "ok"): 1})
 
-    def test_turned_away_then_rested(self):
+    def test_a_page_asks_a_few_times_then_gives_up(self):
         refuse = urllib.error.HTTPError("u", 503, "busy", None, None)
         with mock.patch("urllib.request.urlopen", side_effect=refuse), mock.patch("time.sleep"):
             with self.assertRaises(urllib.error.HTTPError):
                 ss.mb_get("label", query="label:\"x\"")
-            with self.assertRaises(urllib.error.HTTPError):  # resting now: held back, not sent
-                ss.mb_get("label", query="label:\"y\"")
-        got = self.counts()
-        self.assertEqual(got.get((ss.threading.current_thread().name, "label search", "refused")), 4)  # asked four times, then rested
-        self.assertEqual(got.get((ss.threading.current_thread().name, "label search", "rested")), 1)
-        self.assertGreater(ss.MB_PAUSE[0], 0)
+        self.assertEqual(self.counts(), {(ss.threading.current_thread().name, "label search", "refused"): ss.MB_PAGE_TRIES})
+
+    def test_a_background_pass_keeps_asking_until_answered(self):  # as MetaBrainz asked, 2026-11-30
+        refuse = urllib.error.HTTPError("u", 503, "busy", None, None)
+        answers = [refuse] * 7 + [Answer(b"{}")]
+        out = {}
+
+        def run():
+            with mock.patch("urllib.request.urlopen", side_effect=answers), mock.patch("time.sleep"):
+                out["got"] = credits_loop()
+        t = ss.threading.Thread(target=run, name="credits")
+        t.start()
+        t.join(10)
+        self.assertEqual(out.get("got"), {})
+        self.assertEqual(self.counts(), {("album credits", "release", "refused"): 7, ("album credits", "release", "ok"): 1})
 
     def test_no_answer_is_counted(self):
         with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError("down")), mock.patch("time.sleep"):

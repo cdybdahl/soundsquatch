@@ -2252,7 +2252,8 @@ function drawSettings(el) {
     ${inTab("help", section("When something's wrong", "Diagnostics", `<div class="set-row"><span><b>A report for the forum thread</b><em>versions, what was found, the last errors; no names, addresses or listening</em></span><button class="pill" data-act="diagnostics">Show it</button></div>
       <div class="set-row"><span><b>MusicBrainz use</b><em>how often this house asks MusicBrainz, day by day, and what for</em></span><button class="pill" data-act="mbStats">Show it</button></div>`))}
     <p class="dim center set-foot">Soundsquatch ${esc(c.version || "")} &middot; settings for the house are saved on the server; this device's are saved in this browser.</p>
-    <p class="dim center set-foot"><a href="https://www.buymeacoffee.com/mryeti" target="_blank" rel="noopener">Buy the sasquatch a beer</a></p>`;
+    <p class="dim center set-foot"><a href="https://www.buymeacoffee.com/mryeti" target="_blank" rel="noopener">Buy the sasquatch a beer</a></p>
+    <p class="dim center set-foot">Artists' and albums' stories, credits and labels come largely from MusicBrainz, run by the non-profit MetaBrainz Foundation: <a href="https://metabrainz.org/donate" target="_blank" rel="noopener">donate to MetaBrainz</a></p>`;
   $(".settings", el).classList.toggle("editing", !!el.querySelector(".conn.open"));
   $(".settings", el).setAttribute("data-on", setTab());
   api("/api/backups").then(b => { const e = $("#bk-last", el); if (e) e.textContent = b.last ? new Date(b.last * 1000).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + ` · ${b.files.length} kept` : "none yet (the first is made tonight)"; }).catch(() => {});

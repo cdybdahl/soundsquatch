@@ -1832,8 +1832,11 @@ def mb_summary(days=7):
             "  asked: " + ", ".join(f"{k} {n:,}" for k, n in kind.most_common())]
 
 
-MB_PAUSE = [0.0]  # MusicBrainz said no (503 after waiting): every lookup rests until then, instead of asking again and again
-
+# MetaBrainz (Nicolás, 2026-11-30): their API is overloaded and answers many with a global 503; not a block on us.
+# Asked to keep at it: a background pass asks again every few seconds until it is answered; a page someone has
+# opened asks a few times, then says MusicBrainz isn't answering rather than keep them waiting. One a second, always.
+MB_BACKGROUND = ("crawler", "credits", "vetting")
+MB_PAGE_TRIES = 4
 
 # The features that lean on MusicBrainz anew (label pages, a person's bands and trail, people and labels in search,
 # members and story names to person pages, choosing who an artist is, the one-time vetting of kept profiles): held
@@ -1843,15 +1846,16 @@ MB_EXTRAS = os.environ.get("SOUNDSQUATCH_MB_EXTRAS") == "1"
 
 def mb_get(path, **query):
     """MusicBrainz, a request a second across every thread (lms_qobuz.py's own calls come through here too). It answers
-    503 when busy: asked again, a little later each time. The crawler stands aside while someone is waiting on an artist."""
+    503 when busy: a background pass asks again every few seconds until answered, a page a few times. The crawler
+    stands aside while someone is waiting on an artist. Every request is counted (mb_stats)."""
     url = lms_qobuz.MB + path + "?" + urllib.parse.urlencode(dict(query, fmt="json"))
     why, kind = mb_why(), path.split("/")[0] + ("" if "/" in path else " search" if "query" in query else " browse")
-    if time.time() < MB_PAUSE[0]:
-        mb_count(why, kind, "rested", 0)
-        raise urllib.error.HTTPError(url, 503, "MusicBrainz is resting us", None, None)
-    while threading.current_thread().name in ("crawler", "credits", "vetting") and urgent[0]:
+    background = threading.current_thread().name in MB_BACKGROUND
+    while background and urgent[0]:
         time.sleep(0.2)
-    for wait in (3, 10, 30, None):
+    tries = 0
+    while True:
+        tries += 1
         with mb_lock:
             t0 = time.time()
             try:
@@ -1861,17 +1865,16 @@ def mb_get(path, **query):
                 return got
             except urllib.error.HTTPError as e:
                 mb_count(why, kind, "refused" if e.code == 503 else "failed", (time.time() - t0) * 1000)
-                if e.code == 503 and wait is None:  # still turned away after a minute of waiting: a quarter of an hour's rest for every lookup
-                    MB_PAUSE[0] = time.time() + 900
-                    note_error("MusicBrainz is turning Soundsquatch away (503); its lookups rest for 15 minutes")
-                if e.code != 503 or wait is None:
+                if e.code != 503 or (not background and tries >= MB_PAGE_TRIES):
                     raise
             except (urllib.error.URLError, OSError, ValueError):  # no answer at all (a timeout, the network): counted too
                 mb_count(why, kind, "failed", (time.time() - t0) * 1000)
                 raise
             finally:
                 time.sleep(1.05)
-        time.sleep(wait)
+        time.sleep(3 + random.random() * 2)  # busy: again in a few seconds
+        while background and urgent[0]:  # someone waiting on a page goes first
+            time.sleep(0.2)
 
 
 lms_qobuz.mb_get = mb_get

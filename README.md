@@ -335,6 +335,10 @@ lighter drawing, reduced motion and the starting room are set per device.
 Soundsquatch is made in spare evenings. If it earns a place in your house, you can
 [buy the sasquatch a beer](https://www.buymeacoffee.com/mryeti).
 
+Much of what Soundsquatch knows about artists and albums (members, credits, labels, release dates, the way to each
+artist's Wikipedia story) comes from **MusicBrainz**, which the non-profit MetaBrainz Foundation runs on donations.
+If Soundsquatch is useful to you, please consider [donating to MetaBrainz](https://metabrainz.org/donate) too.
+
 ## Licence
 
 Soundsquatch is free for personal and other noncommercial use under the
