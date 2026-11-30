@@ -1805,3 +1805,13 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .rel-name.who .mono { display: flex; align-items: center; justify-content: center; font: 600 18px var(--display); font-style: normal; color: var(--dim); background: var(--rule); }
 .rel-name.who b { font-weight: inherit; }
 .rel-name.who b span { display: block; margin-top: 2px; }
+/* a person's bands: each its picture and name, then its records on a shelf */
+.pband { position: relative; margin: 8px 0 28px; }
+.pband-head { display: flex; align-items: center; gap: 14px; color: var(--ink); text-decoration: none; padding-right: 56px; }
+.pband-head img, .pband-head .mono { flex: none; width: 64px; height: 64px; border-radius: 50%; object-fit: cover; }
+.pband-head .mono { display: flex; align-items: center; justify-content: center; font: 600 26px var(--display); font-style: normal; color: var(--dim); background: var(--rule); }
+.pband-head b { font: 26px/1.15 var(--display); font-weight: inherit; }
+.pband-head b span { display: block; margin-top: 3px; font: 13px var(--sans); color: var(--faint); }
+.pband > .rel-play { position: absolute; right: 0; top: 14px; }
+.pband .dim { margin: 10px 0 0 78px; }
+.pband-head { margin-bottom: 14px; }

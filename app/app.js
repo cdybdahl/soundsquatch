@@ -1946,7 +1946,23 @@ VIEWS.person = function (el, arg) {
   el.innerHTML = `${pageBar(esc(name), ["Credits", "&nbsp;"], "", true)}<div class="hist">${gathering()}</div>`;
   const ask = local => api(`/api/person?mbid=${encodeURIComponent(mbid)}&name=${encodeURIComponent(name)}${local ? "&local=1" : ""}`);
   // the shelves' part at once from the house's own credits, then the rest from MusicBrainz
-  ask(true).then(p => { draw(p); if (p.pending) ask(false).then(draw).catch(() => {}); }).catch(() => { $(".hist", el).innerHTML = `<p class="dim center">MusicBrainz isn't answering.</p>`; });
+  ask(true).then(p => { draw(p); if (p.pending) ask(false).then(p => { draw(p); bandsFill(p); }).catch(() => {}); else bandsFill(p); }).catch(() => { $(".hist", el).innerHTML = `<p class="dim center">MusicBrainz isn't answering.</p>`; });
+  // each band they were in as a place to go: its picture, its name, and its records to open (the shelves' own marked)
+  function bandsFill(p) {
+    const box = $(".person-bands", el); if (!box) return;
+    api(`/api/person-bands?mbid=${encodeURIComponent(mbid)}&name=${encodeURIComponent(name)}`).then(r => {
+      if (!box.isConnected) return;
+      const role = b => { const x = (p.bands || []).find(y => y.mbid === b.mbid) || {}; return [x.begin ? x.begin + (x.end ? "–" + x.end : "") : "", x.role].filter(Boolean).map(esc).join(" &middot; "); };
+      const rec = (b, g) => g.album_id ? albumCard(A.byId.get(g.album_id)) || "" : `<a class="card q" href="${awayHref(b.name, g.title, g.cover)}"><div class="art"><div class="noart sq" title="No cover found yet">${icon("squatch")}</div>
+        <img loading="lazy" decoding="async" src="${esc(pic(g.cover, 320))}" alt="" onerror="this.remove()"></div><div class="t">${esc(g.title)}</div><div class="s">${[g.date.slice(0, 4), g.type === "Album" ? "" : g.type].filter(Boolean).join(" &middot; ")}</div></a>`;
+      box.innerHTML = (r.bands || []).map(b => `<div class="pband">
+        <a class="pband-head" href="${artistHref(b.name)}">${b.photo ? `<img loading="lazy" src="${esc(pic(b.photo, 160))}" alt="">` : `<i class="mono">${esc(b.name.replace(/^the /i, "").slice(0, 1))}</i>`}
+          <b>${esc(b.name)}${role(b) ? `<span>${role(b)}</span>` : ""}</b></a>
+        <button class="rel-play" data-act="spinBest" data-v="${esc(b.name)}" aria-label="Spin their best-known song">${icon("play")}</button>
+        ${b.records.length ? shelf(b.records.map(g => rec(b, g))) : `<p class="dim">No records of theirs on MusicBrainz yet.</p>`}</div>`).join("")
+        + (r.busy ? `<p class="dim hidden-from">MusicBrainz is swamped; some of their records are missing. <button class="look-again" data-act="lookAgainHere">Look again</button></p>` : "");
+    }).catch(() => {});
+  }
   function draw(p) {
     if (!el.isConnected) return;
     if (p.error) { $(".hist", el).innerHTML = `<p class="dim center">MusicBrainz doesn't know them.</p>`; return; }
@@ -1962,7 +1978,8 @@ VIEWS.person = function (el, arg) {
         ${on("features", "stations") ? `<button class="btn ghost" data-act="trailStation" data-v="${esc(JSON.stringify({ name: p.name, bands: bands.filter(b => b.band).map(b => b.name) }))}">${icon("radio_plus")} Make it a station</button>` : ""}</div>` : ""}
       ${p.photo ? `<div class="person-ph"><img decoding="async" src="${esc(pic(p.photo, 320))}" alt="" onerror="this.parentNode.remove()"></div>` : ""}
       ${p.disambiguation ? `<p class="person-note">${esc(p.disambiguation)}</p>` : ""}
-      ${bands.length ? section(p.type === "Group" ? "The band" : "Bands and groups", p.type === "Group" ? "Members" : "Associated with", `<div class="assoc">${bands.map(b =>
+      ${bands.some(b => b.band) ? section("Bands and groups", "Their bands", `<div class="person-bands">${gathering("small", "The squatch is pulling their records")}</div>`) : ""}
+      ${bands.some(b => !b.band) ? section(p.type === "Group" ? "The band" : "Bands and groups", p.type === "Group" ? "Members" : "Associated with", `<div class="assoc">${bands.filter(b => !b.band).map(b =>
         `<a class="rel-name ${onShelves(b.name) ? "own" : ""}" href="${b.band ? artistHref(b.name) : relHref(b)}">${b.band ? `<button class="rel-play" data-act="spinBest" data-v="${esc(b.name)}" aria-label="Spin their best-known song">${icon("play")}</button>` : ""}${esc(b.name)}${b.begin || b.role ? ` <span>${[b.begin ? b.begin + (b.end ? "–" + b.end : "") : "", b.role].filter(Boolean).map(esc).join(" &middot; ")}</span>` : ""}${onShelves(b.name) ? ` <em>on your shelves</em>` : ""}</a>`).join("")}</div>`) : ""}
       ${mine.length ? section("In the library", "On your shelves", `<div class="grid">${mine.map(x => albumCard(x[0]).replace('<div class="s">', `<div class="role">${esc(x[1].join(", "))}</div><div class="s">`)).join("")}</div>`) : ""}
       ${rest.length ? section("Beyond the shelves", "Also worked on", `<div class="grid">${rest.map(workCard).join("")}</div>`) : ""}
@@ -3591,6 +3608,7 @@ const ACT = {
   searchFor: v => { const q = $("#q"); if (q) { q.value = v; runSearch(current.el, v); } },
   // an artist's page come back empty: the server lets go of what it didn't find and asks again; the page drawn afresh
   mbSearchAgain: () => { if (A.mbAgain) A.mbAgain(); },
+  lookAgainHere: () => { const h = location.hash, cur = A.views.get(h); if (cur) { cur.el.parentNode.removeChild(cur.el); A.views.delete(h); } route(); },
   lookAgain: v => {
     document.querySelectorAll(".look-again").forEach(b => { b.disabled = true; b.textContent = "Looking\u2026"; });
     api("/api/artist?again=1&name=" + encodeURIComponent(v)).catch(() => {}).then(() => {

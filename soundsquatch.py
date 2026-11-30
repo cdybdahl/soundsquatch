@@ -4232,6 +4232,43 @@ def person(mbid, name, local=False):
     return dict(data, mbid=mbid, shelves=shelves, artist=artists[key(data["name"])]["name"] if key(data["name"]) in artists else "")
 
 
+def band_records(mbid):
+    """A band's own records on MusicBrainz (its release groups: albums, EPs, singles; not live, compilations, remixes),
+    oldest first, kept a month (none: a week). One request a band; the person page and the trail share it."""
+    hit = kv_get("band-rgs:" + mbid)
+    if hit and time.time() - hit[0] < (STALE if hit[1] else 7 * 86400):
+        return hit[1]
+    got = mb_get("release-group", artist=mbid, limit=100).get("release-groups", [])
+    out = sorted(({"title": g.get("title") or "", "date": g.get("first-release-date") or "", "type": g.get("primary-type") or "", "id": g["id"]}
+                  for g in got if g.get("primary-type") in ("Album", "EP", "Single") and not g.get("secondary-types")),
+                 key=lambda g: g["date"] or "9999")
+    with db_lock, db() as c:
+        c.execute("insert or replace into kv values (?,?)", ("band-rgs:" + mbid, json.dumps([time.time(), out], ensure_ascii=False)))
+    return out
+
+
+def person_bands(mbid, name):
+    """A person's bands as places to go: each band's picture (its kept profile's, when that is the same band) and its own
+    records, the shelves' copies marked, Cover Art Archive's covers. For the person page, after it has drawn."""
+    p = person(mbid, name)
+    if p.get("error"):
+        return {"bands": [], "error": p["error"]}
+    with lib_lock:
+        by_copy = {copies(a[2], a[1]): a for a in library["albums"]}
+    out, busy = [], False
+    for b in [b for b in p.get("bands") or [] if b.get("band")][:8]:
+        try:
+            recs = band_records(b["mbid"])
+        except Exception:
+            recs, busy = [], True
+        d = get_profile(b["name"])[0] or {}
+        same = ((d.get("mb") or {}).get("mbid") or "") == b["mbid"]
+        out.append({"name": b["name"], "mbid": b["mbid"], "photo": pick_photo(d, "thumb") if same else "",
+                    "records": [dict(g, cover=f"https://coverartarchive.org/release-group/{g['id']}/front-250",
+                                     album_id=(by_copy.get(copies(b["name"], g["title"])) or [0])[0]) for g in recs]})
+    return {"bands": out, "busy": busy}
+
+
 MB_FOUND = {}  # a search's people and labels, kept a day: MusicBrainz takes one request a second from the house
 
 
@@ -4371,7 +4408,7 @@ def trail(mbid, name, player=""):
         name can be a namesake's (HiM, Doug Scharin's band, is not HIM of Finland)."""
         songs = top_songs(w, player).get("songs") or []
         try:
-            titles = {lms_qobuz.plain(g.get("title")) for g in mb_get("release-group", artist=wid, limit=100).get("release-groups", [])}
+            titles = {lms_qobuz.plain(g.get("title")) for g in band_records(wid)}
         except Exception:
             return []
         fits = lambda t: any(k and (t == k or t.startswith(k) or k.startswith(t)) for k in titles)
@@ -6924,6 +6961,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"error": "starting", "starting": True}, status=503)
             if url.path == "/api/credits":
                 return self.reply(credits_for(int(qs.get("id", "0"))))
+            if url.path == "/api/person-bands" and MB_EXTRAS:
+                return self.reply(person_bands(qs.get("mbid", ""), qs.get("name", "")[:200]))
             if url.path == "/api/person":
                 return self.reply(person(qs.get("mbid", ""), qs.get("name", "")[:200], local=qs.get("local") == "1"))
             if url.path == "/api/export":
