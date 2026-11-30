@@ -4235,6 +4235,38 @@ def person(mbid, name, local=False):
 MB_FOUND = {}  # a search's people and labels, kept a day: MusicBrainz takes one request a second from the house
 
 
+# a first name's usual long and short forms: "Jim Minor" is James Minor on MusicBrainz (of Compound Red)
+NICKNAMES = [{"jim", "jimmy", "james"}, {"bob", "bobby", "rob", "robert"}, {"mike", "michael"}, {"bill", "billy", "will", "william"},
+             {"tom", "tommy", "thomas"}, {"dave", "david"}, {"chris", "christopher"}, {"joe", "joseph"}, {"dan", "danny", "daniel"},
+             {"steve", "steven", "stephen"}, {"rick", "ricky", "rich", "dick", "richard"}, {"tony", "anthony"}, {"matt", "matthew"},
+             {"andy", "andrew"}, {"greg", "gregory"}, {"pete", "peter"}, {"ed", "eddie", "edward"}, {"ken", "kenny", "kenneth"},
+             {"al", "alan", "allen", "albert"}, {"charlie", "chuck", "charles"}, {"nick", "nicholas"}, {"sam", "samuel"},
+             {"ben", "benjamin"}, {"tim", "timothy"}, {"jon", "john", "johnny", "jack"}, {"larry", "lawrence"}, {"ron", "ronald"},
+             {"don", "donald"}, {"jeff", "jeffrey"}, {"pat", "patrick"}, {"liz", "beth", "elizabeth"}, {"kate", "katie", "katherine", "catherine"},
+             {"jen", "jenny", "jennifer"}, {"sue", "susan"}, {"maggie", "margaret", "peg", "peggy"}]
+
+
+def name_forms(q):
+    """The search's words, and the same with the first name's other usual forms (one search asks for them all)."""
+    words = q.split(" ")
+    first = words[0].lower()
+    for group in NICKNAMES:
+        if first in group and len(words) > 1:
+            return [q] + [" ".join([n.capitalize()] + words[1:]) for n in sorted(group - {first})]
+    return [q]
+
+
+def shelf_ties(mbids):
+    """Who of these MusicBrainz artists the shelves' own artists' profiles name (a member, a collaborator), as a few words
+    to tell namesakes apart ("guitar, Compound Red"): from what is kept, nothing asked of MusicBrainz."""
+    out = {}
+    for d, _, _ in list(profiles.values()):
+        for r in ((d or {}).get("mb") or {}).get("rels") or []:
+            if r.get("mbid") in mbids and r["mbid"] not in out:
+                out[r["mbid"]] = ", ".join((r.get("attrs") or [])[:2] + [d.get("name") or ""]).strip(", ")
+    return out
+
+
 def mb_search(q):
     """People and labels MusicBrainz knows by a search's words (a producer, a session drummer, a label), close matches
     only: for search beyond the shelves. Artists who make records are the service's and the shelves' part."""
@@ -4247,8 +4279,11 @@ def mb_search(q):
     out, busy = {"people": [], "labels": []}, False
     try:  # people: those MusicBrainz calls a person, and those it never said what they are (most who only appear in
         # credits, like Jim Minor of Compound Red); not groups, orchestras, choirs (the service's and the shelves' part)
-        out["people"] = [{"name": x["name"], "mbid": x["id"], "what": x.get("disambiguation") or ""} for x in mb_get("artist", query=f'artist:"{q}"', limit=12).get("artists", [])
-                         if int(x.get("score") or 0) >= 90 and x.get("type") in (None, "Person")][:5]
+        found = [x for x in mb_get("artist", query=" OR ".join(f'artist:"{n}" OR alias:"{n}"' for n in name_forms(q)), limit=12).get("artists", [])
+                 if int(x.get("score") or 0) >= 90 and x.get("type") in (None, "Person")]
+        tied = shelf_ties({x["id"] for x in found})
+        found.sort(key=lambda x: x["id"] not in tied)  # the one tied to the shelves first (stable: MusicBrainz's order after)
+        out["people"] = [{"name": x["name"], "mbid": x["id"], "what": tied.get(x["id"]) or x.get("disambiguation") or ""} for x in found][:5]
     except Exception:
         busy = True
     try:

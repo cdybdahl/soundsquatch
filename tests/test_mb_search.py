@@ -45,5 +45,25 @@ class MbSearch(unittest.TestCase):
         self.assertNotIn(ss.key("Jim Minor"), ss.MB_FOUND)
 
 
+class FirstNames(unittest.TestCase):
+    def test_a_short_first_name_asks_for_the_long_one_too(self):
+        self.assertEqual(ss.name_forms("Jim Minor"), ["Jim Minor", "James Minor", "Jimmy Minor"])
+        self.assertEqual(ss.name_forms("Spoon"), ["Spoon"])
+        self.assertEqual(ss.name_forms("Jimmy Eat World")[0], "Jimmy Eat World")
+
+
+class ShelfTies(unittest.TestCase):
+    def test_the_one_in_a_band_on_the_shelves_comes_first_and_says_so(self):
+        saved, get = dict(ss.profiles), ss.mb_get
+        try:
+            ss.profiles["compound red"] = ({"name": "Compound Red", "mb": {"rels": [{"type": "member of band", "name": "James Minor", "mbid": "jm", "attrs": ["guitar"]}]}}, 0, 1)
+            ss.mb_get = lambda what, **kw: {"artists": [{"id": "x", "name": "Jim Minor", "score": 100}, {"id": "jm", "name": "James Minor", "score": 95, "type": "Person"}]} if what == "artist" else {"labels": []}
+            ss.MB_FOUND.clear()
+            r = ss.mb_search("Jim Minor")
+            self.assertEqual(r["people"][0], {"name": "James Minor", "mbid": "jm", "what": "guitar, Compound Red"})
+        finally:
+            ss.profiles.clear(); ss.profiles.update(saved); ss.mb_get = get; ss.MB_FOUND.clear()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
