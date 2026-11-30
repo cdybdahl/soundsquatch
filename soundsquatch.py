@@ -4244,14 +4244,20 @@ def mb_search(q):
     hit = MB_FOUND.get(key(q))
     if hit and time.time() - hit[0] < 86400:
         return hit[1]
-    try:
-        people = [{"name": x["name"], "mbid": x["id"], "what": x.get("disambiguation") or ""} for x in mb_get("artist", query=f'artist:"{q}" AND type:person', limit=8).get("artists", [])
-                  if int(x.get("score") or 0) >= 90][:5]
-        labels = [{"name": x["name"], "mbid": x["id"], "what": ", ".join(v for v in ((x.get("area") or {}).get("name"), (x.get("life-span") or {}).get("begin", "")[:4]) if v)}
-                  for x in mb_get("label", query=f'label:"{q}"', limit=5).get("labels", []) if int(x.get("score") or 0) >= 90][:3]
+    out, busy = {"people": [], "labels": []}, False
+    try:  # people: those MusicBrainz calls a person, and those it never said what they are (most who only appear in
+        # credits, like Jim Minor of Compound Red); not groups, orchestras, choirs (the service's and the shelves' part)
+        out["people"] = [{"name": x["name"], "mbid": x["id"], "what": x.get("disambiguation") or ""} for x in mb_get("artist", query=f'artist:"{q}"', limit=12).get("artists", [])
+                         if int(x.get("score") or 0) >= 90 and x.get("type") in (None, "Person")][:5]
     except Exception:
-        return {"people": [], "labels": [], "error": "busy"}
-    out = {"people": people, "labels": labels}
+        busy = True
+    try:
+        out["labels"] = [{"name": x["name"], "mbid": x["id"], "what": ", ".join(v for v in ((x.get("area") or {}).get("name"), (x.get("life-span") or {}).get("begin", "")[:4]) if v)}
+                         for x in mb_get("label", query=f'label:"{q}"', limit=5).get("labels", []) if int(x.get("score") or 0) >= 90][:3]
+    except Exception:
+        busy = True
+    if busy:  # what it found is shown, and the app offers to ask again; nothing kept
+        return dict(out, error="busy")
     MB_FOUND[key(q)] = (time.time(), out)
     return out
 

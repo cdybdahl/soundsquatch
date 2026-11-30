@@ -2748,16 +2748,20 @@ function runSearch(el, q) {
     }).catch(() => { b.innerHTML = ""; settle(0, true); });
   }, 700);
   // people and labels by name (a producer, a drummer, a label): MusicBrainz, a little after the typing stops
-  if (mbx() && q.trim().length >= 4) mbT = setTimeout(() => {
+  // MusicBrainz busy (it often is): what it did find, and Look again
+  const askMb = () => {
     const b = $("#s-mb", el); if (!b) return;
     b.innerHTML = section("Beyond the shelves", "People and labels", gathering("small", "The squatch is asking around"));
+    const busy = `<p class="dim hidden-from">MusicBrainz is swamped and turned the squatch away. <button class="look-again" data-act="mbSearchAgain">Look again</button></p>`;
     api("/api/mb-search?q=" + encodeURIComponent(q)).then(r => {
       if (lastQ !== q || !b.isConnected) return;
       const rows = (r.people || []).map(p => `<a class="rel-name" href="${personHref(p)}">${esc(p.name)}${p.what ? ` <span>${esc(p.what)}</span>` : ""}</a>`)
         .concat((r.labels || []).map(l => `<a class="rel-name" href="${labelHref(l.name)}">${esc(l.name)} <span>label${l.what ? " &middot; " + esc(l.what) : ""}</span></a>`));
-      b.innerHTML = rows.length ? section("Beyond the shelves", "People and labels", `<div class="assoc">${rows.join("")}</div>`) : "";
-    }).catch(() => { b.innerHTML = ""; });
-  }, 900);
+      b.innerHTML = rows.length || r.error ? section("Beyond the shelves", "People and labels", (rows.length ? `<div class="assoc">${rows.join("")}</div>` : "") + (r.error ? busy : "")) : "";
+    }).catch(() => { if (b.isConnected) b.innerHTML = section("Beyond the shelves", "People and labels", busy); });
+  };
+  A.mbAgain = askMb;
+  if (mbx() && q.trim().length >= 4) mbT = setTimeout(askMb, 900);
   // the Archive collections' shows by anyone (the plugin's search: artists and venues; "Spoon 2003" narrows to a year)
   if (asksArchive) archT = setTimeout(() => {
     const b = $("#s-archive", el); if (!b) return;
@@ -3585,6 +3589,7 @@ const ACT = {
   searchClose: () => { if (history.length > 1 && A.searchFrom !== undefined) history.back(); else location.hash = "#/"; },
   searchFor: v => { const q = $("#q"); if (q) { q.value = v; runSearch(current.el, v); } },
   // an artist's page come back empty: the server lets go of what it didn't find and asks again; the page drawn afresh
+  mbSearchAgain: () => { if (A.mbAgain) A.mbAgain(); },
   lookAgain: v => {
     document.querySelectorAll(".look-again").forEach(b => { b.disabled = true; b.textContent = "Looking\u2026"; });
     api("/api/artist?again=1&name=" + encodeURIComponent(v)).catch(() => {}).then(() => {
