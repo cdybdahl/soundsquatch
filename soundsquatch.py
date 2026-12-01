@@ -1524,7 +1524,7 @@ def load_library(force=False):
     if not force and scan == library["scan"] and library["albums"]:
         return
     total = int(status.get("info total albums") or 0)
-    found = sorted(rpc("", "albums", "0", str(total + 50), "tags:lajyS", timeout=120).get("albums_loop", []), key=lambda a: -int(a["id"]))
+    found = sorted(rpc("", "albums", "0", str(total + 50), "tags:lajySW", timeout=120).get("albums_loop", []), key=lambda a: -int(a["id"]))
     tracks, step = [], 25000  # a page at a time: a large library in one answer is more than Lyrion likes to build
     while True:
         got = rpc("", "titles", str(len(tracks)), str(step), "tags:eoIrTuDRASk", timeout=180).get("titles_loop", [])  # A, S: every contributor by role
@@ -1589,8 +1589,12 @@ def load_library(force=False):
     have = {copies(e[2], e[1]) for e in albums}
     for k in [k for k in JOINING if k in have]:  # in now: the real one replaces it
         JOINING.pop(k, None)
+    # each album's release type as the house tagged it (Lyrion's RELEASETYPE; untagged is an album): the discography's kinds
+    kinds = {"ALBUM": "album", "EP": "ep", "SINGLE": "ep", "BESTOF": "comp", "COMPILATION": "comp", "LIVE": "live"}
+    rtype = {int(a["id"]): kinds[str(a.get("release_type") or "").upper()] for a in found if str(a.get("release_type") or "").upper() in kinds}
+    types = {e[0]: rtype[e[0]] for e in albums if e[0] in rtype}
     with lib_lock:
-        library.update(albums=albums, artists=artists, scan=scan, genres=genres, rated=rated, joint=joint, appears=appears)
+        library.update(albums=albums, artists=artists, scan=scan, genres=genres, rated=rated, joint=joint, appears=appears, types=types)
     restamp()
     note_shelves(albums)
     crawl_state["total"] = len(artists)
@@ -1762,7 +1766,7 @@ def library_payload():
     for k, a in sorted(artists.items(), key=lambda x: re.sub(r"^the ", "", x[0])):
         d = profiles.get(k, ({},))[0] or {}
         out.append([a["name"], a["id"], a["albums"], pick_photo(d, "thumb") if d else "", (d.get("mb") or {}).get("type") or ""])
-    body = json.dumps({"albums": joining_rows() + albums, "rated": library.get("rated") or {}, "joint": library.get("joint") or {}, "appears": library.get("appears") or {}, "artists": out, "physical": physical_records(albums)}, ensure_ascii=False, separators=(",", ":")).encode()
+    body = json.dumps({"albums": joining_rows() + albums, "rated": library.get("rated") or {}, "joint": library.get("joint") or {}, "appears": library.get("appears") or {}, "types": library.get("types") or {}, "artists": out, "physical": physical_records(albums)}, ensure_ascii=False, separators=(",", ":")).encode()
     payload.update(body=gzip.compress(body, 6), built=stamp, at=time.time(), etag='"' + hashlib.sha1(body).hexdigest()[:16] + '"')
     return payload["body"], payload["etag"]
 

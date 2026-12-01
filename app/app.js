@@ -257,7 +257,7 @@ function shelvesTag(tag) {
 }
 function useLibrary(lib) {
   {
-    A.albums = lib.albums; A.rated = lib.rated || {}; A.byId = new Map(lib.albums.map(a => [a[0], a]));
+    A.albums = lib.albums; A.rated = lib.rated || {}; A.types = lib.types || {}; A.byId = new Map(lib.albums.map(a => [a[0], a]));
     lib.albums.forEach(a => (a[10] || []).forEach(v => { if (!A.byId.has(v[0])) A.byId.set(v[0], [v[0], v[1], a[2], v[3], v[4], a[5], v[2], a[7], a[8], v[5], [], v[6] || 0, a[0]]); })); // [11] when added, [12]: the album it is a pressing of
     A.byArtist = new Map();
     lib.albums.forEach(a => { const k = norm(a[2]); if (!A.byArtist.has(k)) A.byArtist.set(k, []); A.byArtist.get(k).push(a); });
@@ -285,20 +285,29 @@ function useLibrary(lib) {
 // and sessions (with their Archive shows), compilations; one heading only when there is more than one kind
 const KINDS = [["album", "Albums"], ["ep", "EPs & singles"], ["live", "Live & sessions"], ["comp", "Compilations"]];
 // MusicBrainz's record of an album (its release group, with the date it first came out), by title
-const rgOf = (title, rgs) => { // the same title; else one the beginning of the other ("Before the Flood" / "…: Music From the Motion Picture")
-  const t = plain(title), all = rgs || [];
-  return all.find(r => plain(r.title) === t) || all.find(r => { const g = plain(r.title); return g.length > 3 && t.length > 3 && (t.indexOf(g) === 0 || g.indexOf(t) === 0); });
+const rgOf = (title, rgs, year) => { // the same title; else one the beginning of the other ("Before the Flood" / "…: Music From the Motion Picture")
+  const t = plain(title), y = +year || 0, all = (rgs || []).filter(r => !y || !(+String(r.date || "").slice(0, 4) > y + 1)); // never a record that came out after the copy's own year
+  const same = all.filter(r => plain(r.title) === t);
+  if (same.length > 1) { // two of the name (Miles Davis's "Dig": the 1956 album and a 1975 compilation): the year's, else the plain album, else the first
+    const yr = r => +String(r.date || "").slice(0, 4) || 9999;
+    return same.find(r => y && yr(r) === y) || same.slice().sort((a, b) => (a.extra || []).length - (b.extra || []).length || yr(a) - yr(b))[0];
+  }
+  return same[0] || all.find(r => { const g = plain(r.title); return g.length > 3 && t.length > 3 && (t.indexOf(g) === 0 || g.indexOf(t) === 0); });
 };
-const firstYear = (title, rgs) => { const g = rgOf(title, rgs); return (g && +String(g.date || "").slice(0, 4)) || 0; };
+const firstYear = (title, rgs, year) => { const g = rgOf(title, rgs, year); return (g && +String(g.date || "").slice(0, 4)) || 0; };
+// what kind of record: the house's own tag first (Lyrion's release type: an EP tagged an EP, an untagged record an album),
+// then MusicBrainz (live and compilations; its EPs only for records with no tag to go by), then the title
 function kindOf(a, rgs) {
-  const g = rgOf(a[1], rgs);
+  const tag = a[0] && A.types ? A.types[a[0]] : "";
+  if (tag && tag !== "album") return tag;
+  const g = rgOf(a[1], rgs, a[3]);
   if (g) { // MusicBrainz knows the record: its word goes ("I Could Live in Hope" is no live album)
     const extra = g.extra || [];
-    return extra.indexOf("Live") >= 0 ? "live" : extra.indexOf("Compilation") >= 0 ? "comp" : /^(ep|single)$/i.test(g.type || "") ? "ep" : "album";
+    return extra.indexOf("Live") >= 0 ? "live" : extra.indexOf("Compilation") >= 0 ? "comp" : !tag && /^(ep|single)$/i.test(g.type || "") ? "ep" : "album";
   }
   if (/^\d{4}-\d\d-\d\d|^live\b|[(\[\u2013-]\s*live\b|\bsessions?\b|\bpeel\b/i.test(a[1])) return "live"; // "Live at…", "– Live in…", "(Live)": not "I Could Live in Hope"
   if (/\b(best of|greatest hits|anthology|collection|singles|rarities|b-sides|early years)\b/i.test(a[1])) return "comp";
-  if (/\b(ep|single)\b/i.test(a[1])) return "ep";
+  if (!tag && /\b(ep|single)\b/i.test(a[1])) return "ep";
   return "album";
 }
 // an artist's whole discography: the records on the shelves and theirs on Qobuz that aren't, one list per kind, each in
@@ -309,10 +318,12 @@ function discItems(mine, p, also) {
   // one record whatever the edition: "Mogwai Young Team" is Young Team, "Either/Or: Expanded Edition" and "Reckoning - Deluxe Edition" the records themselves
   const EDITION = /\s*(?:[-\u2013\u2014:\/]|\bthe\b)?\s*(?:\d{2,4}\s*)?(?:(?:super\s+)?deluxe|remaster(?:ed)?|expanded|anniversary|collector'?s|special\s+edition|legacy\s+edition|bonus|reissue|definitive)\b.*$/i;
   const same = t => { const k = plain(String(t).replace(EDITION, "") || t); return who && k.length > who.length + 3 && k.indexOf(who) === 0 ? k.slice(who.length) : k; };
+  // and the shelves' "Native Sense" is the service's "Native Sense: The New Duets (1997)": a subtitle the tags left off (not a "Vol. 2" or "Part II")
+  const base = t => { const m = String(t).match(/^(.{5,}?)\s*(?:[:(\[]|\s[-\u2013\u2014]\s)\s*(.*)$/); return m && !/\b(vol|volume|part|pt|disc|cd|book|chapter|act|[ivx]+|\d{1,2})\b/i.test(m[2]) ? same(m[1]) : "\u0000"; };
   const seen = new Set(mine.concat(also || []).map(a => same(a[1]))); // the albums they appear on are the house's too: listed under Appears on, never as the service's
-  mine.forEach(a => out[kindOf(a, p.rgs)].push({ a, y: firstYear(a[1], p.rgs) || a[3] || 0 }));
+  mine.forEach(a => out[kindOf(a, p.rgs)].push({ a, y: firstYear(a[1], p.rgs, a[3]) || a[3] || 0 }));
   ((p.qobuz && p.qobuz.releases) || []).forEach(r => {
-    if (seen.has(same(r.album))) return; // on the shelves already, or another edition of one Qobuz has listed
+    if (seen.has(same(r.album)) || seen.has(base(r.album))) return; // on the shelves already, or another edition of one Qobuz has listed
     seen.add(same(r.album));
     const g = rgOf(r.album, p.rgs), grp = r.group || "";
     const k = g ? kindOf([0, r.album], p.rgs) : /live/i.test(grp) ? "live" : /compil/i.test(grp) ? "comp" : /\b(ep|single)/i.test(grp) ? "ep" : kindOf([0, r.album], p.rgs);
