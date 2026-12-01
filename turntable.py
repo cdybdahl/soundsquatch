@@ -236,6 +236,7 @@ class Ear:
         self.clock = 0.0  # seconds of stream received
         self.asked = []  # the run times already named in this stretch
         self.level = -90.0
+        self.port_busy = False  # the listener's port taken by something else on this machine
 
     def start(self):
         threading.Thread(target=self.serve, name="turntable", daemon=True).start()
@@ -246,7 +247,16 @@ class Ear:
         import time
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.bind(("0.0.0.0", self.port))
+        while True:  # the port taken by something else on the machine: said so (Settings), and tried again each minute
+            try:
+                s.bind(("0.0.0.0", self.port))
+                self.port_busy = False
+                break
+            except OSError as e:
+                if not self.port_busy:
+                    print(f"turntable: port {self.port} is taken ({e.strerror}); trying again each minute", flush=True)
+                self.port_busy = True
+                time.sleep(60)
         s.listen(1)
         while True:
             conn, _ = s.accept()

@@ -9,6 +9,14 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&a
 const norm = s => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
 const plain = s => norm(s).replace(/[(\[].*?[)\]]/g, "").replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
 // this device's own settings (room, sorts, filters); under the old "dvs-" names until first saved again
+// where Soundsquatch is: "/" on its own port; inside Home Assistant (its sidebar, through ingress) a path of Home
+// Assistant's, "/api/hassio_ingress/…/". Every address of the app's own ("/api/…", "/img?…", "/cover/…") goes under it
+const BASE = location.pathname.replace(/[^\/]*$/, "") || "/";
+const R = u => typeof u === "string" && BASE !== "/" && u.charAt(0) === "/" && u.charAt(1) !== "/" && u.indexOf(BASE) !== 0 ? BASE + u.slice(1) : u;
+(function () {
+  const f = window.fetch; if (f) window.fetch = (u, o) => f.call(window, R(u), o);
+  const ES = window.EventSource; if (ES) { window.EventSource = function (u, o) { return new ES(R(u), o); }; window.EventSource.prototype = ES.prototype; }
+})();
 const store = { get(k, d) { try { let v = localStorage.getItem(k); if (v == null) v = localStorage.getItem(k.replace(/^sq-/, "dvs-")); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 // a room as the house's settings have it: its own name (else Lyrion's), and whether its volume is set on the device itself
 // (a WiiM kept at full, an amplifier's input): no volume slider there
@@ -119,8 +127,8 @@ const COVER_SIZES = [150, 300, 600, 800], PICTURE_WIDTHS = [160, 320, 640, 1600]
 const snap = (sizes, s) => sizes.filter(x => x >= s)[0] || sizes[sizes.length - 1];
 // an album with no cover of its own: a plain dark square where its picture would be (never a broken image)
 const NO_COVER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3Crect width='1' height='1' fill='%23221e1b'/%3E%3C/svg%3E";
-const cover = (art, s) => !art ? NO_COVER : /^https?:/.test(art) ? pic(art, s || 300) : `/cover/${art}/${snap(COVER_SIZES, s || 300)}.jpg`; // a joining album's is its service's
-const pic = (u, w) => !u ? "" : u.charAt(0) === "/" ? u : "/img?u=" + encodeURIComponent(u) + (w ? "&w=" + snap(PICTURE_WIDTHS, w) : "");
+const cover = (art, s) => !art ? NO_COVER : /^https?:/.test(art) ? pic(art, s || 300) : R(`/cover/${art}/${snap(COVER_SIZES, s || 300)}.jpg`); // a joining album's is its service's
+const pic = (u, w) => !u ? "" : R(u.charAt(0) === "/" ? u : "/img?u=" + encodeURIComponent(u) + (w ? "&w=" + snap(PICTURE_WIDTHS, w) : ""));
 const artistHref = n => "#/artist/" + encodeURIComponent(shelfName(n)); // the shelves' spelling of a name, where they have it
 // an album just added and still joining the shelves (the server's negative id) opens from its service until Lyrion has it
 const albumHref = id => { const a = +id < 0 && A.byId && A.byId.get(+id); return a ? awayHref(a[2], a[1], a[4]) : "#/album/" + id; };
@@ -678,7 +686,7 @@ function plugName(name) {
   return { artist: m ? m[1] : "", title: y ? y[1] : t, year: y ? y[2] : "" };
 }
 // a plugin's picture: Lyrion's own path as it is, anyone else's through Lyrion's image proxy (which fetches any host)
-const plugPic = u => !u ? "" : u.charAt(0) === "/" ? u : /^https?:/.test(u) ? "/imageproxy/" + encodeURIComponent(u) + "/image.jpg" : "";
+const plugPic = u => !u ? "" : R(u.charAt(0) === "/" ? u : /^https?:/.test(u) ? "/imageproxy/" + encodeURIComponent(u) + "/image.jpg" : "");
 // a plugin's record that's on the shelves is drawn as the shelves' own card: its cover, its page, its play chip
 const plugOwned = n => n.artist && (A.albums || []).find(a => plain(a[1]) === plain(n.title) && plain(a[2]) === plain(n.artist));
 function plugCard(p, it) {
@@ -749,7 +757,7 @@ function coverSlide(st, i) {
     acts = `<button class="btn" data-act="playAlbum" data-v="${st.album_id}">${icon("play")} Spin it</button><a class="btn ghost" href="${href}">The record</a>`;
     stamp = `<div class="stamp-record"><span>Record</span><b>of the</b><span>day</span></div>`;
   }
-  return `<div class="slide k-${st.kind}${i === 0 ? " on" : ""}" data-i="${i}"><div class="sl-bg"><img src="${esc(bg)}" alt=""></div><div class="sl-shade"></div>
+  return `<div class="slide k-${st.kind}${i === 0 ? " on" : ""}" data-i="${i}"><div class="sl-bg"><img src="${esc(R(bg))}" alt=""></div><div class="sl-shade"></div>
     ${stamp}<div class="sl-text"><div class="kicker">${kicker}</div><div class="sl-head">${esc(head)}</div><h1><a href="${href}">${esc(title)}</a></h1><div class="sl-by">${by}</div>
       ${text ? `<p class="stand">${esc(standfirst(text, 220))}</p>` : ""}<div class="acts">${acts}</div></div>${credit ? `<div class="sl-credit">Photo: ${esc(credit)}</div>` : ""}</div>`;
 }
@@ -1189,7 +1197,7 @@ VIEWS.front = function (el) {
       if (!k) return "";
       const text = x.text ? standfirst(x.text, big ? 300 : 150) : x.kind === "night" && x.others ? `One of ${x.others + 1} shows in your Archive collections recorded on this date.`
         : x.rec ? shelfText(x) : "";
-      return `<article class="fp-story ${big ? "lead" : ""}"><a href="${k[4]}">${k[5] ? `<figure${x.album_id || x.rec ? ` class="sq"` : ""}><img src="${esc(k[5])}" alt=""></figure>` : ""}</a>
+      return `<article class="fp-story ${big ? "lead" : ""}"><a href="${k[4]}">${k[5] ? `<figure${x.album_id || x.rec ? ` class="sq"` : ""}><img src="${esc(R(k[5]))}" alt=""></figure>` : ""}</a>
         <div class="mag-dept">${k[0]}</div><div class="fp-when">${esc(k[1])}</div><h2><a href="${k[4]}">${esc(k[2])}</a></h2><div class="fp-by">${esc(k[3])}</div>${text ? `<p>${esc(text)}</p>` : ""}${x.album_id ? `<button class="fp-spin" data-act="playAlbum" data-v="${x.album_id}">${icon("play")} Spin it</button>` : ""}${big ? leadShelf(x, text) : ""}</article>`;
     };
     // under the lead story, the artist's records on the shelves (the band's, for a member): the story goes on from the
@@ -1631,7 +1639,7 @@ function vinylChip(a) {
 }
 A.shows = {}; // every show a card has been drawn for, by its archive.org identifier: what its page starts from
 function archCard(x, cls) {
-  const img = x.image ? `<img loading="lazy" decoding="async" src="${esc(x.image)}" alt="">` : `<div class="noart sq" title="No cover found yet">${icon("squatch")}</div>`;
+  const img = x.image ? `<img loading="lazy" decoding="async" src="${esc(R(x.image))}" alt="">` : `<div class="noart sq" title="No cover found yet">${icon("squatch")}</div>`;
   if (x.id) A.shows[x.id] = x;
   const open = x.id ? `href="#/show/${encodeURIComponent(x.id)}"` : `data-act="archShow" data-v="${esc(JSON.stringify(x))}"`;
   return `<a class="card q ${cls || ""}" ${open}><div class="art">${img}<span class="badge">Archive</span></div>
@@ -1647,8 +1655,8 @@ VIEWS.show = function (el, id) {
   const draw = () => {
     const name = x.venue ? "Live at " + x.venue : (x.title || "A show");
     el.innerHTML = `${pageBar(esc(name), ["Archive", esc(x.artist)], `<button class="pill" data-act="archDo" data-v="play" aria-label="Spin it">${icon("play")}<span class="pl">Spin it</span></button>`, true)}
-      <div class="album-bg">${x.image ? `<img src="${esc(x.image)}" alt="">` : ""}</div><div class="album" data-show="${esc(JSON.stringify(x))}">
-      <div class="album-art">${x.image ? `<img src="${esc(x.image)}" alt="">` : `<div class="noart big sq" title="No cover found yet">${icon("squatch")}</div>`}</div>
+      <div class="album-bg">${x.image ? `<img src="${esc(R(x.image))}" alt="">` : ""}</div><div class="album" data-show="${esc(JSON.stringify(x))}">
+      <div class="album-art">${x.image ? `<img src="${esc(R(x.image))}" alt="">` : `<div class="noart big sq" title="No cover found yet">${icon("squatch")}</div>`}</div>
       <div class="album-head"><div class="kicker al-kick">${[(x.date || "").slice(0, 4), `<span class="q">Archive</span>`].filter(Boolean).join(" &middot; ")}</div>
         <h1 class="al-title">${esc(name)}</h1>${x.artist ? `<div class="byline">${hearted(x.artist, mk("artist", norm(x.artist), "heart"), `<a class="by al-by" href="${artistHref(x.artist)}">`, "</a>")}</div>` : ""}
         <div class="genres sh-when">${x.date ? `<span>${esc(new Date(x.date + "T12:00").toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" }))}</span>` : ""}</div>
@@ -1699,7 +1707,7 @@ function archiveOf(name) {
 }
 function openArchive(x) {
   const fav = A.archive.some(f => f.title === x.title);
-  openSheet(`<div class="qs arch" data-show="${esc(JSON.stringify(x))}">${x.image ? `<img src="${esc(x.image)}" alt="">` : ""}<div><div class="kicker">The Internet Archive</div>
+  openSheet(`<div class="qs arch" data-show="${esc(JSON.stringify(x))}">${x.image ? `<img src="${esc(R(x.image))}" alt="">` : ""}<div><div class="kicker">The Internet Archive</div>
     <h3>${esc(x.venue ? "Live at " + x.venue : x.title)}</h3><a class="dim" href="${artistHref(x.artist)}" data-act="closeSheet">${esc(x.artist)}</a>${x.date ? `<div class="dim">${esc(new Date(x.date + "T12:00").toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }))}</div>` : ""}
     <div class="acts col"><button class="btn" data-act="archDo" data-v="play">${icon("play")} Spin it in ${esc(roomName(A.room))}</button><button class="btn ghost" data-act="archDo" data-v="queue">${icon("queue")} Queue it</button>
     <button class="btn ghost arch-fav" data-act="archDo" data-v="${fav ? "unfav" : "fav"}">${icon(fav ? "check" : "plus")} ${fav ? "On your shelves" : "Add to your shelves"}</button>${shareBtn(x.artist + (x.venue ? " live at " + x.venue : "") + (x.date ? ", " + x.date : ""), archiveLink(x.image), "wide")}</div></div></div>
@@ -2078,7 +2086,7 @@ VIEWS.playlists = function (el) {
   el.innerHTML = `${pageBar("Playlists", [SERVER() + "'s playlists", "&nbsp;"], `<button class="pill" data-act="plNew" aria-label="New playlist">${icon("list")}<span class="pl">New playlist</span></button>`)}<div class="gtiles"></div>`;
   playlistsList().then(list => {
     $(".mast-line span:last-child", el).innerHTML = `${list.length} ${list.length === 1 ? "playlist" : "playlists"}`;
-    $(".gtiles", el).innerHTML = list.length ? list.map(p => `<a class="gtile" href="#/playlist/${p.id}"><div class="gm">${p.arts.map(u => `<img loading="lazy" src="${esc(u)}" alt="">`).join("")}</div>
+    $(".gtiles", el).innerHTML = list.length ? list.map(p => `<a class="gtile" href="#/playlist/${p.id}"><div class="gm">${p.arts.map(u => `<img loading="lazy" src="${esc(R(u))}" alt="">`).join("")}</div>
       <div class="gt"><h3>${esc(p.name.replace(/^Qobuz: /, ""))}</h3><span>${p.count} tracks${p.name.indexOf("Qobuz: ") === 0 ? " &middot; from Qobuz" : ""}</span></div></a>`).join("")
       : `<p class="dim">No playlists yet. Make one with New playlist, save the queue as one from Now Playing, or add an album to one from its page.</p>`;
   }).catch(() => {});
@@ -2103,7 +2111,7 @@ VIEWS.playlist = function (el, id) {
     const total = r.tracks.reduce((s, t) => s + t.duration, 0);
     $(".mast-line span:last-child", el).innerHTML = `${r.tracks.length} tracks &middot; ${total >= 3600 ? Math.floor(total / 3600) + " hr " : ""}${Math.round(total % 3600 / 60)} min`;
     $(".pltracks", el).innerHTML = r.tracks.length ? r.tracks.map((t, i) => `<div class="nx plrow" data-i="${i}"><span class="grip">${icon("grip")}</span>
-      <button class="nx-go" data-act="playPlaylist" data-v="${id}:${i}">${t.art ? `<img loading="lazy" src="${cover(t.art, 150)}" alt="">` : t.remote_art ? `<img loading="lazy" src="${esc(t.remote_art.charAt(0) === "/" ? t.remote_art : pic(t.remote_art, 160))}" alt="">` : `<span class="noimg"></span>`}
+      <button class="nx-go" data-act="playPlaylist" data-v="${id}:${i}">${t.art ? `<img loading="lazy" src="${cover(t.art, 150)}" alt="">` : t.remote_art ? `<img loading="lazy" src="${esc(t.pic(t.remote_art, 160))}" alt="">` : `<span class="noimg"></span>`}
       <span><b>${esc(t.title)}</b><em>${esc(t.artist)}${t.album ? " &middot; " + esc(t.album) : ""}</em></span></button><span class="pd">${mmss(t.duration)}</span>
       <button class="nx-x" data-act="plRemove" data-v="${id}:${i}" aria-label="Remove">${icon("close")}</button></div>`).join("") : `<p class="dim">This playlist is empty.</p>`;
   }).catch(() => { $(".pltracks", el).innerHTML = `<p class="dim">${SERVER()} didn't answer.</p>`; });
@@ -2202,7 +2210,7 @@ VIEWS.settings = function (el, arg) {
 // Change, the two things it can't find for itself: Home Assistant's sensor for the lid, and the room the turntable is in
 function ttRow(c) {
   const t = c.turntable || {}, ago = t.heard_at ? Math.round(Date.now() / 1000 - t.heard_at) : 0;
-  const now = t.listener ? `<span class="check good">listening</span>` : t.heard_at ? `<span class="check">last heard ${ago < 7200 ? Math.round(ago / 60) + " min" : Math.round(ago / 3600) + " h"} ago</span>` : `<span class="check">no listener yet</span>`;
+  const now = t.port_busy ? `<span class="check bad">port ${t.port} is taken by something else on this machine</span>` : t.listener ? `<span class="check good">listening</span>` : t.heard_at ? `<span class="check">last heard ${ago < 7200 ? Math.round(ago / 60) + " min" : Math.round(ago / 3600) + " h"} ago</span>` : `<span class="check">no listener yet</span>`;
   return `<div class="set-field conn" data-k="turntable"><span><b>The turntable</b><em>a listener on the amplifier's record-out (a Pi sending to port ${t.port}; see the README) names what the record player plays: ${t.indexing ? `fingerprinting the house's files, ${t.indexing[0]} of ${t.indexing[1]}` : `${(t.indexed || 0).toLocaleString()} of the house's songs fingerprinted`}, then Shazam.
     ${t.lid ? `The lid: ${esc(t.lid)}.` : "No lid sensor: everything heard is taken for a record."} ${t.room ? `It's in ${esc(roomName(t.room))}.` : ""}
     ${c.features.turntable_capture ? `Each side is kept, cut into tagged songs, in ${esc(t.capture)}.` : ""} ${(t.fields || []).length ? `Plays go to Discogs (${esc(t.fields.join(", "))}).` : "Add Plays and Last played fields to your Discogs collection to have plays written there."}</em></span>
@@ -2261,7 +2269,7 @@ function drawSettings(el) {
     ${inTab("discover", section("For every screen in the house", "Discover", discList(c)))}
     ${inTab("house", `<div id="set-bans"></div>`)}
     ${inTab("help", section("For every screen in the house", "Backups", `<p class="plan-note">Each night Soundsquatch keeps a copy of what it can't fetch again (ratings, stations, the never-play list, removals and settings); the last two weeks of them stay on the server.</p>
-      <div class="set-row"><span><b>Last copy</b><em id="bk-last">&hellip;</em></span><a class="pill" href="/api/backup" download>${icon("share")}<span class="pl">Download one now</span></a></div>
+      <div class="set-row"><span><b>Last copy</b><em id="bk-last">&hellip;</em></span><a class="pill" href="${R("/api/backup")}" download>${icon("share")}<span class="pl">Download one now</span></a></div>
       <div class="set-row"><span><b>Restore</b><em>from a downloaded copy: what it holds replaces what is here (removals are added to)</em></span><label class="pill bk-restore">Choose a file<input type="file" accept=".json,application/json" hidden></label></div>`))}
     ${inTab("device", section("This device only", "This device", `
       <div class="set-row"><span><b>Starts in</b><em>the room this screen controls when it opens</em></span><select id="set-room"><option value="">the last one used</option>${rooms.map(p => `<option value="${p.playerid}" ${p.playerid === start ? "selected" : ""}>${esc(roomName(p.playerid))}</option>`).join("")}</select></div>
@@ -2430,9 +2438,9 @@ const lmItems = (cmd, params, start, n) => lms(A.room || "", cmd.concat([start |
 function lmIcon(x) {
   const pp = x.presetParams || {}, u = x["icon-id"] != null ? String(x["icon-id"]) : x.icon || x.image || pp.icon || "";
   if (!u) return "";
-  if (/^-?\d+$/.test(u) || /^[0-9a-f]{8}$/i.test(u)) return `/music/${u}/cover_150x150_m`;
+  if (/^-?\d+$/.test(u) || /^[0-9a-f]{8}$/i.test(u)) return R(`/music/${u}/cover_150x150_m`);
   if (/^https?:/.test(u)) return pic(u, 160);
-  return u.charAt(0) === "/" ? u : "/" + u;
+  return R(u.charAt(0) === "/" ? u : "/" + u);
 }
 // one item, drawn: what it is, and what can be done with it here
 function lmRow(x, base, i, where) {
@@ -2441,7 +2449,7 @@ function lmRow(x, base, i, where) {
   const doIt = x.actions && x.actions.do && x.actions.do.choices ? null : lmAction(x, base, "do");
   const search = !(doIt && x.input) && (x.input || (go && JSON.stringify(go.params).indexOf("__TAGGEDINPUT__") >= 0) || x.type === "search");
   const ref = `data-v="${where}:${i}"`;
-  const art = img ? `<img loading="lazy" src="${esc(img)}" alt="" onerror="this.remove()">` : ""; // a picture only where the item has one
+  const art = img ? `<img loading="lazy" src="${esc(R(img))}" alt="" onerror="this.remove()">` : ""; // a picture only where the item has one
   const words = `<span class="lm-w"><b>${esc(lines[0])}</b>${lines[1] ? `<em>${esc(lines.slice(1).join(" · "))}</em>` : ""}</span>`;
   if (search) return `<form class="lm-search" data-act="lmSearch" ${ref}>${icon("search")}<input type="search" placeholder="${esc(lines[0] || "Search")}" autocomplete="off" autocapitalize="off"><button class="pill" type="submit">Search</button></form>`;
   if (x.choiceStrings && doIt === null && x.actions && x.actions.do && x.actions.do.choices) // "one of these": the current one marked
@@ -2817,7 +2825,7 @@ function asTurntable(t) {
   return Object.assign({}, t, { title: song.title || (r.title ? "On the turntable" : "The turntable"), artist: r.artist || song.artist || "", album: r.title || "",
     year: r.year || "", artwork_url: r.image || "", turntable: true, href: r.href || "", pos: song.pos || "" });
 }
-function trackArt(t, s) { if (!t) return ""; if (t.artwork_url) return t.artwork_url.charAt(0) === "/" ? t.artwork_url : pic(t.artwork_url); return t.coverid && String(t.coverid).charAt(0) !== "-" ? cover(t.coverid, s) : t.artwork_track_id ? cover(t.artwork_track_id, s) : ""; }
+function trackArt(t, s) { if (!t) return ""; if (t.artwork_url) return pic(t.artwork_url); return t.coverid && String(t.coverid).charAt(0) !== "-" ? cover(t.coverid, s) : t.artwork_track_id ? cover(t.artwork_track_id, s) : ""; }
 function send(cmd, words) {
   return lms(A.room, cmd).then(r => { if (words) toast(words); setTimeout(poll, 250); return r; }).catch(() => toast(SERVER() + " didn't answer"));
 }
@@ -4147,7 +4155,7 @@ function npVizFrame(c, ts, dt) {
   const acc = (cs.getPropertyValue("--accent") || "").trim() || "#d8b26a", ink = "rgba(242,236,226,";
   g.clearRect(0, 0, W, H);
   // the cover, loaded once per address
-  if (d.art && (!A.vizImg || A.vizImg.dataset.src !== d.art)) { const im = new Image(); im.dataset.src = d.art; im.src = d.art; A.vizImg = im; }
+  if (d.art && (!A.vizImg || A.vizImg.dataset.src !== d.art)) { const im = new Image(); im.dataset.src = d.art; im.src = R(d.art); A.vizImg = im; }
   const img = d.art ? A.vizImg : null;
   // the timeline along the foot
   const TH = d.items.length ? 64 : 0, D = Math.floor(Math.min(H - TH - 16, W * .62)), R = D / 2, cx = W / 2 - D * .14, cy = R + 4;
@@ -4225,7 +4233,7 @@ function ttTracklist(t, oneSide) {
 }
 function ttSuggest(t) {
   return (t.suggest || []).length ? `<div class="tt-next"><div class="kicker">${t.state === "record over" ? "Play next" : "After this"}</div>${t.suggest.map(s =>
-    `<a class="tt-sug" href="${s.href || "#/vinyl"}" data-close="1">${s.image ? `<img src="${esc(s.image.charAt(0) === "/" ? s.image : pic(s.image, 300))}" alt="">` : `<span class="noart">${esc((s.title || "?").slice(0, 1))}</span>`}
+    `<a class="tt-sug" href="${s.href || "#/vinyl"}" data-close="1">${s.image ? `<img src="${esc(pic(s.image, 300))}" alt="">` : `<span class="noart">${esc((s.title || "?").slice(0, 1))}</span>`}
       <span><em>${esc(s.why)}</em><b>${esc(s.title)}</b><i>${esc([s.artist, s.year, s.where].filter(Boolean).join(" · "))}</i></span></a>`).join("")}</div>` : "";
 }
 // a song nothing could name: a short card wherever the turntable shows (the guess, if there is one, a tap away); the

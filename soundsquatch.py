@@ -6911,7 +6911,7 @@ def tt_year(rec):
 
 def turntable_for_settings():
     return {"lid": settings["house"].get("turntable_lid", ""), "room": settings["house"].get("turntable_room", ""), "listener": bool(EAR and EAR.connected), "heard_at": int(EAR.heard_at) if EAR else 0,
-            "indexing": TT.get("indexing"), "indexed": len(TT_INDEX.tracks) if TT_INDEX else 0, "port": TURNTABLE_PORT, "capture": capture_dir(),
+            "indexing": TT.get("indexing"), "indexed": len(TT_INDEX.tracks) if TT_INDEX else 0, "port": TURNTABLE_PORT, "port_busy": bool(EAR and EAR.port_busy), "capture": capture_dir(),
             "fields": [f["name"] for f in (kv_get("discogs", {}) or {}).get("fields") or [] if f["name"].strip().lower() in ("plays", "last played")]}
 
 

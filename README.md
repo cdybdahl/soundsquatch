@@ -97,9 +97,11 @@ first start its address, and was ignored once one was saved).
 
 In Home Assistant: **Settings → Add-ons → Add-on Store → ⋮ → Repositories**, add
 `https://github.com/cdybdahl/soundsquatch`, then install **Soundsquatch** from the store, start it and choose
-**Open Web UI**. The add-on runs the same release as the Docker image and updates through Home Assistant like any other
-add-on. It's on port **8098** (`http://<Home Assistant>:8098`), it can see Home Assistant's `share` and `media`
-folders, its data is included in Home Assistant's backups, and its connection to Home Assistant is made for you.
+**Open Web UI** (or switch on **Show in sidebar**: there it's behind Home Assistant's login, and works away from home
+wherever Home Assistant does). The add-on runs the same release as the Docker image and updates through Home Assistant
+like any other add-on. It's also on port **8098** (`http://<Home Assistant>:8098`) for the house's own screens, it can
+see Home Assistant's `share` and `media` folders, its data is included in Home Assistant's backups (not the pictures it
+fetches again by itself), and its connection to Home Assistant is made for you.
 
 #### Then
 

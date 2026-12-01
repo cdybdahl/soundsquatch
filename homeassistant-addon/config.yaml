@@ -23,7 +23,21 @@ ports:
   8098/tcp: 8098
 ports_description:
   8098/tcp: Soundsquatch (open it on any screen in the house)
-webui: "http://[HOST]:[PORT:8098]"
+# in Home Assistant's sidebar too (through ingress: its login, and away from home through Home Assistant's own remote
+# access); the port stays for the house's own screens
+ingress: true
+ingress_port: 8098
+panel_icon: mdi:music-circle-outline
+panel_title: Soundsquatch
+panel_admin: false
+watchdog: tcp://[HOST]:[PORT:8098]  # not answering: Home Assistant starts it again
+# Home Assistant's backups: what Soundsquatch keeps (settings, ratings, stations, the log, its own nightly backups), not
+# what it fetches again by itself (pictures, covers, MusicBrainz's answers: gigabytes in a large library)
+backup_exclude:
+  - "img/**"
+  - "covers/**"
+  - "mb/**"
+backup_pre: /soundsquatch/entrypoint.sh checkpoint
 environment:
   MUSIC_APP_PORT: "8098"  # 8097 is often taken on a Home Assistant machine
   TURNTABLE_PORT: "8093"
