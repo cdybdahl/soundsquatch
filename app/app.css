@@ -68,7 +68,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; margin: 0; letter-sp
 .mast { display: flex; align-items: center; gap: 10px 26px; height: calc(env(safe-area-inset-top, 0px) + 22px + 52px + 16px); padding: calc(env(safe-area-inset-top, 0px) + 22px) var(--gut) 16px; border-bottom: 1px solid var(--rule); } /* level with the rail's 52px logo */
 .mast { position: relative; z-index: 2; margin-bottom: 26px; }
 .v-discover .mast, .v-artist .mast, .v-album .mast { margin-bottom: 0; }
-.mast-name { flex: 0 1 auto; min-width: 0; max-width: 46%; overflow: hidden; text-overflow: ellipsis; font: 700 34px/52px var(--display); letter-spacing: -.03em; white-space: nowrap; }
+.mast-name { flex: 0 0 auto; min-width: 0; max-width: 46%; overflow: hidden; text-overflow: ellipsis; font: 700 34px/52px var(--display); letter-spacing: -.03em; white-space: nowrap; }
 .mast-stat { font: 15px var(--serif); color: var(--dim); white-space: nowrap; }
 .mast-stat b { font: 700 20px var(--display); color: var(--ink); }
 .mast-acts.grow { flex: 1; max-width: 560px; }
@@ -224,6 +224,7 @@ h4.sub { margin: 1.4em 0 .5em; font: 600 12px var(--sans); letter-spacing: .18em
 .gtile { position: relative; display: block; border-radius: 8px; overflow: hidden; background: var(--bg2); aspect-ratio: 1; }
 .gm { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; }
 .gm img { width: 100%; height: 100%; object-fit: cover; }
+.gm img:only-child { grid-column: 1 / -1; } /* one cover: the whole tile, not a quarter of it */
 .gtile::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(13, 12, 11, .1), rgba(13, 12, 11, .85)); }
 .gt { position: absolute; left: 18px; right: 18px; bottom: 16px; z-index: 1; }
 .gt h3 { font-size: 34px; line-height: 1; }
