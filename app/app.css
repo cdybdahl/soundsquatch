@@ -1342,7 +1342,9 @@ html.mag .mast-line span { letter-spacing: .24em; }
 .tt-song.heard { color: rgba(242, 236, 226, .55); }
 .btn.wide { width: 100%; justify-content: center; }
 .tt-find { width: 100%; margin-top: 12px; padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(236, 228, 214, .25); background: transparent; color: inherit; font: 16px var(--sans); }
-.tt-recs { display: grid; margin-top: 8px; }
+.tt-recs, .tt-found, .tt-press { display: grid; margin-top: 8px; }
+.tt-rec.on b { color: var(--accent); }
+.tt-sheet > p.dim { margin: 4px 0 10px; }
 .tt-rec { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; align-items: center; min-height: 60px; text-align: left; background: none; border: 0; border-bottom: 1px solid rgba(242, 236, 226, .08); color: inherit; padding: 6px 0; cursor: pointer; }
 .tt-rec img, .tt-rec .noart { width: 48px; height: 48px; object-fit: contain; background: var(--bg3); }
 .tt-rec b { display: block; font: 600 15px var(--sans); } .tt-rec i { display: block; font: 13px var(--serif); color: var(--dim); }

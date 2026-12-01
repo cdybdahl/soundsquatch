@@ -4232,7 +4232,7 @@ function ttSuggest(t) {
 // rest is asked in a sheet as wide as the phone: the record's songs as rows, or another record found by name
 function ttAsk(t) {
   const r0 = t.record || {};
-  if (!t.unnamed) return t.song ? `<div class="tt-wrong">${r0.new ? `<span>Not in your Discogs collection yet; added once it has played.</span>` : ""}<button class="pill" data-act="ttAskSheet" data-v="${r0.id || ""}">Not this song?</button><button class="pill" data-act="ttNew">New record</button></div>` : "";
+  if (!t.unnamed) return t.song ? `<div class="tt-wrong">${r0.new ? `<span>Not in your Discogs collection yet; this pressing${r0.label ? ` (${esc(r0.label)})` : ""} is added once it has played.</span>` : r0.master ? `<span>Added to your Discogs collection${r0.label ? `: ${esc(r0.label)}` : ""}.</span>` : ""}${r0.master ? `<button class="pill" data-act="ttPressings" data-v="${r0.master}|swap">Change pressing</button>` : ""}<button class="pill" data-act="ttAskSheet" data-v="${r0.id || ""}">Not this song?</button><button class="pill" data-act="ttNew">New record</button></div>` : "";
   const g = t.unnamed.guess, r = t.record || {};
   return `<div class="tt-ask"><div class="kicker">What's this song?</div><p>The squatch heard it, but can't place it${g ? `. Is it ${esc(g.pos)}, &ldquo;${esc(g.title)}&rdquo;?` : r.title ? ` &mdash; which song from ${esc(r.title)} is it?` : ` &mdash; which record is on?`}</p>
     <div class="acts">${g ? `<button class="btn" data-act="ttName" data-v="${r.id}|${esc(g.pos)}">Yes, ${esc(g.title)}</button><button class="btn ghost" data-act="ttAskSheet" data-v="${r.id}">Something else</button>`
@@ -4265,8 +4265,8 @@ Object.assign(ACT, {
   // the sheet: a record's songs, by side, the side playing first; or, with no record, the shelves to find it on
   ttAskSheet: v => {
     if (!v) return ACT.ttPickRecord();
-    const t = A.tt || {}, same = t.record && +t.record.id === +v, r = same ? t.record : (A.physical || []).find(x => +x[0] === +v);
-    const title = same ? r.title : r ? r[1].trim() : "", artist = same ? r.artist : r ? r[2] : "";
+    const t = A.tt || {}, same = t.record && +t.record.id === +v, r = same ? t.record : (A.physical || []).find(x => +x[0] === +v), f = A.ttChosen && +A.ttChosen.id === +v ? A.ttChosen : null;
+    const title = same ? r.title : r ? r[1].trim() : f ? f.title : "", artist = same ? r.artist : r ? r[2] : f ? f.artist : "";
     openSheet(`<div class="tt-sheet"><div class="kicker">${icon("disc")} What's this song?</div><h3>${esc(title || "The record")}</h3>${artist ? `<div class="dim">${esc(artist)}</div>` : ""}
       <div class="tt-songs"><p class="dim">Reading its songs&hellip;</p></div><button class="btn ghost wide" data-act="ttPickRecord">It's another record</button></div>`);
     api("/api/record?id=" + v).then(d => {
@@ -4283,9 +4283,53 @@ Object.assign(ACT, {
   },
   // a new record on: the last one closed, then which it is
   ttNew: () => api("/api/turntable/new", {}).then(() => { A.curKey = "\u0000"; ttPoll(); ACT.ttPickRecord(); }),
+  // which record: the collection's first, then (once a name is typed) Discogs's, for one bought and not yet added there
   ttPickRecord: () => {
-    openSheet(`<div class="tt-sheet"><div class="kicker">${icon("disc")} Which record is on?</div><input class="tt-find" type="search" placeholder="The record or the artist" autocomplete="off"><div class="tt-recs">${ttRecordList("")}</div></div>`);
-    const i = $("#sheet .tt-find"); i.addEventListener("input", () => { $("#sheet .tt-recs").innerHTML = ttRecordList(i.value); });
+    openSheet(`<div class="tt-sheet"><div class="kicker">${icon("disc")} Which record is on?</div><input class="tt-find" type="search" placeholder="The record or the artist" autocomplete="off"><div class="tt-recs">${ttRecordList("")}</div><div class="tt-found"></div></div>`);
+    const i = $("#sheet .tt-find"); let timer = 0, asked = "";
+    i.addEventListener("input", () => {
+      $("#sheet .tt-recs").innerHTML = ttRecordList(i.value);
+      clearTimeout(timer);
+      const q = i.value.trim(), box = $("#sheet .tt-found");
+      if (q.length < 3) { box.innerHTML = ""; return; }
+      timer = setTimeout(() => {
+        asked = q; box.innerHTML = `<div class="disc">On Discogs</div><p class="dim">The squatch is flipping through the crates&hellip;</p>`;
+        api("/api/turntable/find?q=" + encodeURIComponent(q)).then(d => {
+          if (asked !== q || !$("#sheet .tt-found")) return;
+          A.ttFound = d.records || [];
+          box.innerHTML = d.discogs === false ? "" : `<div class="disc">On Discogs</div>` + (A.ttFound.length ? A.ttFound.map((r, n) =>
+            `<button class="tt-rec" data-act="ttFoundPick" data-v="${n}">${r.image ? `<img src="${esc(pic(r.image, 150))}" alt="">` : `<span class="noart"></span>`}<span><b>${esc(r.title)}</b><i>${esc([r.artist, r.year || ""].filter(Boolean).join(" · "))}</i></span></button>`).join("")
+            : `<p class="dim">${esc(d.error || "Nothing on Discogs by that name either.")}</p>`);
+        }).catch(() => { if (asked === q && $("#sheet .tt-found")) box.innerHTML = `<p class="dim">Discogs didn't answer.</p>`; });
+      }, 600);
+    });
+  },
+  // a record found on Discogs: which pressing (one pressing only: straight to its songs)
+  ttFoundPick: v => {
+    const r = (A.ttFound || [])[+v]; if (!r) return;
+    A.ttChosen = { id: r.id, title: r.title, artist: r.artist };
+    if (r.master) ACT.ttPressings(r.master + "|name"); else ACT.ttAskSheet(String(r.id));
+  },
+  // a record's vinyl pressings, the most owned first, found by the catalogue number on the spine; "swap" changes the
+  // pressing of the record playing, "name" names the record now
+  ttPressings: v => {
+    const p = v.split("|"), master = p[0], mode = p[1] || "name";
+    openSheet(`<div class="tt-sheet"><div class="kicker">${icon("disc")} Which pressing?</div><p class="dim">The catalogue number is on the spine and the label. Not sure? The first is the one most people own.</p>
+      <input class="tt-find" type="search" placeholder="Catalogue number, label, country or year" autocomplete="off"><div class="tt-press"><p class="dim">Pulling the pressings&hellip;</p></div></div>`);
+    api("/api/turntable/pressings?master=" + master).then(d => {
+      const all = d.pressings || [], i = $("#sheet .tt-find"), box = $("#sheet .tt-press"); if (!box) return;
+      const draw = () => { const n = norm(i.value || "").replace(/[^a-z0-9]/g, ""), cur = A.tt && A.tt.record ? +A.tt.record.id : 0;
+        const rs = all.filter(x => !n || norm([x.catno, x.label, x.country, x.year, x.format].join(" ")).replace(/[^a-z0-9]/g, "").indexOf(n) >= 0).slice(0, 60);
+        box.innerHTML = rs.length ? rs.map(x => `<button class="tt-rec ${mode === "swap" && x.id === cur ? "on" : ""}" data-act="ttPressingPick" data-v="${x.id}|${mode}">${x.image ? `<img src="${esc(pic(x.image, 150))}" alt="">` : `<span class="noart"></span>`}<span><b>${esc([x.label, x.catno].filter(y => y && y !== "none").join(" · ") || "Unlabelled")}</b><i>${esc([x.country, x.year, x.format].filter(Boolean).join(" · "))}${x === all[0] ? " &middot; most owned" : x.have ? ` &middot; ${x.have} have it` : ""}</i></span></button>`).join("")
+          : `<p class="dim">${all.length ? "No pressing with that on it." : esc(d.error || "Discogs lists no vinyl pressings of it.")}</p>`; };
+      i.addEventListener("input", draw); draw();
+    }).catch(() => { const box = $("#sheet .tt-press"); if (box) box.innerHTML = `<p class="dim">Discogs didn't answer.</p>`; });
+  },
+  ttPressingPick: v => {
+    const p = v.split("|");
+    if (p[1] === "swap") { closeSheet(); return api("/api/turntable/pressing", { record: +p[0] }).then(r => { toast(r.ok ? "That pressing it is" : r.error); ttPoll(); }); }
+    if (A.ttChosen) A.ttChosen.id = +p[0];
+    ACT.ttAskSheet(p[0]);
   }
 });
 function openNp() { const np = $("#np"); np.hidden = false; drawNp(); requestAnimationFrame(() => np.classList.add("on")); poll(); }

@@ -5870,11 +5870,143 @@ def discogs_lookup(song):
         kv_set(k, hit)
     if not hit.get("id"):
         return None
-    artist, _, title = (hit.get("title") or "").partition(" - ")
-    fmts = hit.get("format") or []
-    return [hit["id"], title or album, re.sub(r" \(\d+\)$", "", artist) or song["artist"], int(hit.get("year") or 0), hit.get("cover_image") or hit.get("thumb") or "",
-            " ".join(f for f in fmts if f in ("Vinyl", "LP", "EP", '7"', '10"', '12"', "Album")), " ".join(x for x in ((hit.get("label") or [""])[0], hit.get("catno")) if x and x != "none"), "", 0,
-            {"g": hit.get("genre") or [], "s": hit.get("style") or [], "d": fmts, "t": "", "box": False, "r": 0, "i": None, "f": None, "ln": (hit.get("label") or [""])[0], "n": {}, "new": True}]
+    row = discogs_row(hit)
+    row[1] = row[1] or album
+    row[2] = row[2] or song["artist"]
+    return row
+
+
+def discogs_row(r):
+    """A Discogs release (a search hit, a master's version, or the release itself) as a collection row, marked new: it
+    joins the collection once it has played."""
+    if r.get("artists"):  # the release itself
+        artist = ", ".join(re.sub(r" \(\d+\)$", "", a.get("name") or "") for a in r["artists"])
+        title, fmts = r.get("title") or "", [x for f in r.get("formats") or [] for x in [f.get("name") or ""] + (f.get("descriptions") or [])]
+        label, catno = ((r.get("labels") or [{}])[0].get("name") or ""), ((r.get("labels") or [{}])[0].get("catno") or "")
+        cover = next((i.get("uri") for i in r.get("images") or [] if i.get("type") == "primary"), "") or ((r.get("images") or [{}])[0].get("uri") or "")
+        genres, styles = r.get("genres") or [], r.get("styles") or []
+    else:  # a search hit: "Artist - Title"
+        artist, _, title = (r.get("title") or "").partition(" - ")
+        artist = re.sub(r" \(\d+\)$", "", artist)
+        fmts, label, catno = r.get("format") or [], (r.get("label") or [""])[0], r.get("catno") or ""
+        cover, genres, styles = r.get("cover_image") or r.get("thumb") or "", r.get("genre") or [], r.get("style") or []
+    return [int(r["id"]), title, artist, int(r.get("year") or 0), cover,
+            " ".join(f for f in fmts if f in ("Vinyl", "LP", "EP", '7"', '10"', '12"', "Album")), " ".join(x for x in (label, catno) if x and x != "none"), "", 0,
+            {"g": genres, "s": styles, "d": fmts, "t": "", "box": False, "r": 0, "i": None, "f": None, "ln": label, "n": {}, "new": True, "m": int(r.get("master_id") or 0)}]
+
+
+def turntable_find(q):
+    """Records on Discogs by name, for one the collection hasn't got (and Shazam couldn't name): one a record (its
+    master), each by its most-owned vinyl pressing, with how many pressings there are to choose from."""
+    token = discogs_token()
+    if not token or len(q.strip()) < 2:
+        return {"records": [], "discogs": bool(token)}
+    try:
+        got = discogs_get("/database/search?" + urllib.parse.urlencode({"type": "release", "format": "Vinyl", "q": q.strip(), "per_page": 60}), token).get("results") or []
+    except Exception as e:
+        note_error(f"discogs find: {e}")
+        return {"records": [], "error": "Discogs didn't answer"}
+    by = {}
+    for r in got:
+        k = r.get("master_id") or -r["id"]
+        by.setdefault(k, []).append(r)
+    have = lambda r: (r.get("community") or {}).get("have") or 0
+    out = []
+    for k, rs in by.items():
+        top = max(rs, key=have)
+        row = discogs_row(top)
+        out.append({"id": top["id"], "master": k if k > 0 else 0, "title": row[1], "artist": row[2], "year": row[3], "image": top.get("thumb") or row[4],
+                    "label": row[6], "country": top.get("country") or "", "have": sum(have(r) for r in rs)})
+    out.sort(key=lambda x: -x["have"])
+    return {"records": out[:15], "discogs": True}
+
+
+def turntable_pressings(master):
+    """A record's vinyl pressings on Discogs, the most owned first: label and catalogue number (on the spine and the
+    label), country, year, what the format says, how many people have it."""
+    token = discogs_token()
+    if not token or not master:
+        return {"pressings": []}
+    k = f"dm:{int(master)}"
+    hit = kv_get(k)
+    if hit and time.time() - hit[0] < 7 * 86400:
+        return {"pressings": hit[1]}
+    out, page = [], 1
+    try:
+        while page <= 3:
+            d = discogs_get(f"/masters/{int(master)}/versions?" + urllib.parse.urlencode({"format": "Vinyl", "per_page": 100, "page": page}), token)
+            for v in d.get("versions") or []:
+                out.append({"id": v["id"], "label": v.get("label") or "", "catno": v.get("catno") or "", "country": v.get("country") or "",
+                            "year": (v.get("released") or "")[:4], "format": v.get("format") or "", "image": v.get("thumb") or "",
+                            "have": ((v.get("stats") or {}).get("community") or {}).get("in_collection") or 0})
+            if page >= ((d.get("pagination") or {}).get("pages") or 1):
+                break
+            page += 1
+    except Exception as e:
+        note_error(f"discogs pressings: {e}")
+        if not out:
+            return {"pressings": [], "error": "Discogs didn't answer"}
+    out.sort(key=lambda v: -v["have"])
+    kv_set(k, [time.time(), out])
+    return {"pressings": out}
+
+
+def discogs_record(rid):
+    """A record by its Discogs release id: the collection's row when it's there, else the release shaped as one (new)."""
+    _, phys = physical_now()
+    rec = next((r for r in phys if r[0] == rid), None)
+    if rec:
+        return rec
+    token = discogs_token()
+    if not token:
+        return None
+    try:
+        return discogs_row(discogs_get(f"/releases/{int(rid)}", token))
+    except Exception as e:
+        note_error(f"discogs release {rid}: {e}")
+        return None
+
+
+def turntable_pressing(req):
+    """Another pressing of the record playing now (the one found was the most owned, not necessarily the house's): the
+    spin carries on with it. Added to the collection already by this spin, the other pressing comes out of it again."""
+    rid = int(req.get("record") or 0)
+    with tt_lock:
+        spin = TT["spin"] or (TT.get("done") if TT["state"] == "record over" else None)
+    if not spin or not rid:
+        return {"error": "no record playing"}
+    old = spin["record"]
+    details = old[9] if len(old) > 9 else {}
+    if not (details.get("new") or spin.get("added")):
+        return {"error": "that record is in the collection already"}
+    rec = discogs_record(rid)
+    if not rec:
+        return {"error": "Discogs didn't answer"}
+    if spin.get("added") and details.get("i"):  # this spin put the other pressing in the collection: out again
+        d, token = kv_get("discogs", {}) or {}, discogs_token()
+        try:
+            urllib.request.urlopen(urllib.request.Request(
+                f"{DISCOGS}/users/{urllib.parse.quote(d.get('user') or '')}/collection/folders/{details.get('f') or 1}/releases/{old[0]}/instances/{details['i']}",
+                headers=dict(AGENT, Authorization="Discogs token=" + token), method="DELETE"), timeout=20).read()
+        except Exception as e:
+            note_error(f"discogs remove: {e}")
+            return {"error": "Discogs wouldn't take the other pressing out"}
+    with tt_lock:
+        spin.update(id=rec[0], record=rec, artist=rec[2], title=rec[1].strip(), chosen=True)
+        plays = kv_get("tt_plays", {}) or {}
+        if str(old[0]) in plays and str(rec[0]) not in plays:  # the play goes with it
+            plays[str(rec[0])] = plays.pop(str(old[0]))
+            kv_set("tt_plays", plays)
+        spins = kv_get("tt_spins", []) or []
+        for x in spins:
+            if x.get("id") == old[0] and x.get("start") == int(spin.get("start") or 0):
+                x["id"] = rec[0]
+        kv_set("tt_spins", spins)
+        counted = spin.get("counted")
+        tt_save()
+    if counted:  # it has played: this pressing joins the collection now
+        threading.Thread(target=tt_discogs_play, args=(rec, (kv_get("tt_plays", {}) or {}).get(str(rec[0])) or {"n": 1, "last": time.strftime("%Y-%m-%d")}, spin), daemon=True).start()
+    return {"ok": True}
 
 
 def tt_lengths(rec):
@@ -6092,7 +6224,7 @@ def tt_heard(song):
         heard = len({lms_qobuz.plain(x["title"]) for x in spin["songs"]})
         if rec and not spin["counted"] and (heard >= 2 or time.time() - spin["start"] > 480):
             spin["counted"] = True
-            threading.Thread(target=tt_count, args=(rec,), daemon=True).start()
+            threading.Thread(target=tt_count, args=(rec, spin), daemon=True).start()
 
 
 def tt_quiet(seconds):
@@ -6142,7 +6274,7 @@ def tt_end_spin():
             pass
 
 
-def tt_count(rec):
+def tt_count(rec, spin=None):
     """A record played: its count here, and on Discogs ("Plays", "Last played") when the collection has those fields."""
     plays = kv_get("tt_plays", {}) or {}
     d = kv_get("discogs", {}) or {}
@@ -6157,6 +6289,16 @@ def tt_count(rec):
     p = {"n": max(p["n"], on_discogs) + 1, "last": time.strftime("%Y-%m-%d")}
     plays[str(rec[0])] = p
     kv_set("tt_plays", plays)
+    tt_discogs_play(rec, p, spin)
+
+
+def tt_discogs_play(rec, p, spin=None):
+    """A play on Discogs: a record not in the collection yet added to it now (it has been listened to), then its "Plays"
+    and "Last played" fields, when the collection has them."""
+    d = kv_get("discogs", {}) or {}
+    fields = {f["name"].strip().lower(): f["id"] for f in d.get("fields") or []}
+    details = rec[9] if len(rec) > 9 else {}
+    theirs = details.get("n") or {}
     token, user = discogs_token(), d.get("user")
     if token and user and details.get("new") and not details.get("i"):
         try:
@@ -6164,6 +6306,8 @@ def tt_count(rec):
                                          dict(AGENT, Authorization="Discogs token=" + token), method="POST")
             got = json.load(urllib.request.urlopen(req, timeout=20))
             details.update(i=got.get("instance_id"), f=got.get("folder_id") or 1, new=False)
+            if spin is not None:
+                spin["added"] = True  # this spin put it there: another pressing chosen now takes its place
             threading.Timer(30, discogs_now.set).start()  # the collection read again, the record on the shelves
         except Exception as e:
             note_error(f"discogs add: {e}")
@@ -6647,7 +6791,9 @@ def turntable_state():
     return {"state": "playing" if un and TT["state"] == "idle" else TT["state"], "listener": bool(EAR and EAR.connected), "lid": TT["lid"], "level": round(EAR.level, 1) if EAR else None,
             "record": {"id": rec[0], "title": rec[1].strip(), "artist": rec[2], "year": tt_year(rec), "image": rec[4], "album_id": rec[8],
                        "href": f"#/album/{rec[8]}" if rec[8] else f"#/record/{rec[0]}", "plays": plays.get("n", 0), "last": plays.get("last", ""),
-                       "new": bool(len(rec) > 9 and (rec[9] or {}).get("new"))} if rec else
+                       "new": bool(len(rec) > 9 and (rec[9] or {}).get("new")), "label": rec[6],
+                       # a record found on Discogs (by Shazam, or chosen there): its other pressings to choose from, until the collection has it
+                       "master": (rec[9] or {}).get("m", 0) if len(rec) > 9 and ((rec[9] or {}).get("new") or spin.get("added")) else 0} if rec else
                       ({"id": 0, "title": spin["title"], "artist": spin["artist"]} if spin else None),
             "song": dict({k: song.get(k) for k in ("title", "artist", "pos", "side", "how")}, began=tt_began(spin, song)) if song and spin else None,
             "songs": [[x["title"], x["pos"]] for x in spin["songs"]] if spin else [],
@@ -6697,6 +6843,8 @@ def turntable_name(req):
     rec = next((r for r in phys if r[0] == int(req.get("record") or 0)), None)
     if not rec and TT["spin"] and TT["spin"]["id"] == int(req.get("record") or 0):
         rec = TT["spin"]["record"]  # a record found on Discogs, not yet in the collection
+    if not rec and int(req.get("record") or 0):
+        rec = discogs_record(int(req["record"]))  # one chosen from Discogs: it joins the collection once it has played
     if not rec:
         return {"error": "no such record"}
     run = EAR.run if EAR else 0
@@ -6933,6 +7081,10 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/screen/art":
                 art = screen_art(qs.get("k", ""))
                 return self.reply(art, "image/jpeg", "max-age=86400") if art else self.reply(b"", "text/plain", "no-store", 404)
+            if url.path == "/api/turntable/find":
+                return self.reply(turntable_find(qs.get("q", "")[:120]))
+            if url.path == "/api/turntable/pressings":
+                return self.reply(turntable_pressings(int(qs.get("master") or 0)))
             if url.path == "/api/turntable/live":
                 return self.turntable_live()
             if url.path in ("/turntable.flac", "/turntable.mp3"):
@@ -7144,7 +7296,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:
