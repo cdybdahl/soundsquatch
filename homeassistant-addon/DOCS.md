@@ -5,10 +5,8 @@ records and the turntable. It works with **Lyrion Music Server**.
 
 ## Getting started
 
-1. Install the add-on, start it, and choose **Open Web UI**. Switch on **Show in sidebar** to have it beside your
-   dashboards: there it's behind Home Assistant's own login, and it works away from home wherever Home Assistant does.
-   On the house's own screens (an iPad on the wall, a phone, a computer), `http://<your Home Assistant's address>:8098`
-   opens it full screen.
+1. Install the add-on, start it, and choose **Open Web UI** (or open `http://<your Home Assistant's address>:8098` on any
+   screen in the house: an iPad on the wall, a phone, a computer).
 2. Soundsquatch looks for Lyrion on your network, the way players do. If it finds it, you're done. If it can't, the
    first screen asks where Lyrion is, and for a username and password if Lyrion has password protection on.
 
