@@ -1791,15 +1791,16 @@ const viewChip = () => A.view ? `<span class="view-chip" title="Chosen for this 
 VIEWS.albums = function (el) {
   loadMissing(); // what the service dropped, asked again each visit (the link fills in when it answers)
   const sort = store.get("sq-sort", "added"), genre = store.get("sq-genre", "");
-  const shows = (genre === "" || genre === "@archive" ? A.archive.map(archRow) : []).concat(genre === "" || genre === "@vinyl" ? A.vinylOnly.map(vinylRow) : []);
+  const liveRows = genre === "" || genre === "@archive" ? A.archive.map(archRow) : [], vinylRows = genre === "" || genre === "@vinyl" ? A.vinylOnly.map(vinylRow) : [];
+  const shows = liveRows.concat(vinylRows);
   if (!A.heard && focusOn()) loadHeard().then(() => { if (current && current.el === el) VIEWS.albums(el); });
   const list = (genre === "@archive" ? [] : A.albums.filter(a => albumIn(a, genre) && inView(a))).concat(shows).filter(focusMatch).sort(SORTS[sort][1]);
   const tags = {}; Object.keys(A.marks.album).forEach(k => A.marks.album[k][2].forEach(t => { tags[t] = 1; }));
   const filters = [["@top", rateIcon(true) + (squatches() ? " Five squatches" : " Five stars")], ["@rated", rateIcon(true) + (squatches() ? " Four squatches and up" : " Four stars and up")]].concat(A.archive.length ? [["@archive", "Live from the Archive"]] : []).concat(A.physical.length ? [["@vinyl", icon("disc") + (A.physWord === "vinyl" ? " On vinyl" : " Physical copies")]] : []).concat(A.albums.some(a => (a[10] || []).length) ? [["@versions", "With other pressings"]] : []).concat(Object.keys(tags).sort().map(t => ["#" + t, "#" + esc(t)]));
   const label = genre === "@vinyl" ? A.physWord + " " : genre === "@versions" ? "multi-pressing " : genre === "@top" ? "top-rated " : genre === "@rated" ? "four-and-up " : genre === "@archive" ? "Archive " : genre ? esc(genre) + " " : "";
   // the library's albums counted as Discover counts them; the records only on vinyl and the Archive's shows beside them
-  const extra = shows.length ? list.filter(a => shows.indexOf(a) >= 0).length : 0, own = list.length - extra;
-  const countText = (genre === "" && extra ? `${nn(own, "album")} &middot; ${extra.toLocaleString()} more on vinyl or from the Archive`
+  const inList = rows => rows.length ? list.filter(a => rows.indexOf(a) >= 0).length : 0, nv = inList(vinylRows), nl = inList(liveRows), extra = nv + nl, own = list.length - extra;
+  const countText = (genre === "" && extra ? `${nn(own, "album")} + ${[nv ? nv.toLocaleString() + " vinyl" : "", nl ? nl.toLocaleString() + " live" : ""].filter(Boolean).join(", ")}`
     : `${list.length.toLocaleString()} ${label}album${list.length === 1 ? "" : "s"}`) + (focusOn() ? " in the dig" : "") + (A.view ? " &middot; " + viewChip() : "");
   el.innerHTML = `${pageBar("Albums", ["The library", countText],
       `<button class="pill focus-btn ${focusOn() ? "on" : ""}" data-act="focusOpen">${icon("tag")}<span class="pl">Dig${focusOn() ? ` &middot; ${focusOn()}` : ""}</span></button><div class="seg">${Object.keys(SORTS).map(k => `<button class="${k === sort ? "on" : ""}" data-act="sortAlbums" data-v="${k}">${SORTS[k][0]}</button>`).join("")}</div>`, false, "segs grow albums-acts")}
