@@ -5896,8 +5896,8 @@ def discogs_row(r):
 
 
 def turntable_find(q):
-    """Records on Discogs by name, for one the collection hasn't got (and Shazam couldn't name): one a record (its
-    master), each by its most-owned vinyl pressing, with how many pressings there are to choose from."""
+    """Records on Discogs by name, for one the collection hasn't got (and Shazam couldn't name): one row a record (its
+    master), each by its most-owned vinyl pressing."""
     token = discogs_token()
     if not token or len(q.strip()) < 2:
         return {"records": [], "discogs": bool(token)}
@@ -5917,8 +5917,7 @@ def turntable_find(q):
         row = discogs_row(top)
         out.append({"id": top["id"], "master": k if k > 0 else 0, "title": row[1], "artist": row[2], "year": row[3], "image": top.get("thumb") or row[4],
                     "label": row[6], "country": top.get("country") or "", "have": sum(have(r) for r in rs)})
-    out.sort(key=lambda x: -x["have"])
-    return {"records": out[:15], "discogs": True}
+    return {"records": out[:15], "discogs": True}  # in Discogs's order: the best match first, not the most owned
 
 
 def turntable_pressings(master):
