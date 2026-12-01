@@ -1336,7 +1336,7 @@ def _artist_who(name, mbid=""):
     except Exception:
         rgs = []
     WHO_PREVIEW[(key(name), mbid)] = (mb, wiki, rgs)
-    members = [r["name"] for r in mb.get("rels", []) if r.get("type") == "member of band" and r.get("dir") == "backward"][:8]
+    members = list(dict.fromkeys(r["name"] for r in mb.get("rels", []) if r.get("type") == "member of band" and r.get("dir") == "backward"))[:8]  # once each, however many spells
     return {"mbid": mbid, "area": mb.get("area", ""), "begin": mb.get("begin", ""), "end": mb.get("end", ""), "genres": mb.get("genres", []),
             "what": mb.get("disambiguation", ""), "members": members,
             "records": [f'{g["title"]} ({g["date"][:4]})' if g["date"] else g["title"] for g in sorted(rgs, key=lambda g: g["date"])][:10],
@@ -1600,6 +1600,30 @@ def load_library(force=False):
     crawl_state["total"] = len(artists)
 
 
+def fold_ma(albums):
+    """Music Assistant's library with one album a title, as Lyrion's shelves are: where it keeps two of one album (a copy it
+    didn't match to the other, a remaster beside the original: Animals, Ummagumma), the best copy shows and the others are
+    its versions ([10]). Best: the higher resolution, then one with a cover, then the one added first; the house's own
+    capture never displaces the master unless the house prefers its records."""
+    keys = fold_keys(albums)
+    groups = {}
+    for e in albums:
+        groups.setdefault(keys[e[0]], []).append(e)
+    def score(e):
+        m = re.match(r"(\d+)/([\d.]+)", e[6] or "")
+        q = (int(m.group(1)), float(m.group(2))) if m else (0, 0.0)
+        ours = e[9] == "vinyl"
+        return ((ours, q) if settings["features"].get("prefer_captured") else (q, not ours)), bool(e[4]), -e[5]
+    out = []
+    for es in groups.values():
+        es = sorted(es, key=score, reverse=True)
+        best = es[0]
+        best[5] = min(e[5] for e in es)
+        best[10] = [[v[0], v[1], v[6], v[3], v[4], v[9], v[11] if len(v) > 11 else 0] for v in es[1:]]
+        out.append(best)
+    return sorted(out, key=lambda e: e[5])
+
+
 def load_library_ma(force=False):
     """The shelves from Music Assistant's library (its rows already in the shelves' shape), with the house's genres."""
     if not force and library["albums"] and time.time() - library.get("ma_at", 0) < 600:
@@ -1613,6 +1637,7 @@ def load_library_ma(force=False):
         kv_set("ma-captures", backend_ma.CAPTURES)
     with db() as c:
         genres = {k: json.loads(g) for k, g in c.execute("select k, genres from album_genres")}
+    albums = fold_ma(albums)
     for e in albums:
         e[8] = genres.get(copies(e[2], e[1]), [])
     artists = {}
@@ -3204,23 +3229,25 @@ def cover_stories():
     except Exception as e:
         note_error(f"cover night: {type(e).__name__}: {e}"[:200])
     # record of the day: one not heard lately, with a cover and, where there is one, a review
-    pool = [a for a in albums if a[4] and a[5] > 30]
+    pool, lately = [a for a in albums if a[4] and a[5] > 30], False
     try:
         c = sqlite3.connect(f"file:{LOG_DB}?mode=ro", uri=True, timeout=5)
         heard = {copies(r[0] or "", r[1] or "") for r in c.execute("select artist, album from plays where started > ?", (time.time() - 90 * 86400,))}
         c.close()
-        pool = [a for a in pool if copies(a[2], a[1]) not in heard] or pool
+        unheard = [a for a in pool if copies(a[2], a[1]) not in heard]
+        lately = bool(heard and unheard)  # "not heard lately" only says something once the house has been listening
+        pool = unheard or pool
     except Exception:
         pass
     for a in rng.sample(pool, min(25, len(pool))):
         review = review_of(a[2], a[1], fetch=False) or ""
         if review or a is pool[-1]:
-            stories.append({"kind": "record", "album_id": a[0], "title": a[1], "artist": a[2], "art": a[4], "year": a[3], "text": review.split("\n\n")[0][:600]})
+            stories.append({"kind": "record", "album_id": a[0], "title": a[1], "artist": a[2], "art": a[4], "year": a[3], "text": review.split("\n\n")[0][:600], "lately": lately})
             break
     else:
         if pool:
             a = rng.choice(pool)
-            stories.append({"kind": "record", "album_id": a[0], "title": a[1], "artist": a[2], "art": a[4], "year": a[3], "text": ""})
+            stories.append({"kind": "record", "album_id": a[0], "title": a[1], "artist": a[2], "art": a[4], "year": a[3], "text": "", "lately": lately})
     out = {"date": today, "stories": stories}
     if stories:
         cover_cache.update(day=today, data=out)
@@ -3418,7 +3445,7 @@ def home():
     local = {a[0] for a in albums if a[9] in ("local", "vinyl")}
     own_heard = [i for i in back if i in local]  # the house's own files heard lately: what Bliss Mixer can start from
     pool = [a for a in albums if a[4] and a[5] > 60 and copies(a[2], a[1]) not in heard_albums]
-    rediscover = [a[0] for a in rng.sample(pool, min(18, len(pool)))]
+    rediscover = [a[0] for a in rng.sample(pool, min(18, len(pool)))] if heard_albums else []  # a house not yet listening has nothing to rediscover
     profs = {k: v[0] for k, v in list(profiles.items())}
     # the artist of the day: one on the shelves with a picture and a story, and more than one album
     candidates = sorted(k for k, d in profs.items() if k in artists and artists[k]["albums"] >= 2 and pick_photo(d) and ((d.get("wiki") or {}).get("extract") or (d.get("qobuz") or {}).get("bio")))
@@ -4815,6 +4842,8 @@ def playlists():
             if art and art not in seen:
                 seen.add(art)
                 arts.append(art)
+        if pl.get("builtin") and not int(got.get("count") or 0):
+            continue  # Music Assistant's own mixes with nothing in them yet (its empty favourites lists): not the house's playlists
         out.append({"id": pl["id"], "name": pl.get("playlist") or "", "count": int(got.get("count") or 0), "arts": arts[:4]})
     return {"playlists": sorted(out, key=lambda p: p["name"].lower())}
 
@@ -6351,7 +6380,7 @@ def tt_suggest(spin):
         out.append(suggestion(f"{artist}'s next record", *later[0]))
     # who came after them: the band's own people first (a member's own records are what followed the band most truly),
     # then only the closest of the artists like them (Qobuz's eight nearest), those who began later first
-    members = [r.get("name") or "" for r in (d.get("mb") or {}).get("rels") or [] if "member" in (r.get("type") or "")]
+    members = list(dict.fromkeys(r.get("name") or "" for r in (d.get("mb") or {}).get("rels") or [] if "member" in (r.get("type") or "")))
     similar = [x["name"] for x in (d.get("qobuz") or {}).get("similar", [])][:8]
     begun = int(((d.get("mb") or {}).get("begin") or "0")[:4] or 0)
 

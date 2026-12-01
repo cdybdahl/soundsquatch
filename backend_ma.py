@@ -188,7 +188,9 @@ def library_rows():
     albums = [a for a in albums if any(m.get("available") for m in a.get("provider_mappings") or [])]
     rows = []
     for rank, a in enumerate(albums):
-        first = (a.get("artists") or [{}])[0]  # the album's first artist, as Soundsquatch files albums
+        first = dict((a.get("artists") or [{}])[0])  # the album's first artist, as Soundsquatch files albums
+        if (first.get("name") or "").strip().lower() in ("various", "various artist", "va", "v.a."):
+            first["name"] = "Various Artists"  # one name for them all, as Lyrion's shelves have it
         rows.append([int(a["item_id"]), a.get("name") or "", first.get("name") or "", int(a.get("year") or 0), picture(a), rank,
                      quality_words(best_format(a)), int(first.get("item_id") or 0) if str(first.get("item_id", "")).isdigit() else 0,
                      [], "vinyl" if captured(a) else source_of(a), [], 0])  # when added: Music Assistant says only the order (its rank)
@@ -369,7 +371,8 @@ def lms(pid, cmd):
             pl = tagged.get("playlist_id")
             if not sub:
                 got = c.call("music/playlists/library_items", limit=500) or []
-                return {"count": len(got), "playlists_loop": [{"id": int(x["item_id"]), "playlist": x.get("name") or ""} for x in got]}
+                builtin = lambda x: x.get("provider") == "builtin" or any(m.get("provider_domain") == "builtin" for m in x.get("provider_mappings") or [])
+                return {"count": len(got), "playlists_loop": [{"id": int(x["item_id"]), "playlist": x.get("name") or "", "builtin": builtin(x)} for x in got]}
             if sub == "tracks" and pl:
                 got = c.call("music/playlists/playlist_tracks", item_id=str(pl), provider_instance_id_or_domain="library") or []
                 return {"count": len(got), "playlisttracks_loop": [_track_row(t) for t in got]}
