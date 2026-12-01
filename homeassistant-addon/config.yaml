@@ -23,13 +23,8 @@ ports:
   8098/tcp: 8098
 ports_description:
   8098/tcp: Soundsquatch (open it on any screen in the house)
-# through Home Assistant too (ingress): its login, and away from home wherever Home Assistant reaches (the Companion app,
-# Nabu Casa). In the sidebar only if the house switches that on; the port stays the way in on the house's own screens
-ingress: true
-ingress_port: 8098
-panel_icon: mdi:music-circle-outline
-panel_title: Soundsquatch
-panel_admin: false
+# full screen on its own port, never framed inside Home Assistant (no ingress): Soundsquatch is an app of its own
+webui: "http://[HOST]:[PORT:8098]"
 watchdog: tcp://[HOST]:[PORT:8098]  # not answering: Home Assistant starts it again
 # Home Assistant's backups: what Soundsquatch keeps (settings, ratings, stations, the log, its own nightly backups), not
 # what it fetches again by itself (pictures, covers, MusicBrainz's answers: gigabytes in a large library)
