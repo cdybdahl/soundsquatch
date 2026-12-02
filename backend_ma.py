@@ -16,6 +16,7 @@ import threading
 import time
 import urllib.parse
 
+import match
 import websocket  # websocket-client
 
 MA_URL = os.environ.get("MA_URL", "").rstrip("/")  # http://host:8095 (or set in Settings: configure())
@@ -556,7 +557,7 @@ STREAMING_SKIP = {"library", "builtin", "ambient_sounds", "filesystem_local", "f
 
 def _norm(t):
     import re
-    return re.sub(r"[^a-z0-9]", "", re.sub(r"\s*[(\[].*$", "", (t or "").lower()).replace("&", "and"))
+    return match.loose(re.sub(r"\s*[(\[].*$", "", t or ""))
 
 
 class Service:

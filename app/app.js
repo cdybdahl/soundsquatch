@@ -8,7 +8,51 @@ const $ = (s, el) => (el || document).querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const norm = s => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
 const nn = (n, w) => `${(+n || 0).toLocaleString()} ${w}${+n === 1 ? "" : "s"}`; // "1 album", "1,627 albums"
-const plain = s => norm(s).replace(/[(\[].*?[)\]]/g, "").replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
+/* match: begin. How titles and names are matched: the server's match.py, line for line (see the top of that file); the
+   two must agree on every input, which tests/test_match.py checks in this engine. Nothing in here touches the page. */
+const MATCH_SPELLED = { "ø": "o", "æ": "ae", "œ": "oe", "ß": "ss", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i", "ς": "σ" };
+const MATCH_SAME_WORD = { volume: "vol", part: "pt" };
+const MATCH_ASIDES = /[(\[].*?[)\]]/g;
+// what counts in a key: a-z, 0-9 and letters beyond ASCII; not punctuation, symbols, emoji (match.py's keep)
+const keepC = c => {
+  const n = c.charCodeAt(0);
+  if (n < 128) return (n >= 97 && n <= 122) || (n >= 48 && n <= 57);
+  return !(n < 0xC0 || n === 0xD7 || n === 0xF7 || (n >= 0x2000 && n <= 0x2BFF) || (n >= 0x2E00 && n <= 0x2E7F) || (n >= 0x3000 && n <= 0x303F)
+    || (n >= 0xD800 && n <= 0xF8FF) || (n >= 0xFE10 && n <= 0xFE6F) || n >= 0xFF00);
+};
+// lower case, accents off, the unaccented letters spelled out (ø→o, æ→ae, ß→ss), compatibility forms made plain
+const fold = s => { s = String(s == null ? "" : s); if (!/[^\x00-\x7f]/.test(s)) return s.toLowerCase(); // nothing to decompose or spell out
+  s = (s.normalize ? s.normalize("NFKD") : s).toLowerCase();
+  s = s.replace(/[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/g, "").replace(/[øæœßłđðþıς]/g, c => MATCH_SPELLED[c]);
+  return s.normalize ? s.normalize("NFC") : s; }; // put back together: Korean is syllables, not their parts
+const squash = s => { if (!/[^\x00-\x7f]/.test(s)) return s.replace(/[^a-z0-9]/g, ""); let o = ""; for (let i = 0; i < s.length; i++) if (keepC(s[i])) o += s[i]; return o; };
+const matchWords = s => { if (!/[^\x00-\x7f]/.test(s)) return s.match(/[a-z0-9]+/g) || []; const out = []; let w = ""; for (let i = 0; i < s.length; i++) { if (keepC(s[i])) w += s[i]; else if (w) { out.push(w); w = ""; } } if (w) out.push(w); return out; };
+const sameWords = ws => ws.map(w => { const m = /^(volume|part)(\d+)$/.exec(w); return m ? MATCH_SAME_WORD[m[1]] + m[2] : MATCH_SAME_WORD.hasOwnProperty(w) ? MATCH_SAME_WORD[w] : w; }).join(""); // "Part1" too
+// a title as records are matched: folded, no (asides) unless that's all it is, "&" as "and", Volume/Vol. and Part/Pt. alike
+const plain = s => { const t = fold(s).replace(/&/g, " and "); return sameWords(matchWords(t.replace(MATCH_ASIDES, ""))) || sameWords(matchWords(t)) // "(together)": all asides, so the asides it is
+  || t.replace(/[ \t\n\r\f\v\u00a0\u3000"'\u201c\u201d\u2018\u2019`\u00b4]/g, ""); }; // nothing but punctuation ("!"): the punctuation, less spaces and quotes
+// an album's stored key ("artist|album"; genres, credits, marks): folded, no asides, "&" as "and", only what counts
+const copiesKey = (artist, album) => { const s = fold(artist + "|" + album).replace(/&/g, "and").replace(MATCH_ASIDES, ""); if (!/[^\x00-\x7f]/.test(s)) return s.replace(/[^a-z0-9|]/g, ""); let o = ""; for (let i = 0; i < s.length; i++) if (s[i] === "|" || keepC(s[i])) o += s[i]; return o; };
+// a song's title as its mark is stored
+const trackWord = s => squash(fold(s).replace(MATCH_ASIDES, ""));
+// an artist's name however it's punctuated or accented ("Sigur Rós" is Sigur Ros)
+const loose = s => squash(fold(s).replace(/&/g, "and"));
+// Records on an artist's page: whether the service's record is one on the shelves (discItems). A record whatever its
+// edition: "Mogwai Young Team" is Young Team, "Either/Or: Expanded Edition" and "Reckoning - Deluxe Edition" the records themselves
+const MATCH_EDITION = /\s*(?:[-\u2013\u2014:\/]|\bthe\b)?\s*(?:\d{2,4}\s*)?(?:(?:super\s+)?deluxe|remaster(?:ed)?|expanded|anniversary|collector['\u2019]?s|special\s+edition|legacy\s+edition|bonus|reissue|definitive)\b.*$/i;
+const recordKey = (title, who) => { const k = plain(String(title).replace(MATCH_EDITION, "") || title), w = plain(who); return w && k.length > w.length + 3 && k.indexOf(w) === 0 ? k.slice(w.length) : k; };
+// the shelves' "Native Sense" is the service's "Native Sense: The New Duets (1997)": a subtitle the tags left off (not a "Vol. 2" or "Part II")
+const subtitleKey = (title, who) => { const m = String(title).match(/^(.{5,}?)\s*(?:[:(\[]|\s[-\u2013\u2014]\s)\s*(.*)$/); return m && !/\b(vol|volume|part|pt|disc|cd|book|chapter|act|[ivx]+|\d{1,2})\b/i.test(m[2]) ? recordKey(m[1], who) : "\u0000"; };
+// the shelves' "Metheny Mehldau Quartet" (by Pat Metheny, Brad Mehldau) is the service's "Quartet (2007)": a title led by its own artists' names
+const leadKey = (title, artists, who) => { const names = new Set(matchWords(fold(artists + " " + who))), w = matchWords(fold(title).replace(MATCH_ASIDES, ""));
+  let i = 0; while (i < w.length - 1 && names.has(w[i])) i++; const k = plain(w.slice(i).join(" ")); return i && !names.has(w[i]) && k.length > 3 ? k : ""; };
+const shelfKeys = (title, artists, who) => [recordKey(title, who), leadKey(title, artists || "", who)].filter(Boolean);
+const singleGroup = g => /\b(ep|single)/i.test(g || ""); // the service's sections: "Singles", "EPs"
+// a subtitle folds only an album ("After Bach: Rondo", a single, isn't After Bach)
+const serviceOwned = (seen, title, group, who) => seen.has(recordKey(title, who)) || (!singleGroup(group) && seen.has(subtitleKey(title, who)));
+// a title in another script altogether, its (asides) aside (Thai, Korean, Cyrillic…; not just accents, and not punctuation alone)
+const otherScript = t => { const k = squash(fold(t).replace(MATCH_ASIDES, "")); return /[^\x00-\x7f]/.test(k) && !/[a-z]/.test(k); }; // letters beyond ASCII, and no Latin ones
+/* match: end */
 // this device's own settings (room, sorts, filters); under the old "dvs-" names until first saved again
 // where Soundsquatch is: "/" on its own port; inside Home Assistant (its sidebar, through ingress) a path of Home
 // Assistant's, "/api/hassio_ingress/…/". Every address of the app's own ("/api/…", "/img?…", "/cover/…") goes under it
@@ -328,24 +372,17 @@ function kindOf(a, rgs) {
 // the order they first came out (MusicBrainz's date for the record, not the pressing's; else the shelves' year; Qobuz's
 // own with no date known go last). Items: { a } a record on the shelves, { q } one on Qobuz, with y its year
 function discItems(mine, p, also) {
-  const who = plain((p.qobuz && p.qobuz.name) || p.name || ""), out = { album: [], ep: [], live: [], comp: [] };
-  // one record whatever the edition: "Mogwai Young Team" is Young Team, "Either/Or: Expanded Edition" and "Reckoning - Deluxe Edition" the records themselves
-  const EDITION = /\s*(?:[-\u2013\u2014:\/]|\bthe\b)?\s*(?:\d{2,4}\s*)?(?:(?:super\s+)?deluxe|remaster(?:ed)?|expanded|anniversary|collector'?s|special\s+edition|legacy\s+edition|bonus|reissue|definitive)\b.*$/i;
-  const vol = t => String(t).replace(/\bvol(?:ume)?\b\.?\s*/gi, "vol ").replace(/\b(?:part|pt)\b\.?\s*/gi, "pt "); // "Volume 1" is "Vol.1", "Part II" "Pt. II"
-  const same = t => { t = vol(t); const k = plain(String(t).replace(EDITION, "") || t); return who && k.length > who.length + 3 && k.indexOf(who) === 0 ? k.slice(who.length) : k; };
-  // and the shelves' "Native Sense" is the service's "Native Sense: The New Duets (1997)": a subtitle the tags left off (not a "Vol. 2" or "Part II")
-  const base = t => { const m = String(t).match(/^(.{5,}?)\s*(?:[:(\[]|\s[-\u2013\u2014]\s)\s*(.*)$/); return m && !/\b(vol|volume|part|pt|disc|cd|book|chapter|act|[ivx]+|\d{1,2})\b/i.test(m[2]) ? same(m[1]) : "\u0000"; };
-  const seen = new Set(mine.concat(also || []).map(a => same(a[1]))); // the albums they appear on are the house's too: listed under Appears on, never as the service's
-  // and the shelves' "Metheny Mehldau Quartet" (by Pat Metheny, Brad Mehldau) is the service's "Quartet (2007)": a title led by its own artists' names
-  const lead = a => { const names = new Set(norm(`${a[2] || ""} ${(p.qobuz && p.qobuz.name) || p.name || ""}`).split(/[^a-z0-9]+/)), w = norm(vol(a[1]).replace(/[(\[].*?[)\]]/g, "")).split(/[^a-z0-9]+/).filter(Boolean);
-    let i = 0; while (i < w.length - 1 && names.has(w[i])) i++; const k = plain(w.slice(i).join(" ")); return i && !names.has(w[i]) && k.length > 3 ? k : ""; };
-  mine.concat(also || []).forEach(a => { const k = lead(a); if (k) seen.add(k); });
+  const who = (p.qobuz && p.qobuz.name) || p.name || "", out = { album: [], ep: [], live: [], comp: [] };
+  const seen = new Set(); // the albums they appear on are the house's too: listed under Appears on, never as the service's
+  mine.concat(also || []).forEach(a => shelfKeys(a[1], a[2], who).forEach(k => seen.add(k)));
+  // a page Qobuz shares with namesakes (MONO's is a Japanese band's and a Korean singer's too): when the artist and every
+  // record of theirs on the shelves are in Latin letters, the service's records in another script are the namesakes'
+  const latin = !otherScript(who) && !mine.some(a => otherScript(a[1]));
   mine.forEach(a => out[kindOf(a, p.rgs)].push({ a, y: firstYear(a[1], p.rgs, a[3]) || a[3] || 0 }));
   ((p.qobuz && p.qobuz.releases) || []).forEach(r => {
-    const grp = r.group || "", single = /\b(ep|single)/i.test(grp);
-    // on the shelves already, or another edition of one Qobuz has listed; a subtitle folds only an album ("After Bach: Rondo", a single, isn't After Bach)
-    if (seen.has(same(r.album)) || (!single && seen.has(base(r.album)))) return;
-    seen.add(same(r.album));
+    const grp = r.group || "", single = singleGroup(grp);
+    if (serviceOwned(seen, r.album, grp, who) || (latin && otherScript(r.album))) return; // on the shelves already, or another edition of one Qobuz has listed, or a namesake's
+    seen.add(recordKey(r.album, who));
     const g = rgOf(r.album, p.rgs), exact = g && plain(g.title) === plain(r.album);
     const named = /live/i.test(grp) ? "live" : /compil/i.test(grp) ? "comp" : single ? "ep" : "";
     const k = g && (exact || !named) ? kindOf([0, r.album], p.rgs) : named || kindOf([0, r.album], p.rgs); // MusicBrainz's word for this very record, else the service's section
@@ -384,7 +421,6 @@ function versionsOf(a) {
 }
 // an artist's name however it's punctuated ("Godspeed You! Black Emperor" is the shelves' Godspeed You Black Emperor): the
 // key the shelves know them by, else the name's own
-const loose = s => norm(s).replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
 const ak = name => { const k = norm(name); return !A.artistInfo || A.artistInfo.has(k) || A.byArtist.has(k) ? k : (A.loose && A.loose.get(loose(name))) || k; };
 function shelfName(n) { const info = A.artistInfo && A.artistInfo.get(ak(n)); return info ? info[0] : n; }
 const onShelves = name => A.artistInfo.has(ak(name));
@@ -407,9 +443,8 @@ function profile(name) {
 /* ───────────────────────── ratings (hearts and tags retired in 0.14) ─────────────────────────
    Kept by the server for the whole house (/api/marks). An album is known as the server's copies() knows it ("artist|album",
    lower case, no asides, letters and digits), so a mark survives a rescan and follows the best copy; a track adds its title. */
-const copiesKey = (artist, album) => (artist + "|" + album).toLowerCase().replace(/&/g, "and").replace(/[(\[].*?[)\]]/g, "").replace(/[^a-z0-9|]/g, "");
 const albumKey = a => copiesKey(a[2], a[1]);
-const trackKey = t => copiesKey(t.artist || "", t.album || "") + "|" + String(t.title || "").toLowerCase().replace(/[(\[].*?[)\]]/g, "").replace(/[^a-z0-9]/g, "");
+const trackKey = t => copiesKey(t.artist || "", t.album || "") + "|" + trackWord(t.title || "");
 const markOf = (kind, k) => A.marks[kind][k] || [0, 0, []];
 function loadMarks() { return api("/api/marks").then(m => { A.marks = Object.assign({ album: {}, track: {}, artist: {} }, m); }).catch(() => {}); }
 function setMark(kind, k, change) {
@@ -2066,7 +2101,6 @@ function soundsLike(el, id, mag) {
 }
 // an album's listening, from the log: how often and when (under the title), each listen (the Plays tab, or a section on
 // Classic), and on each track how often it was heard
-const trackWord = s => String(s || "").toLowerCase().replace(/[(\[].*?[)\]]/g, "").replace(/[^a-z0-9]/g, "");
 function albumPlays(el, id, d, sel) {
   if (!on("features", "history")) return;
   api("/api/album-plays?id=" + id).then(r => {

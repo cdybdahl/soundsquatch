@@ -3,6 +3,8 @@
 shelves show one album a title, its best copy). Used by soundsquatch.py."""
 import re
 
+import match
+
 
 LOSSLESS = {"flc", "wav", "aif", "alc", "wvp", "ape"}
 DSD = {"dsf", "dff", "dsd"}  # Lyrion's types for DSD files
@@ -22,5 +24,6 @@ def quality(track):
 
 
 def copies(artist, album):
-    """An album as copies of it are matched: no case, "&" as "and", no (Deluxe Edition) or [Remastered] asides."""
-    return re.sub(r"[^a-z0-9|]", "", re.sub(r"[(\[].*?[)\]]", "", f"{artist}|{album}".lower().replace("&", "and")))
+    """An album as copies of it are matched (and its stored key): no case or accents, "&" as "and", no (Deluxe
+    Edition) or [Remastered] asides (match.py)."""
+    return match.copies(artist, album)

@@ -65,6 +65,7 @@ sys.path.insert(1, os.path.join(HERE, "vendor"))  # mutagen, for genre tags (ins
 import lms_keep_album  # noqa: E402
 import backend_ma  # noqa: E402  (Music Assistant in Lyrion's place, when MA_URL is set: a trial)
 import lms_qobuz  # noqa: E402
+import match  # noqa: E402
 import streaming  # noqa: E402
 from library import copies, quality  # noqa: E402
 
@@ -596,7 +597,7 @@ def physical_records(albums):
 def loose_artist(name):
     """An artist's name however it's punctuated, and without Discogs's number for a namesake ("Low (3)"): Godspeed You!
     Black Emperor and Godspeed You Black Emperor are one band."""
-    return re.sub(r"[^a-z0-9]", "", key(re.sub(r"\s*\(\d+\)$", "", name or "")).replace("&", "and"))
+    return match.loose(re.sub(r"\s*\(\d+\)$", "", (name or "").strip()))
 
 
 def qobuz_has(artist, title):
@@ -988,7 +989,7 @@ def track_files(track_id):
 
 
 def track_word(title):  # a title as a track's mark knows it (the app's trackKey)
-    return re.sub(r"[^a-z0-9]", "", re.sub(r"[(\[].*?[)\]]", "", str(title or "").lower()))
+    return match.title_word(title)
 
 
 def track_title_info(track_id):
@@ -1786,7 +1787,7 @@ def album_people(albums, tracks):
         roles = of.setdefault(str(t.get("album_id")), {"albumartist": set(), "artist": set(), "trackartist": set(), "band": set()})
         for role, ids in roles.items():
             ids.update(i for i in str(t.get(role + "_ids") or "").split(",") if i)
-    bare = lambda n: re.sub(r"[^a-z0-9]", "", key(n))  # "June Of '44" and "June Of 44" are one band
+    bare = lambda n: match.squash(match.fold(n))  # "June Of '44" and "June Of 44" are one band
     joint, appears = {}, {}
     for e in albums:
         main = bare(e[2])
@@ -1967,7 +1968,7 @@ def part_mb(name, qobuz=None, lock=None):
     if not candidates:
         return {}
     own = lms_qobuz.shelved(name)
-    theirs = set().union(*[lms_qobuz.sides(r["album"]) for r in (qobuz or {}).get("releases", [])]) if qobuz else set()
+    theirs = set().union(*[lms_qobuz.sides(r["album"]) | lms_qobuz.old_sides(r["album"]) for r in (qobuz or {}).get("releases", [])]) if qobuz else set()  # both ways: kept titles (lms_qobuz.theirs)
     score = lambda c: (len(c[2] & own), len(c[2] & theirs))
     best = max(candidates, key=score)
     if len(candidates) > 1 and sum(score(best)) == 0:
@@ -2520,10 +2521,62 @@ def split_artists(s):
     return [lead]
 
 
+# ───────────────────────── keys moved to match.py's (once) ─────────────────────────
+# The keys albums and songs were stored under before match.py (to 0.17): accents and letters of other scripts simply
+# dropped ("Sigur Rós" → "sigurrs", a Japanese title → ""). Kept only to find what was stored under them.
+def old_copies(artist, album):
+    return re.sub(r"[^a-z0-9|]", "", re.sub(r"[(\[].*?[)\]]", "", f"{artist}|{album}".lower().replace("&", "and")))
+
+
+def old_track_word(title):
+    return re.sub(r"[^a-z0-9]", "", re.sub(r"[(\[].*?[)\]]", "", str(title or "").lower()))
+
+
+def fold_keys():
+    """Once, the first time the shelves are read after match.py came in: what was stored under an album's old key
+    (its genres, credits, review, place on the Gone list, heart and stars) and under a song's (its heart and stars)
+    moved to the new one. Only names with accents or other scripts have a new key; a plain-ASCII name's is unchanged.
+    Where both keys already hold something (two copies now one album), what's under the new one stays. Returns how
+    many rows moved (also in the log, and kept under kv "keys-folded")."""
+    if kv_get("keys-folded"):
+        return 0
+    with lib_lock:
+        albums = list(library["albums"])
+    if not albums:
+        return 0  # the shelves not read yet: next time
+    pairs = set()
+    for a in albums:
+        pairs.add((a[2], a[1]))
+        for v in a[10] if len(a) > 10 and a[10] else []:
+            pairs.add((a[2], v[1]))  # its other copies, by their own names
+    with db() as c:
+        pairs |= {(r[0] or "", r[1] or "") for r in c.execute("select artist, title from shelf_seen")}
+        songs = [t for (d,) in c.execute("select data from tracks") for t in json.loads(d) if isinstance(t, dict)]
+    moves = {old_copies(*p): copies(*p) for p in pairs}
+    moves = {o: n for o, n in moves.items() if o != n}
+    song_moves = {}
+    for t in songs:
+        o = old_copies(t.get("artist") or "", t.get("album") or "") + "|" + old_track_word(t.get("title"))
+        n = copies(t.get("artist") or "", t.get("album") or "") + "|" + track_word(t.get("title"))
+        if o != n:
+            song_moves[o] = n
+    moved = 0
+    with db_lock, db() as c:
+        for table in ("album_genres", "credits", "albums", "shelf_seen"):
+            moved += c.executemany(f"update or ignore {table} set k = ? where k = ?", [(n, o) for o, n in moves.items()]).rowcount
+        moved += c.executemany("update or ignore marks set k = ? where kind = 'album' and k = ?", [(n, o) for o, n in moves.items()]).rowcount
+        moved += c.executemany("update or ignore marks set k = ? where kind = 'track' and k = ?", [(n, o) for o, n in song_moves.items()]).rowcount
+    kv_set("keys-folded", {"at": time.time(), "albums": len(moves), "songs": len(song_moves), "moved": moved})
+    print(f"keys: {moved} stored rows moved to match.py's keys ({len(moves)} albums, {len(song_moves)} songs with accents or other scripts)", flush=True)
+    return moved
+
+
 def library_loop():
     while True:
         try:
             load_library()
+            if fold_keys():
+                load_library(force=True)  # the moved genres on the shelves
         except Exception as e:
             note_error(f"library: {type(e).__name__}: {e}"[:200])
         time.sleep(3600)  # a safety net only: Lyrion says when a scan is done (radio_events), and the shelves are read then
@@ -2551,7 +2604,7 @@ def about_another(review, artist, title=""):
     eleventh studio album by the English musician David Bowie"), and none of its "album by …" says this artist (nor "of
     the same name"), or it opens on another title. Low's EP Low got Bowie's Low."""
     import unicodedata
-    plain = lambda t: re.sub(r"[^a-z0-9]", "", "".join(c for c in unicodedata.normalize("NFKD", t.lower().replace("&", "and")) if not unicodedata.combining(c)))
+    plain = match.loose
     text = re.sub(r"\s+", " ", review or "")[:600]
     # the piece opens on another record's name: SAULT's 10 got their Air ("Air is the sixth studio album by…")
     opening = re.match(r"(.{1,120}?)\s+(?:is|was)\s+(?:the|an?)\b", text)
@@ -3188,7 +3241,7 @@ def released_on(a, rgs, md):
     is another record; only the shelf copy's own "(Deluxe Edition)" is let go), the record itself before a demo or live
     take of the same name, and never one dated more than a year after the album's own year: a reissue, a live take or a
     new recording of the same name is not the day it came out."""
-    full = lambda t: re.sub(r"[^a-z0-9]", "", (t or "").lower().replace("&", "and"))
+    full = match.loose
     year = int(a[3]) if str(a[3] or "").isdigit() else None
     # a year's grace: tags often carry the year it was recorded, the one before it came out
     dated = [g for g in rgs if len(g.get("date") or "") == 10 and not (year and int(g["date"][:4]) > year + 1)]
@@ -3308,7 +3361,7 @@ def credit_people(albums, artists, profs):
     by_key = {copies(a[2], a[1]): a for a in albums if key(a[2]) not in NOT_ARTISTS}
     members = {k: {key(r.get("name")) for r in (d.get("mb") or {}).get("rels", []) if r.get("type") in ("member of band", "is person")}
                for k, d in profs.items() if k in artists}
-    plain = lambda s: re.sub(r"[^a-z0-9]", "", s)
+    plain = lambda s: match.squash(match.fold(s))
     shelved = {plain(k) for k in artists}
     who, names = {}, {}
     with db() as c:
@@ -3509,7 +3562,7 @@ def home():
     shelved_profs = sorted(k for k in profs if k in artists)
     base = [key(n) for n in rotation] or rng.sample(shelved_profs, min(40, len(shelved_profs)))
     tally, faces = Counter(), {}
-    loose = lambda n: re.sub(r"[^a-z0-9]", "", key(n).replace("&", "and"))
+    loose = match.loose
     shelved_loose = {loose(a["name"]) for a in artists.values()}  # "Godspeed You! Black Emperor" is on the shelves as Godspeed You Black Emperor
     for k in base:
         for s in ((profs.get(k) or {}).get("qobuz") or {}).get("similar", []):
@@ -5066,7 +5119,7 @@ def starter_stations():
     for n, (g, artists) in enumerate(chosen):
         seeds, seen = [], set()
         for name, _ in artists.most_common():  # one spelling of each ("Spiritualized®" is Spiritualized)
-            loose = re.sub(r"[^a-z0-9]", "", name.lower())
+            loose = match.squash(match.fold(name))
             if loose not in seen and len(seeds) < STARTER_SEEDS:
                 seen.add(loose)
                 seeds.append(name)

@@ -60,7 +60,8 @@ class ShelfTies(unittest.TestCase):
             ss.mb_get = lambda what, **kw: {"artists": [{"id": "x", "name": "Jim Minor", "score": 100}, {"id": "jm", "name": "James Minor", "score": 95, "type": "Person"}]} if what == "artist" else {"labels": []}
             ss.MB_FOUND.clear()
             r = ss.mb_search("Jim Minor")
-            self.assertEqual(r["people"][0], {"name": "James Minor", "mbid": "jm", "what": "guitar, Compound Red"})
+            first = {k: v for k, v in r["people"][0].items() if k != "photo"}  # a portrait, when the house's people table has one (a real server always has the table)
+            self.assertEqual(first, {"name": "James Minor", "mbid": "jm", "what": "guitar, Compound Red"})
         finally:
             ss.profiles.clear(); ss.profiles.update(saved); ss.mb_get = get; ss.MB_FOUND.clear()
 

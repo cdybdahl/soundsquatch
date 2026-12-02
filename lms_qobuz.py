@@ -40,6 +40,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lms_keep_album import PLAYER, rpc  # noqa: E402
+import match  # noqa: E402
 
 LIMIT = 24  # releases a search shows
 LOG = os.environ.get("LISTENING_URL", "")  # a listening log's own server, when the house runs one (standalone use only)
@@ -109,8 +110,9 @@ def artist_releases(name, player, page):
 
 
 def plain(title):
-    """A title as releases are matched: no case, no (Deluxe Edition) or [Remastered] asides, "&" as "and", letters only."""
-    return re.sub(r"[^a-z0-9]", "", re.sub(r"[(\[].*?[)\]]", "", (title or "").lower()).replace("&", "and"))
+    """A title as releases are matched: no case or accents, no (Deluxe Edition) or [Remastered] asides, "&" as "and",
+    Volume and Vol. alike, letters only (match.py)."""
+    return match.plain(title)
 
 
 def sides(title):
@@ -177,7 +179,7 @@ def shelved(name):
     for a in got:
         if (a.get("artist") or "").lower() == name.lower():
             for al in rpc("", "albums", "0", "500", f"artist_id:{a['id']}", "tags:l").get("albums_loop") or []:
-                titles |= sides(al.get("album"))
+                titles |= sides(al.get("album")) | old_sides(al.get("album"))  # both ways, to meet MusicBrainz's kept titles (theirs)
     return titles
 
 
@@ -196,7 +198,16 @@ def theirs(name, releases):
         return releases  # MusicBrainz can't place them: everything
     keep = best[2] | own
     same = lambda a, b: a == b or (min(len(a), len(b)) >= 6 and (a in b or b in a))  # "Frigid Stars" is "Frigid Stars LP"
-    return [r for r in releases if any(same(a, b) for a in sides(split(r[2])[1]) for b in keep)]
+    # MusicBrainz's titles are kept a month as they were made then: until 2027-01 some were made the old way (accents
+    # and Volume as they were), so a title is looked for both ways
+    return [r for r in releases if any(same(a, b) for a in sides(split(r[2])[1]) | old_sides(split(r[2])[1]) for b in keep)]
+
+
+def old_sides(title):
+    """sides() as titles were made before match.py (to 0.17): for MusicBrainz's titles kept from then (see theirs)."""
+    old = lambda t: re.sub(r"[^a-z0-9]", "", re.sub(r"[(\[].*?[)\]]", "", (t or "").lower()).replace("&", "and"))
+    parts = re.split(r"\s+b/w\s+|\s*/\s*|\s+-\s+", title or "", flags=re.I)
+    return {old(t) for t in [title] + parts if len(old(t)) >= 3}
 
 
 def heard(name):

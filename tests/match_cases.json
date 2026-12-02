@@ -1,0 +1,611 @@
+{
+  "_": "How titles and names are matched (match.py and app.js's match block): every case both must give. A case a tester sent stays here for good.",
+  "plain": [
+    [
+      "Wish You Were Here",
+      "wishyouwerehere"
+    ],
+    [
+      "Ys (Remastered)",
+      "ys"
+    ],
+    [
+      "Either/Or [Expanded Edition]",
+      "eitheror"
+    ],
+    [
+      "Iron & Wine",
+      "ironandwine"
+    ],
+    [
+      "Don’t Look Back",
+      "dontlookback"
+    ],
+    [
+      "Don't Look Back",
+      "dontlookback"
+    ],
+    [
+      "Ágætis byrjun",
+      "agaetisbyrjun"
+    ],
+    [
+      "Agaetis Byrjun",
+      "agaetisbyrjun"
+    ],
+    [
+      "Björk",
+      "bjork"
+    ],
+    [
+      "Ænima",
+      "aenima"
+    ],
+    [
+      "søn of dad (deluxe)",
+      "sonofdad"
+    ],
+    [
+      "Straße",
+      "strasse"
+    ],
+    [
+      "Łódź",
+      "lodz"
+    ],
+    [
+      "Mötley Crüe",
+      "motleycrue"
+    ],
+    [
+      "Café Tacvba",
+      "cafetacvba"
+    ],
+    [
+      "Kiriké",
+      "kirike"
+    ],
+    [
+      "Body Meπa",
+      "bodymeπa"
+    ],
+    [
+      "ΟΔΟΣ",
+      "οδοσ"
+    ],
+    [
+      "Кино",
+      "кино"
+    ],
+    [
+      "千のナイフ",
+      "千のナイフ"
+    ],
+    [
+      "坂本龍一",
+      "坂本龍一"
+    ],
+    [
+      "서태지와 아이들",
+      "서태지와아이들"
+    ],
+    [
+      "ＡＢＣ　１２３",
+      "abc123"
+    ],
+    [
+      "ﬁve",
+      "five"
+    ],
+    [
+      "God Is Saying This to You…",
+      "godissayingthistoyou"
+    ],
+    [
+      "( ) (2022 Remaster)",
+      "2022remaster"
+    ],
+    [
+      "(Untitled)",
+      "untitled"
+    ],
+    [
+      "( )",
+      "()"
+    ],
+    [
+      "!",
+      "!"
+    ],
+    [
+      "\"!\"",
+      "!"
+    ],
+    [
+      "(together)",
+      "together"
+    ],
+    [
+      "Rock'n Soul Part1",
+      "rocknsoulpt1"
+    ],
+    [
+      "Rock 'N Soul, Part 1",
+      "rocknsoulpt1"
+    ],
+    [
+      "Vol.12",
+      "vol12"
+    ],
+    [
+      "",
+      ""
+    ],
+    [
+      "Kid A 🎵",
+      "kida"
+    ],
+    [
+      "New York - Barcelona Crossing, Volume 1",
+      "newyorkbarcelonacrossingvol1"
+    ],
+    [
+      "New York-Barcelona Crossing Vol.1 (1993)",
+      "newyorkbarcelonacrossingvol1"
+    ],
+    [
+      "New York-Barcelona Crossing Vol 2",
+      "newyorkbarcelonacrossingvol2"
+    ],
+    [
+      "The Art of the Trio, Volume 3: Songs",
+      "theartofthetriovol3songs"
+    ],
+    [
+      "Pt. II",
+      "ptii"
+    ],
+    [
+      "Part II",
+      "ptii"
+    ],
+    [
+      "Volumes",
+      "volumes"
+    ],
+    [
+      "Partisan",
+      "partisan"
+    ],
+    [
+      "+/-",
+      "+/-"
+    ],
+    [
+      "1999",
+      "1999"
+    ]
+  ],
+  "copies": [
+    [
+      "Pink Floyd",
+      "Wish You Were Here (2011 Remaster)",
+      "pinkfloyd|wishyouwerehere"
+    ],
+    [
+      "Iron & Wine",
+      "Our Endless Numbered Days",
+      "ironandwine|ourendlessnumbereddays"
+    ],
+    [
+      "Low (3)",
+      "Things We Lost in the Fire",
+      "low|thingswelostinthefire"
+    ],
+    [
+      "Sigur Rós",
+      "ÁTTA",
+      "sigurros|atta"
+    ],
+    [
+      "TOOL",
+      "Ænima",
+      "tool|aenima"
+    ],
+    [
+      "Björk",
+      "Homogenic",
+      "bjork|homogenic"
+    ],
+    [
+      "Bjork",
+      "Homogenic",
+      "bjork|homogenic"
+    ],
+    [
+      "坂本龍一",
+      "千のナイフ",
+      "坂本龍一|千のナイフ"
+    ],
+    [
+      "坂本龍一",
+      "B-2 Unit",
+      "坂本龍一|b2unit"
+    ],
+    [
+      "Brad Mehldau",
+      "The Art of the Trio, Volume 3",
+      "bradmehldau|theartofthetriovolume3"
+    ],
+    [
+      "Jane’s Addiction",
+      "Nothing's Shocking",
+      "janesaddiction|nothingsshocking"
+    ]
+  ],
+  "title_word": [
+    [
+      "Comencar De Novo",
+      "comencardenovo"
+    ],
+    [
+      "Começar de Novo (Live)",
+      "comecardenovo"
+    ],
+    [
+      "Ágætis byrjun",
+      "agaetisbyrjun"
+    ],
+    [
+      "Hoppípolla",
+      "hoppipolla"
+    ]
+  ],
+  "loose": [
+    [
+      "Godspeed You! Black Emperor",
+      "godspeedyoublackemperor"
+    ],
+    [
+      "Sigur Rós",
+      "sigurros"
+    ],
+    [
+      "Sigur Ros",
+      "sigurros"
+    ],
+    [
+      "Iron & Wine",
+      "ironandwine"
+    ],
+    [
+      "June Of '44",
+      "juneof44"
+    ]
+  ],
+  "records": {
+    "_": "An artist page's records: [shelf records as [title, album artist]], the page's artist, the service's record [title, section], whether it's taken as one on the shelves",
+    "cases": [
+      [
+        [
+          [
+            "Metheny Mehldau Quartet",
+            "Pat Metheny, Brad Mehldau"
+          ]
+        ],
+        "Brad Mehldau",
+        [
+          "Quartet (2007)",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "New York - Barcelona Crossing, Volume 1",
+            "Brad Mehldau"
+          ]
+        ],
+        "Brad Mehldau",
+        [
+          "New York-Barcelona Crossing Vol.1 (1993)",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "New York - Barcelona Crossing, Volume 1",
+            "Brad Mehldau"
+          ]
+        ],
+        "Brad Mehldau",
+        [
+          "New York-Barcelona Crossing Vol.2 (1993)",
+          "Albums"
+        ],
+        false
+      ],
+      [
+        [
+          [
+            "After Bach",
+            "Brad Mehldau"
+          ]
+        ],
+        "Brad Mehldau",
+        [
+          "After Bach: Rondo (2018)",
+          "Singles"
+        ],
+        false
+      ],
+      [
+        [
+          [
+            "After Bach",
+            "Brad Mehldau"
+          ]
+        ],
+        "Brad Mehldau",
+        [
+          "After Bach",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "Native Sense",
+            "Chick Corea & Gary Burton"
+          ]
+        ],
+        "Chick Corea",
+        [
+          "Native Sense: The New Duets (1997)",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "Young Team",
+            "Mogwai"
+          ]
+        ],
+        "Mogwai",
+        [
+          "Mogwai Young Team",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "Either/Or",
+            "Elliott Smith"
+          ]
+        ],
+        "Elliott Smith",
+        [
+          "Either/Or: Expanded Edition",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "Reckoning",
+            "R.E.M."
+          ]
+        ],
+        "R.E.M.",
+        [
+          "Reckoning - Deluxe Edition",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "Lift Your Skinny Fists Like Antennas to Heaven",
+            "Godspeed You! Black Emperor"
+          ]
+        ],
+        "Godspeed You! Black Emperor",
+        [
+          "Lift Your Skinny Fists Like Antennas To Heaven!",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "Ágætis byrjun",
+            "Sigur Rós"
+          ]
+        ],
+        "Sigur Rós",
+        [
+          "Agaetis Byrjun",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "Homogenic",
+            "Björk"
+          ]
+        ],
+        "Björk",
+        [
+          "Homogenic (Remastered)",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "千のナイフ",
+            "坂本龍一"
+          ]
+        ],
+        "坂本龍一",
+        [
+          "B-2 Unit",
+          "Albums"
+        ],
+        false
+      ],
+      [
+        [
+          [
+            "千のナイフ",
+            "坂本龍一"
+          ]
+        ],
+        "坂本龍一",
+        [
+          "音楽図鑑",
+          "Albums"
+        ],
+        false
+      ],
+      [
+        [
+          [
+            "Metheny / Mehldau",
+            "Pat Metheny, Brad Mehldau"
+          ]
+        ],
+        "Brad Mehldau",
+        [
+          "Mehldau",
+          "Albums"
+        ],
+        false
+      ],
+      [
+        [
+          [
+            "The Art of the Trio, Volume 3: Songs",
+            "Brad Mehldau"
+          ]
+        ],
+        "Brad Mehldau",
+        [
+          "The Art of the Trio, Vol. 3: Songs",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "!",
+            "The Dismemberment Plan"
+          ]
+        ],
+        "The Dismemberment Plan",
+        [
+          "\"!\"",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "Senor Blues",
+            "Taj Mahal"
+          ]
+        ],
+        "Taj Mahal",
+        [
+          "Señor Blues",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "Wish You Were Here",
+            "Pink Floyd"
+          ]
+        ],
+        "Pink Floyd",
+        [
+          "Wish You Were Here (Collector’s Edition)",
+          "Albums"
+        ],
+        true
+      ]
+    ]
+  },
+  "other_script": [
+    [
+      "Karate",
+      false
+    ],
+    [
+      "ตะมุตะมิ",
+      true
+    ],
+    [
+      "미녀와 야수",
+      true
+    ],
+    [
+      "Осколки",
+      true
+    ],
+    [
+      "千のナイフ",
+      true
+    ],
+    [
+      "Ágætis byrjun",
+      false
+    ],
+    [
+      "!",
+      false
+    ],
+    [
+      "( )",
+      false
+    ],
+    [
+      "Опиум 2",
+      true
+    ],
+    [
+      "Opiate²",
+      false
+    ],
+    [
+      "1999",
+      false
+    ],
+    [
+      "Body Meπa",
+      false
+    ],
+    [
+      "เธอทั้งนั้น (feat. Bad Boy)",
+      true
+    ]
+  ]
+}
