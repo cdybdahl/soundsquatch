@@ -1828,8 +1828,12 @@ def library_payload():
     for k, a in sorted(artists.items(), key=lambda x: re.sub(r"^the ", "", x[0])):
         d = profiles.get(k, ({},))[0] or {}
         out.append([a["name"], a["id"], a["albums"], pick_photo(d, "thumb") if d else "", (d.get("mb") or {}).get("type") or ""])
-    body = json.dumps({"albums": joining_rows() + albums, "rated": library.get("rated") or {}, "joint": library.get("joint") or {}, "appears": library.get("appears") or {}, "types": library.get("types") or {}, "artists": out, "physical": physical_records(albums)}, ensure_ascii=False, separators=(",", ":")).encode()
-    payload.update(body=gzip.compress(body, 6), built=stamp, at=time.time(), etag='"' + hashlib.sha1(body).hexdigest()[:16] + '"')
+    body = json.dumps({"albums": joining_rows() + albums, "rated": library.get("rated") or {}, "joint": library.get("joint") or {}, "appears": library.get("appears") or {}, "types": library.get("types") or {}, "artists": out}, ensure_ascii=False, separators=(",", ":")).encode()
+    # the record shelf (Discogs) apart: a third of it, wanted by the Vinyl page and the records' chips, and its own tag, so
+    # a new scan doesn't send the records again nor a new record the shelves
+    phys = json.dumps({"physical": physical_records(albums)}, ensure_ascii=False, separators=(",", ":")).encode()
+    payload.update(body=gzip.compress(body, 6), built=stamp, at=time.time(), etag='"' + hashlib.sha1(body).hexdigest()[:16] + '"',
+                   phys=gzip.compress(phys, 6), phys_etag='"' + hashlib.sha1(phys).hexdigest()[:16] + '"')
     return payload["body"], payload["etag"]
 
 
@@ -7380,6 +7384,11 @@ class Handler(BaseHTTPRequestHandler):
                     load_library()
                 body, etag = library_payload()
                 return self.reply_zipped(body, etag)
+            if url.path == "/api/physical":
+                if not library["albums"]:
+                    load_library()
+                library_payload()
+                return self.reply_zipped(payload["phys"], payload["phys_etag"])
             if url.path == "/api/artist" and qs.get("name", "").strip():
                 return self.reply(profile_for_app(qs["name"].strip()[:200], again=qs.get("again") == "1"))
             if url.path == "/api/album" and not library_ready():

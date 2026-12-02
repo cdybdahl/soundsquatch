@@ -19,7 +19,7 @@
 // and loadLibrary() take these up once): on a slow phone that is most of the wait
 window.SQ_EARLY = {};
 (function () {
-  var want = ["settings", "library", "marks", "focuses", "stations", "missing"];
+  var want = ["settings", "library", "physical", "marks", "focuses", "found", "stations", "missing", "archive/favorites"];
   if (!location.hash || location.hash === "#/") want.push("home", "cover", "explored");
   try { want.forEach(function (w) { SQ_EARLY["/api/" + w] = fetch("api/" + w); }); } catch (e) {}
 })();

@@ -194,12 +194,48 @@ const device = { get: (k, d) => store.get("sq-dev-" + k, d), set: (k, v) => stor
 const A = { cfg: null, marks: { album: {}, track: {}, artist: {} }, npTab: store.get("sq-np-tab", "next"), albums: [], byId: new Map(), artists: [], byArtist: new Map(), artistInfo: new Map(), genres: [], rooms: [], room: store.get("sq-room", ""),
   st: null, stAt: 0, curKey: "\u0000", profiles: new Map(), views: new Map(), home: null, homeAt: 0 };
 
-// a reply index.html asked for before the script was read, taken up once (never a second time: it would be stale)
+/* What the first page was drawn from, kept on this device: the next time it opens, the page is drawn at once from it,
+   and the house's answers (asked for by index.html at the same moment) put it right when they come, redrawn only when
+   something changed. A slow phone, or one whose Wi-Fi is still waking, shows the shelves without waiting. The day's
+   front page and cover stories only on the same day. */
+const SNAP_PATHS = ["/api/settings", "/api/library", "/api/physical", "/api/marks", "/api/focuses", "/api/found", "/api/stations", "/api/missing", "/api/archive/favorites", "/api/home", "/api/cover", "/api/explored"];
+const SNAP_DAILY = ["/api/home", "/api/cover"];
+const today = () => new Date().toDateString();
+function snapRead(path) {
+  try { const o = JSON.parse(localStorage.getItem("sq-snap:" + path) || "null"); return o && (SNAP_DAILY.indexOf(path) < 0 || o.day === today()) ? o : null; } catch (e) { return null; }
+}
+function snapWrite(path, text, tag) {
+  try { localStorage.setItem("sq-snap:" + path, JSON.stringify({ text: text, tag: tag || "", day: today() })); } catch (e) {} // full, or a private window: the next open waits for the house
+}
+const snapReply = o => new Response(o.text, { status: 200, headers: o.tag ? { ETag: o.tag } : {} });
+let snapFirst = true, snapStale = [], snapTimer = 0; // drawn from the device's copy only on the first page; what differed
+// a reply index.html asked for before the script was read, taken up once (never a second time: it would be stale);
+// on a first page drawn from the device's copy, that copy now, and the house's answer kept for next time
 function early(path) {
   const e = window.SQ_EARLY, got = e && e[path];
   if (!got) return null;
   delete e[path];
-  return got.catch(() => fetch(path));
+  const net = got.catch(() => fetch(path)), kept = SNAP_PATHS.indexOf(path) >= 0 && snapFirst ? snapRead(path) : null;
+  const keep = r => { if (r.ok && SNAP_PATHS.indexOf(path) >= 0) r.clone().text().then(t => { if (kept && t === kept.text) return; snapWrite(path, t, r.headers.get("ETag")); if (kept) houseSays(path, t); }).catch(() => {}); return r; };
+  if (!kept) return net.then(keep);
+  net.then(keep).catch(() => { if (path === "/api/library") toast("The house isn't answering: these are the shelves as they were"); });
+  return Promise.resolve(snapReply(kept));
+}
+// the house answered differently from the device's copy: its settings taken quietly (they carry the turntable's last
+// sound), anything else read again and the page drawn again, once the first page is up
+function houseSays(path, text) {
+  if (path === "/api/settings") { try { A.cfg = JSON.parse(text); } catch (e) {} return; }
+  snapStale.push(path);
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(() => { (A.ready || Promise.resolve()).then(redrawFromHouse); }, 400);
+}
+function redrawFromHouse() {
+  if (!snapStale.length) return;
+  snapStale = [];
+  Promise.all([loadLibrary(), loadPhysical(), loadMarks(), loadFocuses(), loadFound(), loadArchive(), loadStations().catch(() => null), loadMissing()]).then(() => {
+    A.views.forEach(v => v.el.remove()); A.views.clear(); current = null;
+    const sc = main().scrollTop; route(); main().scrollTop = sc;
+  }).catch(() => {});
 }
 function api(path, body, again) {
   const headers = { "Content-Type": "application/json" }, pin = store.get("sq-pin", "");
@@ -371,7 +407,7 @@ function loadLibrary() {
 function freshShelves() {
   if (document.hidden) return;
   loadMissing();
-  Promise.all([loadLibrary(), loadFound()]).then(r => r[0]).then(changed => {
+  Promise.all([loadLibrary(), loadFound(), loadPhysical()]).then(r => r[0] || r[2]).then(changed => {
     if (!changed) return;
     Array.from(A.views.keys()).forEach(h => { const view = A.views.get(h); if (view !== current) { view.el.remove(); A.views.delete(h); } }); // drawn again when next opened
   }).catch(() => {});
@@ -399,13 +435,27 @@ function useLibrary(lib) {
     Object.keys(linkCache).forEach(k => { delete linkCache[k]; });
     // the house's records on the shelf (its Discogs collection): [release id, title, artist, year, cover, format,
     // label and number, added, the shelves' album it matches or 0 for one only on the shelf]
-    A.physical = lib.physical || []; A.vinylOf = new Map(); A.vinylOnly = [];
+    usePhysical(A.physical || []);
+    const g = {}; lib.albums.forEach(a => (a[8] || []).forEach(x => { g[x] = (g[x] || 0) + 1; }));
+    A.genres = Object.keys(g).map(k => [k, g[k]]).sort((a, b) => b[1] - a[1]);
+  }
+}
+// the house's records on the shelf, read apart from the shelves (a third of them, and changed at other times)
+function loadPhysical() {
+  return (early("/api/physical") || fetch("/api/physical")).then(r => {
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const tag = r.headers.get("ETag");
+    if (tag && tag === A.physTag) return false;
+    return r.json().then(d => { usePhysical(d.physical || []); A.physTag = tag; return true; });
+  }).catch(() => false);
+}
+function usePhysical(list) {
+  {
+    A.physical = list; A.vinylOf = new Map(); A.vinylOnly = [];
     A.physWord = A.physical.some(r => /\b(CD|Cassette|DVD|Blu-ray)\b/.test(r[5] || "")) ? "physical" : "vinyl"; // what to call them: all records, or records and CDs
     const tab = $('#rail a[data-tab="vinyl"]');
     if (tab) { tab.querySelector("span").textContent = "Vinyl"; }
     A.physical.forEach(r => { if (r[8]) { if (!A.vinylOf.has(r[8])) A.vinylOf.set(r[8], []); A.vinylOf.get(r[8]).push(r); } else A.vinylOnly.push(r); });
-    const g = {}; lib.albums.forEach(a => (a[8] || []).forEach(x => { g[x] = (g[x] || 0) + 1; }));
-    A.genres = Object.keys(g).map(k => [k, g[k]]).sort((a, b) => b[1] - a[1]);
   }
 }
 // an album's versions, the one on the shelves first: [id, title, quality, year, art, source]
@@ -4757,8 +4807,8 @@ function trackHeads(tracks, multi, discName) {
 }
 // everything the first page needs; the house's settings asked again when it's a second try
 function loadAll(house) {
-  Promise.all([loadLibrary(), loadMarks(), loadFocuses(), loadFound(), house || api("/api/settings").then(c => { A.cfg = c; }), loadArchive(), loadStations().catch(() => null), loadView(), loadMissing()])
-    .then(() => { applyHouse(); $("#main").innerHTML = ""; route(); window.addEventListener("hashchange", route); })
+  A.ready = Promise.all([loadLibrary(), loadPhysical(), loadMarks(), loadFocuses(), loadFound(), house || api("/api/settings").then(c => { A.cfg = c; }), loadArchive(), loadStations().catch(() => null), loadView(), loadMissing()])
+    .then(() => { applyHouse(); $("#main").innerHTML = ""; route(); window.addEventListener("hashchange", route); snapFirst = false; })
     .catch(firstRun);
 }
 /* Soundsquatch didn't answer at all (or turned this device away): a phone opening it just off the home network, on
