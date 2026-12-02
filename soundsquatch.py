@@ -2656,8 +2656,9 @@ def away_album(artist, title, player, fresh=False, cover=""):
     if not title:
         return {"error": "no record named"}
     want = lms_qobuz.plain(re.sub(r"\s*[(\[].*$", "", title)) or lms_qobuz.plain(title)
+    yr = int((re.search(r"\((\d{4})\)\s*$", title) or [0, 0])[1])  # the service's "Quartet (2007)" is not the shelves' 1996 "Quartet"
     for a in list(library["albums"]):
-        if (not artist or key(a[2]) == key(artist)) and lms_qobuz.plain(re.sub(r"\s*[(\[].*$", "", a[1])) == want:
+        if (not artist or key(a[2]) == key(artist)) and lms_qobuz.plain(re.sub(r"\s*[(\[].*$", "", a[1])) == want and not (yr and int(a[3] or 0) and abs(int(a[3]) - yr) > 1):
             return {"album_id": a[0]}
     k = (key(artist), want, lms_qobuz.album_id(cover))
     hit = AWAY.get(k)
