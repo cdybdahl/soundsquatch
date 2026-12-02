@@ -2532,7 +2532,7 @@ def old_track_word(title):
     return re.sub(r"[^a-z0-9]", "", re.sub(r"[(\[].*?[)\]]", "", str(title or "").lower()))
 
 
-def fold_keys():
+def move_keys():
     """Once, the first time the shelves are read after match.py came in: what was stored under an album's old key
     (its genres, credits, review, place on the Gone list, heart and stars) and under a song's (its heart and stars)
     moved to the new one. Only names with accents or other scripts have a new key; a plain-ASCII name's is unchanged.
@@ -2575,7 +2575,7 @@ def library_loop():
     while True:
         try:
             load_library()
-            if fold_keys():
+            if move_keys():
                 load_library(force=True)  # the moved genres on the shelves
         except Exception as e:
             note_error(f"library: {type(e).__name__}: {e}"[:200])

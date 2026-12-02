@@ -15,7 +15,7 @@ The steps, the same on both sides:
 
 For a title of plain ASCII letters these give exactly what the old functions gave, so nothing stored under those keys
 moves; only names with accents or other scripts (which the old ones mangled or emptied) get new keys, and
-soundsquatch.py moves what was stored under the old ones (fold_keys)."""
+soundsquatch.py moves what was stored under the old ones (move_keys)."""
 import re
 import unicodedata
 

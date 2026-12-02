@@ -1,4 +1,4 @@
-"""The one-time move of stored keys to match.py's (fold_keys): what was kept under an accented album's old key (its
+"""The one-time move of stored keys to match.py's (move_keys): what was kept under an accented album's old key (its
 genres, credits, review, place on the Gone list, heart and stars) and an accented song's (heart and stars) is found
 under the new key afterwards; a plain-ASCII album's rows are left exactly as they were; where the new key already
 holds something it stays; and it happens once.
@@ -43,7 +43,7 @@ class FoldKeys(unittest.TestCase):
 
     def test_moved_once(self):
         self.assertEqual(self.old_jp, "|")  # what the old key made of a Japanese album: nothing
-        self.assertGreater(ss.fold_keys(), 0)
+        self.assertGreater(ss.move_keys(), 0)
         with ss.db() as c:
             for t in ("album_genres", "credits"):
                 rows = ROWS(c, t)
@@ -56,18 +56,18 @@ class FoldKeys(unittest.TestCase):
             self.assertEqual(marks.get((self.song_new, "track")), 80)
             self.assertEqual(marks.get((self.plain, "album")), 100)
             self.assertEqual(json.loads(c.execute("select genres from album_genres where k = ?", (self.new_jp,)).fetchone()[0]), ["Electronic"])
-        self.assertEqual(ss.fold_keys(), 0)  # once
+        self.assertEqual(ss.move_keys(), 0)  # once
 
     def test_new_key_already_filled_stays(self):
         with ss.db_lock, ss.db() as c:
             c.execute("insert into album_genres values (?,?,?,?)", (self.new_sigur, json.dumps(["Ambient"]), "edited", 2))
-        ss.fold_keys()
+        ss.move_keys()
         with ss.db() as c:
             self.assertEqual(json.loads(c.execute("select genres from album_genres where k = ?", (self.new_sigur,)).fetchone()[0]), ["Ambient"])
 
     def test_waits_for_the_shelves(self):
         ss.library["albums"] = []
-        self.assertEqual(ss.fold_keys(), 0)
+        self.assertEqual(ss.move_keys(), 0)
         self.assertFalse(ss.kv_get("keys-folded"))
 
 
