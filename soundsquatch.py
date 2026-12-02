@@ -66,6 +66,7 @@ import lms_keep_album  # noqa: E402
 import backend_ma  # noqa: E402  (Music Assistant in Lyrion's place, when MA_URL is set: a trial)
 import lms_qobuz  # noqa: E402
 import match  # noqa: E402
+lms_qobuz.VET_HERE = False  # an artist page's records are kept to the artist's own by vet_releases, with the profile's identity
 import streaming  # noqa: E402
 from library import copies, quality  # noqa: E402
 
@@ -2067,6 +2068,80 @@ def vet_similar(name, d):
     return True
 
 
+def vet_releases(name, d, kept_only=False):
+    """The streaming service's records on an artist's page, kept to the artist's own: a service's artist page is often
+    several artists' of one name at once (Qobuz's MONO is a Japanese band's, a British duo's and a Korean singer's).
+    Who the artist is was decided once, for the whole profile: their MusicBrainz entry (the house's own choice, else the
+    one whose records best match the shelves'). Each record on the page is then:
+      theirs     its title is one of theirs on MusicBrainz, or on the shelves: stays
+      another's  its title is another artist's of the name on MusicBrainz, and not theirs: goes
+      unknown    neither: goes only where the page is plainly mixed (MusicBrainz knows several artists of the name,
+                 and under half the page is known theirs: Kingsley 2 of 142, MONO 26 of 165, Karate 20 of 76), else
+                 stays (Ted Leo's records with the Pharmacists, Lalo Schifrin's scores, the Growlers' new singles:
+                 records MusicBrainz hasn't caught up with are more often new than someone else's)
+    Fewer than two of its records known theirs: MusicBrainz can't place the page, and all stay. Done once per identity
+    (q["vetted_for"]); MusicBrainz not answering, nothing is marked and it's done at the profile's next look.
+    kept_only: from MusicBrainz's titles already kept, never asking it. True when the page changed."""
+    q, mbid = d.get("qobuz") or {}, (d.get("mb") or {}).get("mbid")
+    if not q.get("releases") or not mbid or q.get("vetted_for") == mbid:
+        return False
+    try:
+        candidates = lms_qobuz.mb_releases(name, kept_only=kept_only)
+    except Exception:
+        return False
+    if candidates is None:
+        return False
+    theirs = next((c[2] for c in candidates if c[0] == mbid), None)
+    if theirs is None:  # the house chose someone of another name: their titles aren't among these
+        q["vetted_for"] = mbid
+        return False
+    others = set().union(set(), *[c[2] for c in candidates if c[0] != mbid])
+    with lib_lock:
+        own = set().union(set(), *[lms_qobuz.sides(a[1]) | lms_qobuz.old_sides(a[1]) for a in library["albums"] if key(a[2]) == key(name)])
+    # both ways (MusicBrainz's kept titles, lms_qobuz.theirs), and whatever the edition ("Eph Reissue" is Eph)
+    titles = lambda t: lms_qobuz.sides(t) | lms_qobuz.old_sides(t) | lms_qobuz.sides(match.bare(t))
+    same = lambda a, b: a == b or (min(len(a), len(b)) >= 6 and (a in b or b in a))  # "Frigid Stars" is "Frigid Stars LP"
+    meets = lambda r, pool: any(same(a, b) for a in titles(r.get("album")) for b in pool)
+    releases = q["releases"]
+    mine = [meets(r, theirs | own) for r in releases]
+    q["vetted_for"] = mbid
+    if sum(mine) < 2:
+        return False  # MusicBrainz can't place the page: all stay
+    mixed = len(candidates) > 1 and sum(mine) < len(releases) / 2  # several of the name, and most of the page not known theirs
+    kept = [r for r, m in zip(releases, mine) if m or (not mixed and not meets(r, others))]
+    if len(kept) == len(releases):
+        return False
+    q["releases"], q["shared"] = kept, True
+    return True
+
+
+def vet_kept_releases():
+    """Once, for the profiles kept before vet_releases: each looked at with MusicBrainz's titles already kept (none
+    asked for), its date left as it was. One whose titles aren't kept any more is done at its next refresh."""
+    if kv_get("releases-vetted"):
+        return
+    with lib_lock:
+        if not library["albums"]:
+            return  # the shelves (the artist's own titles) not read yet: next time
+    changed = 0
+    for k in list(profiles):
+        d, fetched, complete = profiles.get(k, (None, 0, 0))
+        if not d or "mb" not in d or "qobuz" not in d:
+            continue
+        try:
+            moved = vet_releases(d.get("name") or k, d, kept_only=True)
+            if moved or (d.get("qobuz") or {}).get("vetted_for"):
+                profiles[k] = (d, fetched, complete)
+                with db_lock, db() as c:
+                    c.execute("update artists set data = ? where k = ?", (json.dumps(d, ensure_ascii=False), k))
+                changed += moved
+        except Exception as e:
+            note_error(f"vetting {k}: {type(e).__name__}: {e}"[:200])
+    payload["version"] += 1
+    kv_set("releases-vetted", {"at": time.time(), "changed": changed})
+    print(f"releases: {changed} artist pages kept to the artist's own records", flush=True)
+
+
 def vet_kept_similar():
     """Once, for the profiles kept before similar artists were vetted: each looked at, its date left as it was."""
     if kv_get("similar-vetted"):
@@ -2128,6 +2203,10 @@ def build(name, only=None):
         if p == "qobuz" and "qobuz" in d and only is None:  # the app can show this much while the rest comes, its similar
             put_profile(name, dict(d, qobuz=dict(d["qobuz"], similar=[])), False)  # artists once they're vetted
     if "qobuz" in d and "mb" in d:
+        try:
+            vet_releases(name, d)
+        except Exception as e:
+            note_error(f"{name} releases: {type(e).__name__}: {e}"[:200])
         try:
             vet_similar(name, d)
         except Exception as e:
@@ -2572,6 +2651,7 @@ def library_loop():
             load_library()
             if move_keys():
                 load_library(force=True)  # the moved genres on the shelves
+            vet_kept_releases()
         except Exception as e:
             note_error(f"library: {type(e).__name__}: {e}"[:200])
         time.sleep(3600)  # a safety net only: Lyrion says when a scan is done (radio_events), and the shelves are read then

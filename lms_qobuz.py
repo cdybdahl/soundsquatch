@@ -144,8 +144,9 @@ def mb_namesakes(name):
     return n
 
 
-def mb_releases(name):
-    """Every MusicBrainz artist named just so, with the titles of their releases: [(id, what they are, {titles})]; a month."""
+def mb_releases(name, kept_only=False):
+    """Every MusicBrainz artist named just so, with the titles of their releases: [(id, what they are, {titles})]; a month.
+    kept_only: only what is kept (None when nothing is), MusicBrainz not asked."""
     path = os.path.join(MB_CACHE, hashlib.sha1(name.lower().encode()).hexdigest() + ".json")
     try:
         if time.time() - os.path.getmtime(path) < 30 * 86400:
@@ -153,6 +154,8 @@ def mb_releases(name):
                 return [(i, d, set(t)) for i, d, t in json.load(f)]
     except OSError:
         pass
+    if kept_only:
+        return None
     found = [a for a in mb_get("artist", query=f'artist:"{name}"', limit=10).get("artists", []) if a.get("name", "").lower() == name.lower()][:4]
     out = []
     for a in found:
@@ -181,6 +184,9 @@ def shelved(name):
             for al in rpc("", "albums", "0", "500", f"artist_id:{a['id']}", "tags:l").get("albums_loop") or []:
                 titles |= sides(al.get("album")) | old_sides(al.get("album"))  # both ways, to meet MusicBrainz's kept titles (theirs)
     return titles
+
+
+VET_HERE = True  # standalone, the releases are kept to the artist's own here; Soundsquatch turns this off and does it itself
 
 
 def theirs(name, releases):
@@ -227,16 +233,19 @@ def artist_sheet(name, player):
         return {"error": "Qobuz knows no such artist"}
     _, title, img, parts = page
     every = artist_releases(name, player, page)  # its numbering is the one aplay, aqueue and akeep go by
-    own = {r[0] for r in theirs(title, every)}
+    own = {r[0] for r in (theirs(title, every) if VET_HERE else every)}  # Soundsquatch vets them itself (vet_releases)
     bio = ""
     if parts.get("Biography"):
         got = rpc(player, "qobuz", "items", "0", "1", f"item_id:{parts['Biography']}", f"search:{name}").get("loop_loop") or []
         bio = (got[0].get("name") if got else "") or ""
     similar = (rpc(player, "qobuz", "items", "0", "24", f"item_id:{parts['Similar Artists']}", f"search:{name}").get("loop_loop") or []) if parts.get("Similar Artists") else []
     photo = cover(img).replace("/covers/small/", "/covers/medium/")  # Qobuz's own; Music & Artist Information's photo lookup hangs as often as not
-    return {"name": title, "bio": bio.strip(), "photo": photo, "heard": heard(title), "shared": len(own) < len(every),  # other artists' releases on it: namesakes, one page
-            "releases": [{"i": i, "group": g, "artist": split(n)[0], "album": split(n)[1], "cover": cover(c)} for i, (item, g, n, c, _) in enumerate(every) if item in own],
+    out = {"name": title, "bio": bio.strip(), "photo": photo, "heard": heard(title),
+           "releases": [{"i": i, "group": g, "artist": split(n)[0], "album": split(n)[1], "cover": cover(c)} for i, (item, g, n, c, _) in enumerate(every) if item in own],
             "similar": [{"name": x.get("name") or "", "image": cover(x.get("image") or "")} for x in similar if x.get("name")]}
+    if VET_HERE:
+        out["shared"] = len(own) < len(every)  # other artists' releases on it: namesakes, one page (Soundsquatch: vet_releases says)
+    return out
 
 
 def top_songs(name, player, n=3):
