@@ -325,6 +325,17 @@ function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = fal
 
 /* The colour of a picture (its most vivid tones, averaged), for a page's accent: covers and portraits come from this
    same address, so the canvas may read them. */
+// a cover's colour made light enough to read on the dark page and over the cover's own wash (Now Playing): judged by
+// how bright it looks, not by its strongest channel, so a deep blue (More's) is lifted like any dark colour: first
+// brightened as far as its hue allows, then paled toward white until it reads
+const lum = c => c.reduce((s, v, i) => { v /= 255; return s + [0.2126, 0.7152, 0.0722][i] * (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)); }, 0);
+function readable(r, g, b) {
+  const mx = Math.max(r, g, b, 1), want = 0.4;
+  let top = Math.max(mx, 170), c = [r, g, b].map(v => v * top / mx); // as it always was: lifted to the old floor
+  while (lum(c) < want && top < 255) { top = Math.min(255, top + 8); c = [r, g, b].map(v => v * top / mx); } // brighter, only as far as it needs
+  for (let t = 0.04; lum(c) < want && t <= 1; t += 0.04) c = [r, g, b].map(v => { const v0 = v * 255 / mx; return v0 + (255 - v0) * t; }); // then paler
+  return c.map(v => Math.min(255, Math.round(v)));
+}
 function tint(img, el) {
   const go = () => {
     try {
@@ -340,8 +351,7 @@ function tint(img, el) {
       r /= w; g /= w; b /= w;
       const mx = Math.max(r, g, b);
       if (mx < 24) { el.style.removeProperty("--accent"); return; } // a near-black cover has no colour to give: the house amber
-      const lift = mx < 170 ? 170 / mx : 1; // light enough to read on the dark page
-      el.style.setProperty("--accent", `rgb(${Math.min(255, Math.round(r * lift))},${Math.min(255, Math.round(g * lift))},${Math.min(255, Math.round(b * lift))})`);
+      el.style.setProperty("--accent", "rgb(" + readable(r, g, b).join(",") + ")");
     } catch (e) {}
   };
   if (img.complete && img.naturalWidth) go(); else img.addEventListener("load", go, { once: true });
