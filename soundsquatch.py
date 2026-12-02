@@ -856,14 +856,36 @@ def import_genres():
     load_library(force=True)  # the shelves with their genres
 
 
+def rg_of(a):
+    """An album's MusicBrainz release group, from its artist's profile (one browse for all their records, not a search
+    each): (the group or None, whether the profile's groups can answer at all). Two of the name: the copy's year's, else
+    the one with fewest extra types ("Dig": the 1956 album, not the 1975 compilation)."""
+    rgs = (get_profile(a[2])[0] or {}).get("rgs")
+    if not rgs or "tags" not in rgs[0]:
+        return None, False  # not fetched yet, or kept before the groups carried their tags
+    t = lms_qobuz.plain(a[1])
+    same = [g for g in rgs if lms_qobuz.plain(g["title"]) == t]
+    yr = lambda g: int(g["date"][:4]) if g["date"][:4].isdigit() else 9999
+    y = int(a[3] or 0)
+    if len(same) > 1:
+        return next((g for g in same if y and yr(g) == y), None) or min(same, key=lambda g: (len(g["extra"]), yr(g))), True
+    return (same[0] if same else None), True
+
+
 def genres_for(a):
     """An album's genres from MusicBrainz: its release group's tags, else the artist's (from their profile, else asked)."""
-    plain = (re.sub(r"\s*[(\[].*?[)\]]", "", a[1]).strip() or a[1]).replace('"', "")
-    found = mb_get("release-group", query=f'releasegroup:"{plain}" AND artist:"{a[2].replace(chr(34), "")}"', limit=3).get("release-groups") or []
-    if found and int(found[0].get("score") or 0) >= 90:
-        g = house_genres.pick([[t["name"], t.get("count", 0)] for t in found[0].get("tags") or []])
+    rg, known = rg_of(a)
+    if known:  # the artist's profile knows their records: no search (MusicBrainz's heaviest kind of request)
+        g = house_genres.pick(rg["tags"]) if rg else []
         if g:
             return g, "album"
+    else:
+        plain = (re.sub(r"\s*[(\[].*?[)\]]", "", a[1]).strip() or a[1]).replace('"', "")
+        found = mb_get("release-group", query=f'releasegroup:"{plain}" AND artist:"{a[2].replace(chr(34), "")}"', limit=3).get("release-groups") or []
+        if found and int(found[0].get("score") or 0) >= 90:
+            g = house_genres.pick([[t["name"], t.get("count", 0)] for t in found[0].get("tags") or []])
+            if g:
+                return g, "album"
     d = profiles.get(key(a[2]), ({},))[0] or {}
     tags = [[t, 1] for t in (d.get("mb") or {}).get("genres") or []]
     if not tags and (d.get("mb") or {}).get("mbid"):
@@ -890,6 +912,13 @@ def genres_loop():
             if not todo:
                 time.sleep(3600)
                 continue
+            # an album waits for its artist's profile (their release groups answer it without a search) while the crawler is
+            # still on its first round; one the profile can't answer is searched for, after the others
+            ready = [a for a in todo if get_profile(a[2])[0] is not None]
+            if not ready and crawl_state["done"] < crawl_state["total"]:
+                time.sleep(300)
+                continue
+            todo = sorted(ready or todo, key=lambda a: not rg_of(a)[1])  # no search: first
             for a in todo[:20]:
                 try:
                     g, source = genres_for(a)
@@ -1997,9 +2026,10 @@ def part_rgs(mb):
     """The artist's release groups on MusicBrainz with their dates, newest first (for New from your artists)."""
     if not (mb or {}).get("mbid"):
         return None
-    got = mb_get("release-group", artist=mb["mbid"], limit=100, type="album|ep")
+    got = mb_get("release-group", artist=mb["mbid"], limit=100, type="album|ep", inc="tags")  # with each one's tags: the albums' genres, without a search each
     out = [{"id": g["id"], "title": g.get("title") or "", "date": g.get("first-release-date") or "", "type": g.get("primary-type") or "",
-            "extra": g.get("secondary-types") or []} for g in got.get("release-groups", [])]
+            "extra": g.get("secondary-types") or [], "tags": [[t["name"], t.get("count", 0)] for t in sorted(g.get("tags") or [], key=lambda t: -t.get("count", 0))[:8]]}
+           for g in got.get("release-groups", [])]
     return sorted(out, key=lambda g: g["date"], reverse=True)[:100]  # enough to know every record on the shelves by its kind
 
 
@@ -2320,6 +2350,8 @@ def profile_for_app(name, again=False):
     elif not complete and time.time() - fetched > RETRY:
         build_now(name)
     out = dict(d)
+    if d.get("rgs"):
+        out["rgs"] = [{k: v for k, v in g.items() if k != "tags"} for g in d["rgs"]]  # the tags are for the house's genres only
     out["hero"] = pick_photo(d)
     out["thumb"] = pick_photo(d, "thumb")
     out["partial"] = not all(p in d for p in PARTS) and (key(name) in building or "qobuz" not in d)
@@ -4062,15 +4094,21 @@ def role_words(rel):
     return words
 
 
-def find_release(artist, title, ntracks, mbid):
-    """The MusicBrainz release that is this album: of those its search finds by title (and the artist's id, when the
-    profile has it), the surest match with the same number of tracks, an official one, the earliest."""
+def find_release(artist, title, ntracks, mbid, rg=None):
+    """The MusicBrainz release that is this album: with its release group known (the artist's profile), that group's
+    releases (a browse, far lighter for MusicBrainz than a search): the one with the same number of tracks, an official
+    one, the earliest. Else those a search finds by title (and the artist's id, when the profile has it), the surest first."""
+    year = lambda r: int((r.get("date") or "9999")[:4]) if (r.get("date") or "")[:4].isdigit() else 9999
+    if rg:
+        got = mb_get("release", **{"release-group": rg["id"]}, inc="media", limit=100).get("releases") or []
+        for r in got:
+            r["track-count"] = sum(m.get("track-count") or 0 for m in r.get("media") or [])
+        return max(got, key=lambda r: (-abs(r["track-count"] - ntracks) if ntracks else 0, r.get("status") == "Official", -year(r)), default=None)
     plain = (re.sub(r"\s*[(\[].*?[)\]]", "", title).strip() or title).replace('"', "")
     q = f'release:"{plain}" AND ' + (f"arid:{mbid}" if mbid else f'artist:"{artist.replace(chr(34), "")}"')
     got = [r for r in mb_get("release", query=q, limit=15).get("releases", []) if int(r.get("score") or 0) >= 85]
     if not got:
         return None
-    year = lambda r: int((r.get("date") or "9999")[:4]) if (r.get("date") or "")[:4].isdigit() else 9999
     return max(got, key=lambda r: (int(r.get("score") or 0) >= 95, -abs((r.get("track-count") or 0) - ntracks) if ntracks else 0, r.get("status") == "Official", -year(r)))
 
 
@@ -4080,7 +4118,7 @@ def fetch_credits(a):
     if key(a[2]) in NOT_ARTISTS:
         return {"release": None, "people": [], "tracks": []}
     mbid = ((get_profile(a[2])[0] or {}).get("mb") or {}).get("mbid")
-    rel = find_release(a[2], a[1], len(album_tracks(a[0])), mbid)
+    rel = find_release(a[2], a[1], len(album_tracks(a[0])), mbid, rg_of(a)[0])
     if not rel:
         return {"release": None, "people": [], "tracks": []}
     r = mb_get(f"release/{rel['id']}", inc="artist-credits+labels+recordings+artist-rels+recording-level-rels")
@@ -4107,17 +4145,22 @@ def fetch_credits(a):
             "people": [{"name": e["name"], "mbid": e["mbid"], "roles": [[role, sorted(t for t in ts if t)] for role, ts in e["roles"].items()]} for e in people.values()]}
 
 
+CREDITS_KEPT = 6 * STALE  # a record's credits rarely change: asked again twice a year, not monthly (MusicBrainz is overloaded)
+
+
 def credits_for(album_id, fetch=True):
-    """An album's credits, kept a month; None when not yet fetched and fetch is off. Fetched for someone looking at the
-    album, it goes ahead of the background passes."""
+    """An album's credits, kept six months (a month when MusicBrainz didn't know the album: it may since); None when not
+    yet fetched and fetch is off. Fetched for someone looking at the album, it goes ahead of the background passes."""
     a = album_row(album_id)
     if not a:
         return {"release": None, "people": [], "tracks": []}
     k = copies(a[2], a[1])
     with db() as c:
         got = c.execute("select data, fetched from credits where k = ?", (k,)).fetchone()
-    if got and time.time() - got[1] < STALE:
-        return json.loads(got[0])
+    if got:
+        data = json.loads(got[0])
+        if time.time() - got[1] < (CREDITS_KEPT if data.get("release") else STALE):
+            return data
     if not fetch:
         return None
     urgent[0] += threading.current_thread().name not in ("crawler", "credits")
@@ -4131,7 +4174,7 @@ def credits_for(album_id, fetch=True):
 
 
 def credits_loop():
-    """Every album's credits, newest first, a little at a time behind the artists; then once a month again."""
+    """Every album's credits, newest first, a little at a time behind the artists; then again when they're stale (credits_for)."""
     time.sleep(120)
     while True:
         try:
@@ -4140,6 +4183,13 @@ def credits_loop():
             if not todo:
                 time.sleep(3600)
                 continue
+            # an album waits for its artist's profile (their release groups answer it without a search) while the crawler is
+            # still on its first round; one the profile can't answer is searched for, after the others
+            ready = [a for a in todo if get_profile(a[2])[0] is not None]
+            if not ready and crawl_state["done"] < crawl_state["total"]:
+                time.sleep(300)
+                continue
+            todo = sorted(ready or todo, key=lambda a: not rg_of(a)[1])  # no search: first
             for a in todo[:20]:
                 try:
                     credits_for(a[0])
