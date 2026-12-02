@@ -119,9 +119,14 @@ function askPin(wrong) {
     $("#pin-in").focus();
   });
 }
-function lms(player, cmd) {
-  return fetch("/jsonrpc.js", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 1, method: "slim.request", params: [player, cmd] }) })
-    .then(r => { if (!r.ok) { const e = new Error("HTTP " + r.status); e.lyrion = true; throw e; } shelvesTag(r.headers.get("X-Shelves")); return r.json(); }).then(j => j.result || {});
+// ms: how long to wait before giving up (a phone's Wi-Fi can drop a request so it never answers nor fails)
+function lms(player, cmd, ms) {
+  const ac = ms && window.AbortController ? new AbortController() : null, t = ac ? setTimeout(() => ac.abort(), ms) : 0;
+  const opts = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 1, method: "slim.request", params: [player, cmd] }) };
+  if (ac) opts.signal = ac.signal;
+  return fetch("/jsonrpc.js", opts)
+    .then(r => { if (!r.ok) { const e = new Error("HTTP " + r.status); e.lyrion = true; throw e; } shelvesTag(r.headers.get("X-Shelves")); return r.json(); }).then(j => j.result || {})
+    .then(v => { clearTimeout(t); return v; }, e => { clearTimeout(t); throw e; });
 }
 // covers and pictures come from the server's own cache, at the sizes it keeps (soundsquatch.py COVER_SIZES, PICTURE_WIDTHS)
 const COVER_SIZES = [150, 300, 600, 800], PICTURE_WIDTHS = [160, 320, 640, 1600];
@@ -3899,22 +3904,29 @@ function openRooms() {
 
 /* ───────────────────────── the player: the bar along the bottom, and Now Playing over everything ───────────────────────── */
 let pollT;
+// one loop only: each poll has its number, and only the newest one's answer is used or schedules the next. Each is
+// given 6 seconds; a phone's request that never comes back used to stop Now Playing for good
 function poll() {
   clearTimeout(pollT);
   if (document.hidden) return;
-  const room = A.room;
+  const room = A.room, seq = A.pollSeq = (A.pollSeq || 0) + 1; A.pollAt = Date.now();
   // no room (no player on): Lyrion hangs up on a player's status asked of no player, so it's asked how the server is instead
-  lms(room, room ? ["status", "-", 12, "tags:aAlKcdjJNtyeuoIrTsq"] : ["serverstatus", 0, 0]).then(st => {
-    if (room !== A.room) return;
+  lms(room, room ? ["status", "-", 12, "tags:aAlKcdjJNtyeuoIrTsq"] : ["serverstatus", 0, 0], 6000).then(st => {
+    if (seq !== A.pollSeq || room !== A.room) return;
     A.st = room ? st : {}; A.stAt = Date.now(); paintPlayer();
     if (A.viewFor !== room) { A.viewFor = room; const had = !!A.view; loadView().then(() => { if ((had || A.view) && current && /^(albums|artists)$/.test(current.kind)) redraw(); }); } // the room's library view, once the room is known
     if (/[?&]np\b/.test(location.search) && !A.npOnce) { A.npOnce = true; openNp(); } // ?np opens straight onto Now Playing
     if (/[?&]rooms\b/.test(location.search) && !A.roomsOnce) { A.roomsOnce = true; openRooms(); } // ?rooms, onto the rooms
     A.misses = 0; offline(false);
-  }).catch(e => { if (++A.misses >= 3) offline(e && e.lyrion ? SERVER() + " isn't answering" : "Soundsquatch isn't answering"); })
-    .then(() => { pollT = setTimeout(poll, A.misses >= 3 ? 4000 : $("#np").hidden ? 1500 : 1000); });
+  }).catch(e => { if (seq !== A.pollSeq) return; if (++A.misses >= 3) offline(e && e.lyrion ? SERVER() + " isn't answering" : "Soundsquatch isn't answering"); })
+    .then(() => { if (seq === A.pollSeq) pollT = setTimeout(poll, A.misses >= 3 ? 4000 : $("#np").hidden ? 1500 : 1000); });
 }
 A.misses = 0;
+// a watchdog: the page showing and no poll begun for 10 seconds means the loop has stalled, so it's started again
+setInterval(() => { if (!document.hidden && Date.now() - (A.pollAt || 0) > 10000) poll(); }, 5000);
+// back on the network, or back in front: asked straight away rather than at the next tick
+window.addEventListener("online", () => poll());
+window.addEventListener("focus", () => poll());
 function offline(what) {
   let b = $("#offline");
   if (!what) { if (b) b.remove(); return; }
