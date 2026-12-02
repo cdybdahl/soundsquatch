@@ -100,3 +100,74 @@ def loose(name):
     """An artist's name however it's punctuated or accented: "Godspeed You! Black Emperor" is Godspeed You Black
     Emperor, "Sigur Rós" Sigur Ros."""
     return squash(fold(name).replace("&", "and"))
+
+
+# ───────────────────────── editions: the record whatever the edition ─────────────────────────
+# Spaces are named (the app's \s and trim() take in more than Python's, and the two halves must agree)
+SP = "[ \t\n\r\f\v]"
+# Words that mark an edition wherever they end a title ("Young Team Deluxe", "Boxer Remastered")...
+EDITION_ALWAYS = (r"(?:super" + SP + r"+)?deluxe|remaster(?:ed)?|reissue|hi-?res|(?:collector['’]?s|special|legacy|expanded|definitive|anniversary)"
+                  + SP + r"+edition|[0-9]{1,3}(?:st|nd|rd|th)" + SP + r"+anniversary")
+# ...and words that do only after a dash, colon or slash ("Reckoning - Deluxe Edition", "Either/Or: Expanded Edition"; but
+# "Happy Anniversary" and "Bonus Army" are titles)
+EDITION_AFTER = EDITION_ALWAYS + r"|expanded|anniversary|definitive|bonus|collector['’]?s|special|legacy|edition|version"
+EDITION_RULES = [re.compile(p, re.I | re.A) for p in (
+    r"^(.+?)" + SP + r"+[-–—]" + SP + r"+[^-–—]*?\b(?:" + EDITION_AFTER + r")\b.*$",  # "Young Team - 2008 Remaster", "… - 30th Anniversary SACD"
+    r"^(.+?)" + SP + r"*[:/]" + SP + r"*(?:the" + SP + r"+)?(?:[0-9]{2,4}" + SP + r"+)?(?:" + EDITION_AFTER + r")\b.*$",  # "Either/Or: Expanded Edition" ("Orphans: Brawlers…" is the title's own)
+    r"^(.+?)" + SP + r"+(?:the" + SP + r"+)?(?:[0-9]{2,4}" + SP + r"+)?(?:" + EDITION_ALWAYS + r")\b.*$")]  # "Young Team Deluxe", "Wish You Were Here 2011 Remaster"
+EDITION_ANY = re.compile(r"\b(?:" + EDITION_AFTER + r")\b", re.I | re.A)
+SPACES, ENDS = re.compile(SP + "+"), re.compile("^" + SP + "+|" + SP + "+$")
+
+
+def trim(s):
+    return ENDS.sub("", s)
+
+
+def bare(title):
+    """A title without its edition and its (asides): "Reckoning - Deluxe Edition" and "Boxer (Remastered)" are
+    Reckoning and Boxer. A title that is nothing but an edition stays as it is."""
+    t = "" if title is None else str(title)
+    t = trim(SPACES.sub(" ", ASIDES.sub("", t)))  # its (asides) are plain's to set aside, never cut into
+    if not t:
+        return "" if title is None else str(title)  # all asides ("( )", "(2011 Remaster)"): as it is
+    for rule in EDITION_RULES:
+        m = rule.match(t)
+        if m and trim(m.group(1)):
+            return trim(m.group(1))
+    return t
+
+
+def is_edition(title):
+    """Whether a title says it's an edition (anywhere, asides included): a remaster, a deluxe, an anniversary…"""
+    return bool(EDITION_ANY.search("" if title is None else str(title)))
+
+
+# ───────────────────────── credits: who a record or song is by ─────────────────────────
+FEATURING = re.compile(SP + r"+(?:feat\.?|ft\.?|featuring)" + SP + "+", re.I | re.A)
+TOGETHER = re.compile(SP + r"+(?:with|&|and|x|vs\.?|\+)" + SP + "+|" + SP + "*[,;/]" + SP + "*", re.I | re.A)
+
+
+def credit_lead(s):
+    """ "A feat. B" is A's."""
+    s = trim("" if s is None else str(s))
+    return trim(FEATURING.split(s)[0]) or s
+
+
+def credit_parts(s):
+    """Everyone a credit names, in order: "A feat. B", "A & B", "A, B and C", "A x B", "A vs. B", "A with B"."""
+    s = trim("" if s is None else str(s))
+    return [trim(p) for p in TOGETHER.split(", ".join(FEATURING.split(s))) if trim(p)]
+
+
+def credit_artist(s, known):
+    """The artist a credit is by, as the shelves would have it: the whole credit when it's an artist (known), else its
+    lead ("A feat. B"), else the first of "A & B", "A, B", "A and B" when that one is known ("City and Colour", "Iron &
+    Wine" and "Mumford & Sons" stay whole), else the lead."""
+    s = trim("" if s is None else str(s))
+    if not s or known(s):
+        return s
+    lead = credit_lead(s)
+    if known(lead):
+        return lead
+    first = trim(TOGETHER.split(lead)[0])
+    return first if first and first != lead and known(first) else lead

@@ -37,10 +37,32 @@ const copiesKey = (artist, album) => { const s = fold(artist + "|" + album).repl
 const trackWord = s => squash(fold(s).replace(MATCH_ASIDES, ""));
 // an artist's name however it's punctuated or accented ("Sigur Rós" is Sigur Ros)
 const loose = s => squash(fold(s).replace(/&/g, "and"));
-// Records on an artist's page: whether the service's record is one on the shelves (discItems). A record whatever its
-// edition: "Mogwai Young Team" is Young Team, "Either/Or: Expanded Edition" and "Reckoning - Deluxe Edition" the records themselves
-const MATCH_EDITION = /\s*(?:[-\u2013\u2014:\/]|\bthe\b)?\s*(?:\d{2,4}\s*)?(?:(?:super\s+)?deluxe|remaster(?:ed)?|expanded|anniversary|collector['\u2019]?s|special\s+edition|legacy\s+edition|bonus|reissue|definitive)\b.*$/i;
-const recordKey = (title, who) => { const k = plain(String(title).replace(MATCH_EDITION, "") || title), w = plain(who); return w && k.length > w.length + 3 && k.indexOf(w) === 0 ? k.slice(w.length) : k; };
+// Editions (match.py's bare and is_edition): a record whatever its edition. Spaces are named, as Python's \s is narrower
+const MATCH_SP = "[ \\t\\n\\r\\f\\v]";
+const EDITION_ALWAYS = "(?:super" + MATCH_SP + "+)?deluxe|remaster(?:ed)?|reissue|hi-?res|(?:collector['\u2019]?s|special|legacy|expanded|definitive|anniversary)"
+  + MATCH_SP + "+edition|[0-9]{1,3}(?:st|nd|rd|th)" + MATCH_SP + "+anniversary"; // wherever they end a title
+const EDITION_AFTER = EDITION_ALWAYS + "|expanded|anniversary|definitive|bonus|collector['\u2019]?s|special|legacy|edition|version"; // only after a dash, colon or slash
+const EDITION_RULES = [
+  "^(.+?)" + MATCH_SP + "+[-\u2013\u2014]" + MATCH_SP + "+[^-\u2013\u2014]*?\\b(?:" + EDITION_AFTER + ")\\b.*$", // "Young Team - 2008 Remaster"
+  "^(.+?)" + MATCH_SP + "*[:/]" + MATCH_SP + "*(?:the" + MATCH_SP + "+)?(?:[0-9]{2,4}" + MATCH_SP + "+)?(?:" + EDITION_AFTER + ")\\b.*$", // "Either/Or: Expanded Edition"
+  "^(.+?)" + MATCH_SP + "+(?:the" + MATCH_SP + "+)?(?:[0-9]{2,4}" + MATCH_SP + "+)?(?:" + EDITION_ALWAYS + ")\\b.*$"].map(p => new RegExp(p, "i")); // "Young Team Deluxe"
+const EDITION_ANY = new RegExp("\\b(?:" + EDITION_AFTER + ")\\b", "i");
+const MATCH_SPACES = new RegExp(MATCH_SP + "+", "g"), MATCH_ENDS = new RegExp("^" + MATCH_SP + "+|" + MATCH_SP + "+$", "g");
+const mtrim = s => s.replace(MATCH_ENDS, "");
+// a title without its edition and its (asides): "Reckoning - Deluxe Edition" and "Boxer (Remastered)" are Reckoning and Boxer
+const bare = title => { const raw = title == null ? "" : String(title), t = mtrim(raw.replace(MATCH_ASIDES, "").replace(MATCH_SPACES, " ")); if (!t) return raw; // all asides: as it is
+  for (let i = 0; i < EDITION_RULES.length; i++) { const m = EDITION_RULES[i].exec(t); if (m && mtrim(m[1])) return mtrim(m[1]); } return t; };
+const isEdition = title => EDITION_ANY.test(title == null ? "" : String(title));
+// Credits (match.py's credit_*): "A feat. B" is A's; "A & B", "A, B", "A and B" A's only when A is known (an artist on
+// the shelves): "City and Colour", "Iron & Wine" and "Mumford & Sons" stay whole
+const FEATURING = new RegExp(MATCH_SP + "+(?:feat\\.?|ft\\.?|featuring)" + MATCH_SP + "+", "i");
+const TOGETHER = new RegExp(MATCH_SP + "+(?:with|&|and|x|vs\\.?|\\+)" + MATCH_SP + "+|" + MATCH_SP + "*[,;/]" + MATCH_SP + "*", "i");
+const creditLead = s => { s = mtrim(s == null ? "" : String(s)); return mtrim(s.split(FEATURING)[0]) || s; };
+const creditParts = s => { s = mtrim(s == null ? "" : String(s)); return s.split(FEATURING).join(", ").split(TOGETHER).map(mtrim).filter(Boolean); };
+const creditArtist = (s, known) => { s = mtrim(s == null ? "" : String(s)); if (!s || known(s)) return s; const lead = creditLead(s); if (known(lead)) return lead;
+  const first = mtrim(lead.split(TOGETHER)[0]); return first && first !== lead && known(first) ? first : lead; };
+// Records on an artist's page: whether the service's record is one on the shelves (discItems): "Mogwai Young Team" is Young Team
+const recordKey = (title, who) => { const k = plain(bare(title)), w = plain(who); return w && k.length > w.length + 3 && k.indexOf(w) === 0 ? k.slice(w.length) : k; };
 // the shelves' "Native Sense" is the service's "Native Sense: The New Duets (1997)": a subtitle the tags left off (not a "Vol. 2" or "Part II")
 const subtitleKey = (title, who) => { const m = String(title).match(/^(.{5,}?)\s*(?:[:(\[]|\s[-\u2013\u2014]\s)\s*(.*)$/); return m && !/\b(vol|volume|part|pt|disc|cd|book|chapter|act|[ivx]+|\d{1,2})\b/i.test(m[2]) ? recordKey(m[1], who) : "\u0000"; };
 // the shelves' "Metheny Mehldau Quartet" (by Pat Metheny, Brad Mehldau) is the service's "Quartet (2007)": a title led by its own artists' names
@@ -52,6 +74,37 @@ const singleGroup = g => /\b(ep|single)/i.test(g || ""); // the service's sectio
 const serviceOwned = (seen, title, group, who) => seen.has(recordKey(title, who)) || (!singleGroup(group) && seen.has(subtitleKey(title, who)));
 // a title in another script altogether, its (asides) aside (Thai, Korean, Cyrillic…; not just accents, and not punctuation alone)
 const otherScript = t => { const k = squash(fold(t).replace(MATCH_ASIDES, "")); return /[^\x00-\x7f]/.test(k) && !/[a-z]/.test(k); }; // letters beyond ASCII, and no Latin ones
+// MusicBrainz's record of an album (its release group, with the date it first came out), by title
+const rgOf = (title, rgs, year) => { // the same title; else one the beginning of the other ("Before the Flood" / "…: Music From the Motion Picture")
+  const t = plain(title), y = +year || 0, all = (rgs || []).filter(r => !y || !(+String(r.date || "").slice(0, 4) > y + 1)); // never a record that came out after the copy's own year
+  const same = all.filter(r => plain(r.title) === t);
+  if (same.length > 1) { // two of the name (Miles Davis's "Dig": the 1956 album and a 1975 compilation): the year's, else the plain album, else the first
+    const yr = r => +String(r.date || "").slice(0, 4) || 9999;
+    return same.find(r => y && yr(r) === y) || same.slice().sort((a, b) => (a.extra || []).length - (b.extra || []).length || yr(a) - yr(b))[0];
+  }
+  return same[0] || all.find(r => { const g = plain(r.title); return g.length > 3 && t.length > 3 && (t.indexOf(g) === 0 || g.indexOf(t) === 0); });
+};
+const firstYear = (title, rgs, year) => { const g = rgOf(title, rgs, year); return (g && +String(g.date || "").slice(0, 4)) || 0; };
+// What kind of record (an artist page's Albums, EPs & singles, Live & sessions, Compilations), in this order:
+//   1. the house's own tag (Lyrion's release type): an EP tagged an EP; an untagged record or one tagged an album goes on
+//   2. MusicBrainz, when it knows this very record (rgOf): its Live and Compilation say so ("I Could Live in Hope" is no
+//      live album); its EP or single only for a record with no tag (a house filing EPs with its albums keeps them there)
+//   3. the streaming service's section for its own records ("Singles", "EPs"), when MusicBrainz has only a record whose
+//      title begins the same ("After Bach: Rondo" is no After Bach)
+//   4. the title: "Live at…", "(Live)", "Sessions", a date; "Greatest Hits", "Best of"; "EP"
+// tag: "", "album", "ep", "comp", "live"; rg: MusicBrainz's group (rgOf); exact: its title is this one's; section: the service's
+const recordKind = o => {
+  const tag = o.tag || "", title = o.title || "", sec = o.section || "";
+  if (tag && tag !== "album") return tag;
+  const named = /live/i.test(sec) ? "live" : /compil/i.test(sec) ? "comp" : singleGroup(sec) ? "ep" : "";
+  if (o.rg && (o.exact || !named)) { const extra = o.rg.extra || [];
+    return extra.indexOf("Live") >= 0 ? "live" : extra.indexOf("Compilation") >= 0 ? "comp" : !tag && /^(ep|single)$/i.test(o.rg.type || "") ? "ep" : "album"; }
+  if (named) return named;
+  if (/^\d{4}-\d\d-\d\d|^live\b|[(\[\u2013-]\s*live\b|\bsessions?\b|\bpeel\b/i.test(title)) return "live"; // "Live at…", "– Live in…", "(Live)": not "I Could Live in Hope"
+  if (/\b(best of|greatest hits|anthology|collection|singles|rarities|b-sides|early years)\b/i.test(title)) return "comp";
+  if (!tag && /\b(ep|single)\b/i.test(title)) return "ep";
+  return "album";
+};
 /* match: end */
 // this device's own settings (room, sorts, filters); under the old "dvs-" names until first saved again
 // where Soundsquatch is: "/" on its own port; inside Home Assistant (its sidebar, through ingress) a path of Home
@@ -342,32 +395,8 @@ function useLibrary(lib) {
 // an artist's shelves by kind, as MusicBrainz files their releases (else the title says): albums, EPs and singles, live
 // and sessions (with their Archive shows), compilations; one heading only when there is more than one kind
 const KINDS = [["album", "Albums"], ["ep", "EPs & singles"], ["live", "Live & sessions"], ["comp", "Compilations"]];
-// MusicBrainz's record of an album (its release group, with the date it first came out), by title
-const rgOf = (title, rgs, year) => { // the same title; else one the beginning of the other ("Before the Flood" / "…: Music From the Motion Picture")
-  const t = plain(title), y = +year || 0, all = (rgs || []).filter(r => !y || !(+String(r.date || "").slice(0, 4) > y + 1)); // never a record that came out after the copy's own year
-  const same = all.filter(r => plain(r.title) === t);
-  if (same.length > 1) { // two of the name (Miles Davis's "Dig": the 1956 album and a 1975 compilation): the year's, else the plain album, else the first
-    const yr = r => +String(r.date || "").slice(0, 4) || 9999;
-    return same.find(r => y && yr(r) === y) || same.slice().sort((a, b) => (a.extra || []).length - (b.extra || []).length || yr(a) - yr(b))[0];
-  }
-  return same[0] || all.find(r => { const g = plain(r.title); return g.length > 3 && t.length > 3 && (t.indexOf(g) === 0 || g.indexOf(t) === 0); });
-};
-const firstYear = (title, rgs, year) => { const g = rgOf(title, rgs, year); return (g && +String(g.date || "").slice(0, 4)) || 0; };
-// what kind of record: the house's own tag first (Lyrion's release type: an EP tagged an EP, an untagged record an album),
-// then MusicBrainz (live and compilations; its EPs only for records with no tag to go by), then the title
-function kindOf(a, rgs) {
-  const tag = a[0] && A.types ? A.types[a[0]] : "";
-  if (tag && tag !== "album") return tag;
-  const g = rgOf(a[1], rgs, a[3]);
-  if (g) { // MusicBrainz knows the record: its word goes ("I Could Live in Hope" is no live album)
-    const extra = g.extra || [];
-    return extra.indexOf("Live") >= 0 ? "live" : extra.indexOf("Compilation") >= 0 ? "comp" : !tag && /^(ep|single)$/i.test(g.type || "") ? "ep" : "album";
-  }
-  if (/^\d{4}-\d\d-\d\d|^live\b|[(\[\u2013-]\s*live\b|\bsessions?\b|\bpeel\b/i.test(a[1])) return "live"; // "Live at…", "– Live in…", "(Live)": not "I Could Live in Hope"
-  if (/\b(best of|greatest hits|anthology|collection|singles|rarities|b-sides|early years)\b/i.test(a[1])) return "comp";
-  if (!tag && /\b(ep|single)\b/i.test(a[1])) return "ep";
-  return "album";
-}
+// a record on the shelves' kind (the match block's recordKind)
+const kindOf = (a, rgs) => recordKind({ tag: a[0] && A.types ? A.types[a[0]] : "", rg: rgOf(a[1], rgs, a[3]), title: a[1] });
 // an artist's whole discography: the records on the shelves and theirs on Qobuz that aren't, one list per kind, each in
 // the order they first came out (MusicBrainz's date for the record, not the pressing's; else the shelves' year; Qobuz's
 // own with no date known go last). Items: { a } a record on the shelves, { q } one on Qobuz, with y its year
@@ -380,12 +409,10 @@ function discItems(mine, p, also) {
   const latin = !otherScript(who) && !mine.some(a => otherScript(a[1]));
   mine.forEach(a => out[kindOf(a, p.rgs)].push({ a, y: firstYear(a[1], p.rgs, a[3]) || a[3] || 0 }));
   ((p.qobuz && p.qobuz.releases) || []).forEach(r => {
-    const grp = r.group || "", single = singleGroup(grp);
+    const grp = r.group || "";
     if (serviceOwned(seen, r.album, grp, who) || (latin && otherScript(r.album))) return; // on the shelves already, or another edition of one Qobuz has listed, or a namesake's
     seen.add(recordKey(r.album, who));
-    const g = rgOf(r.album, p.rgs), exact = g && plain(g.title) === plain(r.album);
-    const named = /live/i.test(grp) ? "live" : /compil/i.test(grp) ? "comp" : single ? "ep" : "";
-    const k = g && (exact || !named) ? kindOf([0, r.album], p.rgs) : named || kindOf([0, r.album], p.rgs); // MusicBrainz's word for this very record, else the service's section
+    const g = rgOf(r.album, p.rgs), k = recordKind({ rg: g, exact: g && plain(g.title) === plain(r.album), section: grp, title: r.album });
     out[k].push({ q: r, y: firstYear(r.album, p.rgs) });
   });
   Object.keys(out).forEach(k => out[k].sort((x, y) => (x.y || 9999) - (y.y || 9999)));
@@ -656,13 +683,7 @@ const timeLeft = m => m < 45 ? "under an hour" : m < 150 ? "an hour or two" : m 
 function nowArtist() { const t = curTrack(); return t && t.artist ? splitArtist(t.artist) : ""; }
 // the artist a credit is by: "A feat. B" is A's; "A & B", "A, B", "A and B" is A's only when A is on the shelves, as
 // "City and Colour", "Iron & Wine" and "Mumford & Sons" are one artist each
-function splitArtist(s) {
-  if (onShelves(s)) return s;
-  const lead = s.split(/\s+(?:feat\.?|ft\.?|featuring)\s+/i)[0].trim() || s;
-  if (onShelves(lead)) return lead;
-  const first = lead.split(/\s+(?:with|&|and|x|vs\.?)\s+|\s*[,;\/]\s*/i)[0].trim();
-  return first && first !== lead && onShelves(first) ? first : lead;
-}
+const splitArtist = s => creditArtist(s, onShelves); // the match block's rule
 function drawDiscover(el) {
   if (magOn()) return VIEWS.front(el);
   const h = A.home || { rotation: [], back: [], rediscover: [], connections: [], beyond: [], decade_albums: [] };

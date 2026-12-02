@@ -607,5 +607,559 @@
       "เธอทั้งนั้น (feat. Bad Boy)",
       true
     ]
-  ]
+  ],
+  "bare": [
+    [
+      "Reckoning - Deluxe Edition",
+      "Reckoning"
+    ],
+    [
+      "Either/Or: Expanded Edition",
+      "Either/Or"
+    ],
+    [
+      "Orphans: Brawlers, Bawlers & Bastards",
+      "Orphans: Brawlers, Bawlers & Bastards"
+    ],
+    [
+      "Young Team Deluxe",
+      "Young Team"
+    ],
+    [
+      "Young Team - 2008 Remaster",
+      "Young Team"
+    ],
+    [
+      "Mogwai Young Team (Remastered)",
+      "Mogwai Young Team"
+    ],
+    [
+      "Happy Anniversary",
+      "Happy Anniversary"
+    ],
+    [
+      "Bonus Army",
+      "Bonus Army"
+    ],
+    [
+      "Dark Side Of The Moon - 30th Anniversary SACD",
+      "Dark Side Of The Moon"
+    ],
+    [
+      "Wish You Were Here 2011 Remaster",
+      "Wish You Were Here"
+    ],
+    [
+      "The Remasters",
+      "The Remasters"
+    ],
+    [
+      "Deluxe",
+      "Deluxe"
+    ],
+    [
+      "Blood Bank EP (10th Anniversary Edition)",
+      "Blood Bank EP"
+    ],
+    [
+      "Led Zeppelin IV (HD Remastered Deluxe Edition) (Deluxe Edition)",
+      "Led Zeppelin IV"
+    ],
+    [
+      "( )",
+      "( )"
+    ],
+    [
+      "(2011 Remaster)",
+      "(2011 Remaster)"
+    ],
+    [
+      "Ys - 2010 Remaster",
+      "Ys"
+    ],
+    [
+      "Wish You Were Here: Collector’s Edition",
+      "Wish You Were Here"
+    ],
+    [
+      "Hi-Fi Rush",
+      "Hi-Fi Rush"
+    ],
+    [
+      "Kid A Mnesia: Hi-Res",
+      "Kid A Mnesia"
+    ],
+    [
+      "Live - Version 2",
+      "Live"
+    ],
+    [
+      "Ágætis byrjun – 20th Anniversary Deluxe",
+      "Ágætis byrjun"
+    ],
+    [
+      null,
+      ""
+    ]
+  ],
+  "is_edition": [
+    [
+      "Boxer (Remastered)",
+      true
+    ],
+    [
+      "American Football (25th Anniversary Edition)",
+      true
+    ],
+    [
+      "American Football",
+      false
+    ],
+    [
+      "Animals (2018 Remix)",
+      false
+    ],
+    [
+      "The Remasters",
+      false
+    ]
+  ],
+  "credit_parts": [
+    [
+      "A feat. B & C, D x E vs. F",
+      [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F"
+      ]
+    ],
+    [
+      "Iron & Wine",
+      [
+        "Iron",
+        "Wine"
+      ]
+    ],
+    [
+      "Malcolm X",
+      [
+        "Malcolm X"
+      ]
+    ],
+    [
+      "AC/DC",
+      [
+        "AC",
+        "DC"
+      ]
+    ],
+    [
+      "Bon Iver with Aaron Dessner",
+      [
+        "Bon Iver",
+        "Aaron Dessner"
+      ]
+    ],
+    [
+      "",
+      []
+    ],
+    [
+      "Ana Moura  ft.  Prince",
+      [
+        "Ana Moura",
+        "Prince"
+      ]
+    ]
+  ],
+  "credit_artist": {
+    "_": "[credit, the artists on the shelves, the artist it's by]",
+    "cases": [
+      [
+        "City and Colour",
+        [
+          "City and Colour"
+        ],
+        "City and Colour"
+      ],
+      [
+        "Iron & Wine",
+        [],
+        "Iron & Wine"
+      ],
+      [
+        "Bon Iver & Aaron Dessner",
+        [
+          "Bon Iver"
+        ],
+        "Bon Iver"
+      ],
+      [
+        "Bon Iver & Aaron Dessner",
+        [],
+        "Bon Iver & Aaron Dessner"
+      ],
+      [
+        "Mumford & Sons feat. Baaba Maal",
+        [
+          "Mumford & Sons"
+        ],
+        "Mumford & Sons"
+      ],
+      [
+        "Beyoncé feat. Jay-Z",
+        [],
+        "Beyoncé"
+      ],
+      [
+        "Simon & Garfunkel",
+        [
+          "Simon & Garfunkel",
+          "Paul Simon"
+        ],
+        "Simon & Garfunkel"
+      ],
+      [
+        "A, B",
+        [
+          "A"
+        ],
+        "A"
+      ],
+      [
+        "  ",
+        [],
+        ""
+      ]
+    ]
+  },
+  "kinds": {
+    "_": "An artist page's sections (the app's recordKind, with rgOf): [title, year, the house's tag, the service's section, MusicBrainz's groups, the kind]. App only: the server sorts no records into sections.",
+    "cases": [
+      [
+        "Dig",
+        1956,
+        "",
+        "",
+        [
+          {
+            "title": "Dig",
+            "date": "1975",
+            "type": "Album",
+            "extra": [
+              "Compilation"
+            ]
+          },
+          {
+            "title": "Dig",
+            "date": "1956-01",
+            "type": "Album",
+            "extra": []
+          }
+        ],
+        "album"
+      ],
+      [
+        "Dig",
+        0,
+        "",
+        "",
+        [
+          {
+            "title": "Dig",
+            "date": "1975",
+            "type": "Album",
+            "extra": [
+              "Compilation"
+            ]
+          },
+          {
+            "title": "Dig",
+            "date": "1956-01",
+            "type": "Album",
+            "extra": []
+          }
+        ],
+        "album"
+      ],
+      [
+        "Dig",
+        1975,
+        "",
+        "",
+        [
+          {
+            "title": "Dig",
+            "date": "1975",
+            "type": "Album",
+            "extra": [
+              "Compilation"
+            ]
+          },
+          {
+            "title": "Dig",
+            "date": "1956-01",
+            "type": "Album",
+            "extra": []
+          }
+        ],
+        "comp"
+      ],
+      [
+        "Wish You Were Here",
+        1975,
+        "",
+        "",
+        [
+          {
+            "title": "Wish You Were Here",
+            "date": "2013",
+            "type": "Album",
+            "extra": [
+              "Compilation"
+            ]
+          },
+          {
+            "title": "Wish You Were Here",
+            "date": "1975-09-12",
+            "type": "Album",
+            "extra": []
+          }
+        ],
+        "album"
+      ],
+      [
+        "Blood Bank",
+        2009,
+        "ep",
+        "",
+        [],
+        "ep"
+      ],
+      [
+        "Blood Bank",
+        2009,
+        "album",
+        "",
+        [
+          {
+            "title": "Blood Bank",
+            "date": "2009",
+            "type": "EP",
+            "extra": []
+          }
+        ],
+        "album"
+      ],
+      [
+        "Blood Bank",
+        2009,
+        "",
+        "",
+        [
+          {
+            "title": "Blood Bank",
+            "date": "2009",
+            "type": "EP",
+            "extra": []
+          }
+        ],
+        "ep"
+      ],
+      [
+        "Blood Bank EP",
+        2009,
+        "",
+        "",
+        [],
+        "ep"
+      ],
+      [
+        "Blood Bank EP",
+        2009,
+        "album",
+        "",
+        [],
+        "album"
+      ],
+      [
+        "I Could Live in Hope",
+        1994,
+        "",
+        "",
+        [],
+        "album"
+      ],
+      [
+        "Live at Leeds",
+        1970,
+        "",
+        "",
+        [],
+        "live"
+      ],
+      [
+        "Paris (Live)",
+        1993,
+        "",
+        "Albums",
+        [],
+        "live"
+      ],
+      [
+        "1997-05-09: Paradiso",
+        0,
+        "",
+        "",
+        [],
+        "live"
+      ],
+      [
+        "The Peel Sessions",
+        0,
+        "",
+        "",
+        [],
+        "live"
+      ],
+      [
+        "Greatest Hits",
+        0,
+        "",
+        "",
+        [],
+        "comp"
+      ],
+      [
+        "Kid A",
+        2000,
+        "live",
+        "",
+        [],
+        "live"
+      ],
+      [
+        "After Bach: Rondo (2018)",
+        0,
+        "",
+        "Singles",
+        [
+          {
+            "title": "After Bach",
+            "date": "2018-03-09",
+            "type": "Album",
+            "extra": []
+          }
+        ],
+        "ep"
+      ],
+      [
+        "After Bach",
+        0,
+        "",
+        "Albums",
+        [
+          {
+            "title": "After Bach",
+            "date": "2018-03-09",
+            "type": "Album",
+            "extra": []
+          }
+        ],
+        "album"
+      ],
+      [
+        "Together",
+        0,
+        "",
+        "Albums",
+        [
+          {
+            "title": "(together)",
+            "date": "2011-11-22",
+            "type": "EP",
+            "extra": []
+          }
+        ],
+        "ep"
+      ],
+      [
+        "Rock 'N Soul, Part 1",
+        0,
+        "",
+        "Albums",
+        [
+          {
+            "title": "Rock'n Soul Part1",
+            "date": "2011",
+            "type": "Album",
+            "extra": [
+              "Compilation"
+            ]
+          }
+        ],
+        "comp"
+      ],
+      [
+        "Throw Down Your Heart: Tales from The Acoustic Planet, Vol.3 - Africa Sessions",
+        0,
+        "",
+        "Albums",
+        [
+          {
+            "title": "Throw Down Your Heart: Tales From the Acoustic Planet, Volume 3: Africa Sessions",
+            "date": "2009",
+            "type": "Album",
+            "extra": []
+          }
+        ],
+        "album"
+      ],
+      [
+        "A Night at the Hall",
+        1959,
+        "",
+        "",
+        [
+          {
+            "title": "A Night at the Hall",
+            "date": "1959",
+            "type": "Album",
+            "extra": [
+              "Live"
+            ]
+          },
+          {
+            "title": "A Night at the Hall (Legacy Edition)",
+            "date": "2009",
+            "type": "Album",
+            "extra": [
+              "Compilation"
+            ]
+          }
+        ],
+        "live"
+      ],
+      [
+        "Before the Flood",
+        1974,
+        "",
+        "",
+        [
+          {
+            "title": "Before the Flood: Music From the Motion Picture",
+            "date": "1974",
+            "type": "Album",
+            "extra": [
+              "Live"
+            ]
+          }
+        ],
+        "live"
+      ]
+    ]
+  }
 }

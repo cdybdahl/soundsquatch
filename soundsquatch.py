@@ -604,8 +604,7 @@ def qobuz_has(artist, title):
     """Whether Qobuz has a record (by that artist, or the first of those named, of that title whatever the edition or
     however its subtitle is set): True, False, or None when it couldn't be asked."""
     names = [re.sub(r"\s*\(\d+\)$", "", n).strip() for n in re.split(r",\s*", artist or "") if n.strip()] or [""]
-    edition = r"\s*(?:[-\u2013:]\s*)?(?:\d{2,4}\s*)?(?:(?:super\s+)?deluxe|remaster(?:ed)?|expanded|anniversary|reissue)\b.*$"
-    tidy = lambda t: lms_qobuz.plain(re.sub(edition, "", re.sub(r"[(\[]", " ", re.sub(r"[)\]]", " ", t or "")), flags=re.I)) or lms_qobuz.plain(t or "")
+    tidy = lambda t: lms_qobuz.plain(match.bare(t)) or lms_qobuz.plain(t or "")  # whatever the edition (match.py)
     want = tidy(title)
     same_t = lambda t: t == want or (min(len(t), len(want)) > 3 and (t.startswith(want) or want.startswith(t)))
     same_a = lambda a: any(lms_qobuz.same_name(a, n) or (loose_artist(a) and loose_artist(n) and (loose_artist(a) in loose_artist(n) or loose_artist(n) in loose_artist(a))) for n in names)
@@ -1433,14 +1432,11 @@ def genres_file():
     return {"genres": names, "albums": out}
 
 
-EDITION = r"\b(remaster(ed)?|deluxe|edition|anniversary|expanded|reissue|bonus|version|legacy|collector'?s)\b"
-
-
 def fold(artist, album):
     """Versions of one album as one: "Mogwai Young Team (Remastered)", "Young Team (Deluxe Edition)" and "Young Team - 2008
     Remaster" are all Young Team (the artist's name before the title, editions and remasters set aside)."""
     t = re.sub(r"^\s*" + re.escape(artist) + r"\s*[-:–]?\s+", "", album, flags=re.I) or album
-    t = re.sub(r"\s+[-–]\s+[^-–]*" + EDITION + r".*$", "", t, flags=re.I)  # "Young Team - 2008 Remaster"; a colon is the title's own ("Orphans: Brawlers…")
+    t = match.bare(t)  # "Young Team - 2008 Remaster", "Young Team (Deluxe Edition)"; "Orphans: Brawlers…" is the title's own (match.py)
     return copies(artist, t) if copies("", t).strip("|") else copies(artist, album)
 
 
@@ -1452,12 +1448,12 @@ def fold_keys(entries):
         groups.setdefault(fold(e[2], e[1]), []).append(e)
     out = {}
     for k, es in groups.items():
-        years = sorted({e[3] for e in es if e[3] and not re.search(EDITION, e[1], re.I)})
+        years = sorted({e[3] for e in es if e[3] and not match.is_edition(e[1])})
         for e in es:
             if len(years) < 2:
                 out[e[0]] = k
             else:
-                y = e[3] if e[3] in years and not re.search(EDITION, e[1], re.I) else years[0]
+                y = e[3] if e[3] in years and not match.is_edition(e[1]) else years[0]
                 out[e[0]] = f"{k}|{y}"
     return out
 
@@ -1723,7 +1719,6 @@ def missing_albums():
     return [dict(zip(("k", "artist", "title", "year", "art", "source", "gone"), r)) for r in rows if r[0] not in here]
 
 
-EDITION_WORDS = re.compile(r"\s*(?:[-\u2013\u2014:/]|\bthe\b)?\s*[(\[]?\s*(?:\d{2,4}\s*)?(?:(?:super\s+)?deluxe|remaster(?:ed)?|expanded|anniversary|collector'?s|special|legacy|definitive|bonus|reissue|hi-?res|edition|version)\b.*$", re.I)
 
 
 def repair_options(req):
@@ -1734,12 +1729,12 @@ def repair_options(req):
     if not row or not svc():
         return {"options": []}
     artist, title, year = row
-    bare = EDITION_WORDS.sub("", title) or title
+    bare = match.bare(title)
     want, term = lms_qobuz.plain(bare), f"{artist} {bare}".strip()[:120]
     player = req.get("player") if lms_qobuz.PLAYER.match(req.get("player") or "") else PLAYER
     out = []
     for i, (a, t, cover) in enumerate(svc().search(term, player)):
-        if lms_qobuz.plain(EDITION_WORDS.sub("", t) or t) == want and lms_qobuz.same_name(a, artist):
+        if lms_qobuz.plain(match.bare(t)) == want and lms_qobuz.same_name(a, artist):
             out.append({"i": i, "artist": a, "album": t, "cover": cover, "term": term})
     return {"artist": artist, "title": title, "year": year, "service": svc().label, "options": out[:4]}
 
@@ -2513,12 +2508,9 @@ def split_artists(s):
     with lib_lock:
         if key(s) in library["artists"]:
             return [s]
-    lead = re.split(r"\s+(?:feat\.?|ft\.?|featuring)\s+", s, flags=re.I)[0].strip() or s  # "A feat. B": A's, always
-    first = re.split(r"\s+(?:with|&|and|x|vs\.?)\s+|\s*[,;/]\s*", lead, flags=re.I)[0].strip()
-    with lib_lock:  # "A & B", "A, B": A's only when A is on the shelves ("City and Colour", "Iron & Wine" are one artist)
-        if first and first != lead and key(first) in library["artists"] and key(lead) not in library["artists"]:
-            return [first]
-    return [lead]
+    with lib_lock:
+        names = set(library["artists"])
+    return [match.credit_artist(s, lambda n: key(n) in names)]  # "A feat. B": A's; "A & B" A's when A is on the shelves (match.py)
 
 
 # ───────────────────────── keys moved to match.py's (once) ─────────────────────────
@@ -2619,7 +2611,7 @@ def about_another(review, artist, title=""):
     makers = re.findall(r"\b(?:album|EP|LP|record|single|compilation|soundtrack|mixtape|box set)\s+by\s+(.{0,90})", text)
     if not makers:
         return False
-    first = re.sub(r"^the", "", plain(re.split(r"\s*(?:,|&|/| and | feat\.? | with )\s*", artist)[0]))
+    first = re.sub(r"^the", "", plain((match.credit_parts(artist) or [""])[0]))
     if any(first and first in plain(m) or "of the same name" in m for m in makers):
         return False
     untitled = re.sub(re.escape(re.sub(r"\s*[(\[].*$", "", title).strip()), " ", text, flags=re.I) if title.strip() else text
@@ -3953,7 +3945,7 @@ def kexp_performer_matches(performer, name):
     performer = re.sub(r"\s*\[[^\]]*\]\s*$", "", performer or "").strip()
     if lms_qobuz.same_name(performer, name):
         return True
-    return any(lms_qobuz.same_name(part, name) for part in re.split(r"\s+(?:and|with|\+|x|feat\.?|featuring)\s+|\s*,\s*", performer, flags=re.I) if part)
+    return any(lms_qobuz.same_name(part, name) for part in match.credit_parts(performer))
 
 
 def kexp_find(name):

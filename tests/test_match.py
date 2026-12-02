@@ -74,6 +74,14 @@ class Cases(unittest.TestCase):
             self.assertEqual(match.title_word(s), want, f"title_word({s!r})")
         for s, want in CASES["loose"]:
             self.assertEqual(match.loose(s), want, f"loose({s!r})")
+        for s, want in CASES["bare"]:
+            self.assertEqual(match.bare(s), want, f"bare({s!r})")
+        for s, want in CASES["is_edition"]:
+            self.assertEqual(match.is_edition(s), want, f"is_edition({s!r})")
+        for s, want in CASES["credit_parts"]:
+            self.assertEqual(match.credit_parts(s), want, f"credit_parts({s!r})")
+        for s, known, want in CASES["credit_artist"]["cases"]:
+            self.assertEqual(match.credit_artist(s, lambda n: n in known), want, f"credit_artist({s!r}, {known})")
 
     @unittest.skipUnless(os.path.exists(JSC), "JavaScriptCore's jsc is not on this machine")
     def test_app(self):
@@ -81,6 +89,10 @@ class Cases(unittest.TestCase):
           const r = { plain: DATA.plain.map(c => plain(c[0])), copies: DATA.copies.map(c => copiesKey(c[0], c[1])),
                       title_word: DATA.title_word.map(c => trackWord(c[0])), loose: DATA.loose.map(c => loose(c[0])),
                       other_script: DATA.other_script.map(c => otherScript(c[0])),
+                      bare: DATA.bare.map(c => bare(c[0])), is_edition: DATA.is_edition.map(c => isEdition(c[0])),
+                      credit_parts: DATA.credit_parts.map(c => creditParts(c[0])),
+                      credit_artist: DATA.credit_artist.cases.map(c => creditArtist(c[0], n => c[1].indexOf(n) >= 0)),
+                      kinds: DATA.kinds.cases.map(c => { const g = rgOf(c[0], c[4], c[1]); return recordKind({ tag: c[2], rg: g, exact: g && plain(g.title) === plain(c[0]), section: c[3], title: c[0] }); }),
                       records: DATA.records.cases.map(c => { const seen = new Set(); c[0].forEach(x => shelfKeys(x[0], x[1], c[1]).forEach(k => seen.add(k)));
                                                              return serviceOwned(seen, c[2][0], c[2][1], c[1]); }) };
           print(JSON.stringify(r));""", CASES)
@@ -92,6 +104,13 @@ class Cases(unittest.TestCase):
             self.assertEqual(got["title_word"][i], want, f"app trackWord({s!r})")
         for i, (s, want) in enumerate(CASES["loose"]):
             self.assertEqual(got["loose"][i], want, f"app loose({s!r})")
+        for name in ("bare", "is_edition", "credit_parts"):
+            for i, (s, want) in enumerate(CASES[name]):
+                self.assertEqual(got[name][i], want, f"app {name}({s!r})")
+        for i, (s, known, want) in enumerate(CASES["credit_artist"]["cases"]):
+            self.assertEqual(got["credit_artist"][i], want, f"app creditArtist({s!r}, {known})")
+        for i, (title, year, tag, section, rgs, want) in enumerate(CASES["kinds"]["cases"]):
+            self.assertEqual(got["kinds"][i], want, f"app recordKind {title!r} ({year}, tag {tag!r}, section {section!r})")
         for i, (s, want) in enumerate(CASES["other_script"]):
             self.assertEqual(got["other_script"][i], want, f"app otherScript({s!r})")
         for i, (shelf, who, svc, want) in enumerate(CASES["records"]["cases"]):
@@ -107,10 +126,12 @@ class BothHalves(unittest.TestCase):
         # with accents to come off, and the whole of each string's journey: x, then x set inside a word and an aside
         samples = [f"a{c}b" for c in chars] + [f"{c}" for c in chars[:0x800]] + ["é", "ö", "Å", "i̇", "Ǆ", "ǅ", "ẞ", "İstanbul", "ΣΊΣΥΦΟΣ"]
         got = run_js("""
-          print(JSON.stringify(DATA.map(s => [plain(s), copiesKey(s, "x" + s + " (y)"), trackWord(s), loose(s)])));""", samples)
+          print(JSON.stringify(DATA.map(s => [plain(s), copiesKey(s, "x" + s + " (y)"), trackWord(s), loose(s),
+            bare("Ab" + s + " - Deluxe" + s), bare("Ab:" + s + "Remaster"), isEdition(s + "deluxe"), creditParts("A" + s + " feat. B" + s + "& C")])));""", samples)
         wrong = []
         for s, g in zip(samples, got):
-            want = [match.plain(s), match.copies(s, "x" + s + " (y)"), match.title_word(s), match.loose(s)]
+            want = [match.plain(s), match.copies(s, "x" + s + " (y)"), match.title_word(s), match.loose(s),
+                    match.bare("Ab" + s + " - Deluxe" + s), match.bare("Ab:" + s + "Remaster"), match.is_edition(s + "deluxe"), match.credit_parts("A" + s + " feat. B" + s + "& C")]
             if g != want:
                 wrong.append(f"U+{ord(s[1] if len(s) == 3 else s[0]):04X} {s!r}: app {g}, server {want}")
         self.maxDiff = None; self.assertEqual(wrong[:40], [], f"{len(wrong)} strings the halves disagree on")
