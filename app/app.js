@@ -342,10 +342,13 @@ function discItems(mine, p, also) {
   mine.concat(also || []).forEach(a => { const k = lead(a); if (k) seen.add(k); });
   mine.forEach(a => out[kindOf(a, p.rgs)].push({ a, y: firstYear(a[1], p.rgs, a[3]) || a[3] || 0 }));
   ((p.qobuz && p.qobuz.releases) || []).forEach(r => {
-    if (seen.has(same(r.album)) || seen.has(base(r.album))) return; // on the shelves already, or another edition of one Qobuz has listed
+    const grp = r.group || "", single = /\b(ep|single)/i.test(grp);
+    // on the shelves already, or another edition of one Qobuz has listed; a subtitle folds only an album ("After Bach: Rondo", a single, isn't After Bach)
+    if (seen.has(same(r.album)) || (!single && seen.has(base(r.album)))) return;
     seen.add(same(r.album));
-    const g = rgOf(r.album, p.rgs), grp = r.group || "";
-    const k = g ? kindOf([0, r.album], p.rgs) : /live/i.test(grp) ? "live" : /compil/i.test(grp) ? "comp" : /\b(ep|single)/i.test(grp) ? "ep" : kindOf([0, r.album], p.rgs);
+    const g = rgOf(r.album, p.rgs), exact = g && plain(g.title) === plain(r.album);
+    const named = /live/i.test(grp) ? "live" : /compil/i.test(grp) ? "comp" : single ? "ep" : "";
+    const k = g && (exact || !named) ? kindOf([0, r.album], p.rgs) : named || kindOf([0, r.album], p.rgs); // MusicBrainz's word for this very record, else the service's section
     out[k].push({ q: r, y: firstYear(r.album, p.rgs) });
   });
   Object.keys(out).forEach(k => out[k].sort((x, y) => (x.y || 9999) - (y.y || 9999)));
