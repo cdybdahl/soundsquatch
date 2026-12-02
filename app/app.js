@@ -331,12 +331,13 @@ function discItems(mine, p, also) {
   const who = plain((p.qobuz && p.qobuz.name) || p.name || ""), out = { album: [], ep: [], live: [], comp: [] };
   // one record whatever the edition: "Mogwai Young Team" is Young Team, "Either/Or: Expanded Edition" and "Reckoning - Deluxe Edition" the records themselves
   const EDITION = /\s*(?:[-\u2013\u2014:\/]|\bthe\b)?\s*(?:\d{2,4}\s*)?(?:(?:super\s+)?deluxe|remaster(?:ed)?|expanded|anniversary|collector'?s|special\s+edition|legacy\s+edition|bonus|reissue|definitive)\b.*$/i;
-  const same = t => { const k = plain(String(t).replace(EDITION, "") || t); return who && k.length > who.length + 3 && k.indexOf(who) === 0 ? k.slice(who.length) : k; };
+  const vol = t => String(t).replace(/\bvol(?:ume)?\b\.?\s*/gi, "vol ").replace(/\b(?:part|pt)\b\.?\s*/gi, "pt "); // "Volume 1" is "Vol.1", "Part II" "Pt. II"
+  const same = t => { t = vol(t); const k = plain(String(t).replace(EDITION, "") || t); return who && k.length > who.length + 3 && k.indexOf(who) === 0 ? k.slice(who.length) : k; };
   // and the shelves' "Native Sense" is the service's "Native Sense: The New Duets (1997)": a subtitle the tags left off (not a "Vol. 2" or "Part II")
   const base = t => { const m = String(t).match(/^(.{5,}?)\s*(?:[:(\[]|\s[-\u2013\u2014]\s)\s*(.*)$/); return m && !/\b(vol|volume|part|pt|disc|cd|book|chapter|act|[ivx]+|\d{1,2})\b/i.test(m[2]) ? same(m[1]) : "\u0000"; };
   const seen = new Set(mine.concat(also || []).map(a => same(a[1]))); // the albums they appear on are the house's too: listed under Appears on, never as the service's
   // and the shelves' "Metheny Mehldau Quartet" (by Pat Metheny, Brad Mehldau) is the service's "Quartet (2007)": a title led by its own artists' names
-  const lead = a => { const names = new Set(norm(`${a[2] || ""} ${(p.qobuz && p.qobuz.name) || p.name || ""}`).split(/[^a-z0-9]+/)), w = norm(String(a[1]).replace(/[(\[].*?[)\]]/g, "")).split(/[^a-z0-9]+/).filter(Boolean);
+  const lead = a => { const names = new Set(norm(`${a[2] || ""} ${(p.qobuz && p.qobuz.name) || p.name || ""}`).split(/[^a-z0-9]+/)), w = norm(vol(a[1]).replace(/[(\[].*?[)\]]/g, "")).split(/[^a-z0-9]+/).filter(Boolean);
     let i = 0; while (i < w.length - 1 && names.has(w[i])) i++; const k = plain(w.slice(i).join(" ")); return i && !names.has(w[i]) && k.length > 3 ? k : ""; };
   mine.concat(also || []).forEach(a => { const k = lead(a); if (k) seen.add(k); });
   mine.forEach(a => out[kindOf(a, p.rgs)].push({ a, y: firstYear(a[1], p.rgs, a[3]) || a[3] || 0 }));
