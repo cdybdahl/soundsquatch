@@ -14,6 +14,16 @@
 <link rel="manifest" href="manifest.json">
 <title>Soundsquatch</title>
 <link rel="stylesheet" href="app.css">
+<script>
+// what the first page needs, asked for now, while the app's script is still on its way and being read (app.js api()
+// and loadLibrary() take these up once): on a slow phone that is most of the wait
+window.SQ_EARLY = {};
+(function () {
+  var want = ["settings", "library", "marks", "focuses", "stations", "missing"];
+  if (!location.hash || location.hash === "#/") want.push("home", "cover", "explored");
+  try { want.forEach(function (w) { SQ_EARLY["/api/" + w] = fetch("api/" + w); }); } catch (e) {}
+})();
+</script>
 </head>
 <body>
 <nav id="rail">
@@ -28,7 +38,7 @@
   <a href="#/lms" data-tab="lms"><i data-icon="apps"></i><span>Lyrion</span></a>
   <a href="#/settings" data-tab="settings" class="rail-settings"><i data-icon="gear"></i><span>Settings</span></a>
 </nav>
-<main id="main"></main>
+<main id="main"><div class="loading"><img class="load-logo" src="logo.png" alt=""><div class="mast-name"><span>Sound<em>squatch</em></span></div><p>Taking the records off the shelves&hellip;</p></div></main>
 <footer id="bar"></footer>
 <section id="np" hidden></section>
 <div id="sheet" hidden></div>

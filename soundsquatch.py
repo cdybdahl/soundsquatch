@@ -7315,8 +7315,13 @@ class Handler(BaseHTTPRequestHandler):
                                        spins=[x for x in kv_get("tt_spins", []) or [] if x["id"] == rid][-10:]))
             name = url.path.lstrip("/")
             if "/" not in name and os.path.splitext(name)[1] in STATIC and os.path.exists(os.path.join(APP, name)):
-                with open(os.path.join(APP, name), "rb") as f:
-                    return self.reply(f.read(), STATIC[os.path.splitext(name)[1]], "max-age=31536000, immutable" if "v" in qs else "no-cache")
+                path = os.path.join(APP, name)
+                st = os.stat(path)
+                tag = f'"{int(st.st_mtime)}-{st.st_size}"'  # asked again each time, but a phone that has it already (the logo, the fonts) gets "unchanged", not the file
+                if self.headers.get("If-None-Match") == tag:
+                    return self.reply(b"", etag=tag)
+                with open(path, "rb") as f:
+                    return self.reply(f.read(), STATIC[os.path.splitext(name)[1]], "max-age=31536000, immutable" if "v" in qs else "no-cache", etag=tag)
             m = re.match(r"^/cover/([0-9a-f-]{1,40})/(\d+)\.jpg$", url.path)
             if m and int(m.group(2)) in COVER_SIZES:
                 try:

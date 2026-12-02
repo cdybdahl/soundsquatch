@@ -194,11 +194,18 @@ const device = { get: (k, d) => store.get("sq-dev-" + k, d), set: (k, v) => stor
 const A = { cfg: null, marks: { album: {}, track: {}, artist: {} }, npTab: store.get("sq-np-tab", "next"), albums: [], byId: new Map(), artists: [], byArtist: new Map(), artistInfo: new Map(), genres: [], rooms: [], room: store.get("sq-room", ""),
   st: null, stAt: 0, curKey: "\u0000", profiles: new Map(), views: new Map(), home: null, homeAt: 0 };
 
+// a reply index.html asked for before the script was read, taken up once (never a second time: it would be stale)
+function early(path) {
+  const e = window.SQ_EARLY, got = e && e[path];
+  if (!got) return null;
+  delete e[path];
+  return got.catch(() => fetch(path));
+}
 function api(path, body, again) {
   const headers = { "Content-Type": "application/json" }, pin = store.get("sq-pin", "");
   if (pin) headers["X-Soundsquatch-PIN"] = pin;
   const opts = body ? { method: "POST", headers: headers, body: JSON.stringify(body) } : {};
-  return fetch(path, opts).then(r => {
+  return ((!body && !again && early(path)) || fetch(path, opts)).then(r => {
     if (r.status === 403 && body) return askPin(again).then(() => api(path, body, true)); // the house's PIN, asked once on this device
     if (r.status === 503 && !body && (again || 0) < 6) return new Promise(ok => setTimeout(ok, 3000)).then(() => api(path, body, (again || 0) + 1)); // the server just started: asked again shortly
     if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
@@ -344,7 +351,7 @@ function tint(img, el) {
 // an album: [id, album, artist, year, artwork, rank (0 newest), quality, artist id, [genres]]
 // the shelves, read again only when they changed (the server's tag for them differs); a page kept open picks them up too
 function loadLibrary() {
-  return fetch("/api/library").then(r => {
+  return (early("/api/library") || fetch("/api/library")).then(r => {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const tag = r.headers.get("ETag");
     if (tag && tag === A.libTag && A.albums.length) return false;
