@@ -1,7 +1,7 @@
 """The one-time move of stored keys to match.py's (move_keys): what was kept under an accented album's old key (its
 genres, credits, review, place on the Gone list, heart and stars) and an accented song's (heart and stars) is found
 under the new key afterwards; a plain-ASCII album's rows are left exactly as they were; where the new key already
-holds something it stays; and it happens once.
+holds something it stays; the Gone list's watch is left with no orphan to call gone; and it happens once.
 
 Run: python3 tests/test_fold_keys.py (check.py runs it too)."""
 import json
@@ -64,6 +64,15 @@ class FoldKeys(unittest.TestCase):
         ss.move_keys()
         with ss.db() as c:
             self.assertEqual(json.loads(c.execute("select genres from album_genres where k = ?", (self.new_sigur,)).fetchone()[0]), ["Ambient"])
+
+    def test_gone_list_has_no_orphan(self):
+        # the shelves read just before the move: a streamed album's row under both keys; the old one would turn up "gone"
+        with ss.db_lock, ss.db() as c:
+            for k in (self.old_sigur, self.new_sigur):
+                c.execute("insert into shelf_seen (k, artist, title, year, art, source, last, gone) values (?,?,?,?,?,?,?,0)", (k, "Sigur Rós", "Ágætis Byrjun", 1999, "", "qobuz", 1))
+        ss.move_keys()
+        with ss.db() as c:
+            self.assertEqual(sorted(k for (k,) in c.execute("select k from shelf_seen")), [self.new_sigur])
 
     def test_waits_for_the_shelves(self):
         ss.library["albums"] = []

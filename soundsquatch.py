@@ -2564,6 +2564,9 @@ def move_keys():
     with db_lock, db() as c:
         for table in ("album_genres", "credits", "albums", "shelf_seen"):
             moved += c.executemany(f"update or ignore {table} set k = ? where k = ?", [(n, o) for o, n in moves.items()]).rowcount
+        # the shelves were read (under the new keys) just before this: a streamed album's row on the Gone list's watch is
+        # there twice, and the old one, never seen again, would be counted gone in six hours: it goes
+        c.executemany("delete from shelf_seen where k = ? and exists (select 1 from shelf_seen where k = ?)", [(o, n) for o, n in moves.items()])
         moved += c.executemany("update or ignore marks set k = ? where kind = 'album' and k = ?", [(n, o) for o, n in moves.items()]).rowcount
         moved += c.executemany("update or ignore marks set k = ? where kind = 'track' and k = ?", [(n, o) for o, n in song_moves.items()]).rowcount
     kv_set("keys-folded", {"at": time.time(), "albums": len(moves), "songs": len(song_moves), "moved": moved})
