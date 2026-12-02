@@ -361,7 +361,7 @@ function loadLibrary() {
 function freshShelves() {
   if (document.hidden) return;
   loadMissing();
-  loadLibrary().then(changed => {
+  Promise.all([loadLibrary(), loadFound()]).then(r => r[0]).then(changed => {
     if (!changed) return;
     Array.from(A.views.keys()).forEach(h => { const view = A.views.get(h); if (view !== current) { view.el.remove(); A.views.delete(h); } }); // drawn again when next opened
   }).catch(() => {});
@@ -594,8 +594,44 @@ const dropcap = (list, ctx) => list.filter(p => p.indexOf("\u00a7 ") !== 0 || li
 /* ───────────────────────── the router: a page is kept once drawn, so going back is instant ───────────────────────── */
 const main = () => $("#main");
 let current = null;
+/* ───────────────────────── the squatch's finds ───────────────────────── */
+// albums added from something the squatch showed, not searched for: by their key, [key, artist, album, when, via, place]
+function loadFound() { return api("/api/found").then(r => { A.found = new Map((r.found || []).map(x => [x[0], x])); }).catch(() => { A.found = A.found || new Map(); }); }
+const foundOf = a => a && a[1] && A.found ? A.found.get(copiesKey(a[2], a[1])) : null;
+const foundAlbums = () => A.found && A.found.size ? A.albums.map(a => [a, foundOf(a)]).filter(x => x[1]).sort((x, y) => y[1][3] - x[1][3]) : [];
+const VIA_WORDS = { discover: p => p ? `on Discover (${p})` : "on Discover", artist: p => p ? `on ${p}'s page` : "on an artist's page", album: p => p ? `beside ${p}` : "beside another record",
+  genre: p => p ? `in ${p}` : "in a genre", label: p => p ? `on ${p}'s list` : "on a label's list", person: p => p ? `among ${p}'s records` : "among someone's records",
+  show: () => "beside a live show", log: () => "in the listening log", playing: () => "while it played", record: () => "beside a record on the shelf", away: p => p ? `beside ${p}` : "" };
+function foundWords(f) {
+  const when = new Date(f[3] * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }), via = (VIA_WORDS[f[4]] || (() => ""))(f[5]);
+  return when + (via ? ", " + via : "");
+}
+const foundChip = a => { const f = foundOf(a); return f ? `<a class="found-chip" href="#/found">${icon("squatch")} Found by the squatch, ${esc(foundWords(f))}</a>` : ""; };
+// the shelf a tap was on (its heading), for the page it opens to know where it was found; a sheet's own taps don't move it
+let tapShelf = "";
+function shelfName(t) {
+  for (let s = t; s && s.parentElement && !(s.classList && s.classList.contains("view")); s = s.parentElement) {
+    for (let i = 0; i < s.children.length; i++) {
+      const c = s.children[i], h = c.tagName === "HEADER" ? c.querySelector("h2") : /^H[23]$/.test(c.tagName) ? c : null;
+      if (h && h !== t && !h.contains(t)) return ((h.childNodes[0] && h.childNodes[0].textContent) || h.textContent || "").trim().slice(0, 60);
+    }
+  }
+  return "";
+}
+document.addEventListener("click", e => { if (e.target.closest && !e.target.closest("#sheet")) tapShelf = shelfName(e.target); }, true);
+// where an album being added was found, as the server notes it: {via, place}; from a search, Lyrion's menus or the
+// house's own lists, none (the server notes only the squatch's)
+const VIA_KIND = { discover: "discover", front: "discover", artist: "artist", mag: "artist", album: "album", genre: "genre", label: "label", person: "person", show: "show", history: "log", record: "record", away: "away" };
+function foundVia(sheetShelf) {
+  let pg = current || {}, shelf = sheetShelf != null ? sheetShelf : tapShelf;
+  if (pg.kind === "away" && sheetShelf == null) { shelf = (pg.from && pg.from.shelf) || ""; pg = pg.from || {}; } // an album page off the shelves: the page it was opened from
+  const via = VIA_KIND[pg.kind] || "";
+  if (!via) return {};
+  const h1 = pg.el && pg.el.querySelector("h1"), title = h1 ? h1.textContent.trim().slice(0, 80) : "";
+  return { via, place: via === "discover" ? shelf : via === "genre" || via === "artist" ? (pg.arg || title) : title };
+}
 function route() {
-  const h = location.hash || "#/";
+  const h = location.hash || "#/", prev = current;
   if (current) { current.scroll = main().scrollTop; current.el.hidden = true; }
   const parts = h.slice(2).split("/"), kind = parts[0] || "discover", arg = decodeURIComponent(parts.slice(1).join("/"));
   document.querySelectorAll("#rail a").forEach(a => a.classList.toggle("on", a.dataset.tab === kind || (kind === "discover" && a.dataset.tab === "discover") ||
@@ -610,6 +646,7 @@ function route() {
   }
   v.at = Date.now();
   v.el.hidden = false; current = v;
+  if (fresh) { v.arg = arg; v.from = prev && prev !== v ? { kind: prev.kind, arg: prev.arg, el: prev.el, shelf: tapShelf } : null; } // where it was opened from: the squatch's finds say so
   if (fresh) { v.scroll = 0; ((magOn() && MAG[kind]) || VIEWS[kind] || VIEWS.discover)(v.el, arg); }
   if (fresh && kind === "artist" && arg && A.artistInfo && !onShelves(arg)) noteExplored({ kind: "artist", name: arg });
   main().scrollTop = v.scroll;
@@ -725,6 +762,7 @@ function drawDiscover(el) {
   PLUG_SHELVES.forEach(p => { if (on("discover", p.k) && A.cfg && A.cfg.have && A.cfg.have[p.have]) put(p.k, `<div id="d-${p.k}"></div>`); });
   if (on("discover", "spotlight") && h.spotlight && (A.heroPick || A.heroAlbum || (on("discover", "cover") && coverStories().length))) put("spotlight", `<div id="d-spot"></div>`); // the artist of the day, when something else leads
   if (on("discover", "vinyl") && physicalShelf()) put("vinyl", section("Let's get physical", "From the record shelf", physicalShelf(), `<a class="more" href="#/vinyl">All of them</a>`));
+  if (on("discover", "found") && foundAlbums().length) put("found", section("Found by the squatch", "Lately found", shelf(foundAlbums().slice(0, 20).map(x => albumCard(x[0]))), `<a class="more" href="#/found">All of them</a>`));
   if (on("discover", "fresh")) put("fresh", section("Just in", "Fresh on the shelves", shelf(newArrivals(20).map(arrivalCard)), `<a class="more" href="#/albums">All albums</a>`));
   if (on("discover", "rediscover") && h.rediscover.length) put("rediscover", section("Not heard lately", "Rediscover", `<div class="mosaic">${h.rediscover.slice(0, 12).map((id, i) => albumCard(A.byId.get(id), i === 0 ? "big" : "")).join("")}</div>`));
   if (on("discover", "connections") && h.connections.length) put("connections", section("Who played with whom", "Connections", `<div class="links">${h.connections.slice(0, 6).map(linkCard).join("")}</div>`));
@@ -1327,6 +1365,7 @@ VIEWS.front = function (el) {
     // the sections in the house's order (Settings, Discover), each only while it's on and has something to show
     const P = {}, D = k => on("discover", k);
     if (D("fresh") && newArrivals(1).length) P.fresh = sec("Just in", `Recently added <a class="fp-all" href="#/albums" data-act="recentAll">All of them</a>`, shelf(newArrivals(20).map(arrivalCard)));
+    if (D("found") && foundAlbums().length) P.found = sec("Found by the squatch", `Lately found <a class="fp-all" href="#/found">All of them</a>`, shelf(foundAlbums().slice(0, 20).map(x => albumCard(x[0]))));
     const top = shuffled(A.albums.filter(a => albumRating(a) >= 5), seeded(h.date || ""));
     if (D("loved") && top.length) P.loved = sec("Rated the highest", `${squatches() ? "Five squatches" : "Five stars"} <a class="fp-all" href="#/albums" data-act="tagFilter" data-v="@top">All of them</a>`, shelf(top.slice(0, 20).map(a => albumCard(a))));
     if (D("vinyl") && physicalShelf()) P.vinyl = sec("Let's get physical", `From the record shelf <a class="fp-all" href="#/vinyl">All of them</a>`, physicalShelf());
@@ -1442,7 +1481,7 @@ MAG.album = function (el, id) {
       <div class="al-head"><div class="mag-dept mag-kind">The record</div>
         <h1 class="mag-head mag-head-album">${title ? hearted(title, mk("album", albumKey(a), "heart")) : "&hellip;"}</h1>
         <p class="mag-deck mag-album-deck">${artist ? `By <a href="${artistHref(artist)}">${esc(artist)}</a>${alsoBy(a)}` : ""}${a[3] ? `, ${a[3]}` : ""}.</p>
-        <div class="mag-by">${[a[6] && a[9] !== "vinyl" ? `<b>${esc(a[6])}</b>` : "", `<span class="mag-len"></span>`, vers.length > 1 ? `<button class="ver-chip" data-act="versions" data-v="${a[0]}">${versionWords(a, vers.length)}</button>` : cap(sourceWords(a[9])), vinylChip(a)].filter(Boolean).join(" &middot; ")}</div>
+        <div class="mag-by">${[a[6] && a[9] !== "vinyl" ? `<b>${esc(a[6])}</b>` : "", `<span class="mag-len"></span>`, vers.length > 1 ? `<button class="ver-chip" data-act="versions" data-v="${a[0]}">${versionWords(a, vers.length)}</button>` : cap(sourceWords(a[9])), vinylChip(a), foundChip(a)].filter(Boolean).join(" &middot; ")}</div>
         <div class="al-heard"></div>
         <div class="al-acts"><button class="al-spin" data-act="playAlbum" data-v="${a[0]}">${icon("play")} Spin it</button>${title ? addToBtn({ k: "album", id: a[0] }) + moreOfBtn({ k: "album", id: a[0] }) + banBtn({ k: "album", id: a[0] }) : ""}</div>
         <dl class="al-marks"><div><dt>Genres</dt><dd class="genres">${(a[8] || []).map(g => `<a href="#/genre/${encodeURIComponent(g)}">${esc(g)}</a>`).join("") || `<span class="dim">None yet</span>`}</dd></div>
@@ -1507,7 +1546,7 @@ VIEWS.album = function (el, id) {
   const title = a[1], artist = a[2], more = albumsBy(artist).filter(x => x[0] !== a[0]);
   el.innerHTML = `${pageBar(esc(title || "Album"), ["Album", esc(artist)], `<button class="pill" data-act="playAlbum" data-v="${a[0]}" aria-label="Spin it">${icon("play")}<span class="pl">Spin it</span></button>`, true)}<div class="album-bg">${a[4] ? `<img src="${cover(a[4], 150)}" alt="">` : ""}</div><div class="album">
     <div class="album-art">${a[4] ? `<img src="${cover(a[4], 800)}" alt="">` : `<div class="noart big sq" title="No cover found yet">${icon("squatch")}</div>`}${title ? capSticker(a) : ""}${title && on("features", "write_files") ? `<button class="art-edit" data-act="artEdit" data-v="${a[0]}" aria-label="Change the cover">${icon("edit")}</button>` : ""}</div>
-    <div class="album-head"><div class="kicker al-kick">${[a[3] || "", a[6] ? `<span class="q">${esc(a[6])}</span>` : "", versionsOf(a).length > 1 ? `<button class="ver-chip" data-act="versions" data-v="${a[0]}">${versionWords(a, versionsOf(a).length)}</button>` : "", vinylChip(a)].filter(Boolean).join(" &middot; ")}</div>
+    <div class="album-head"><div class="kicker al-kick">${[a[3] || "", a[6] ? `<span class="q">${esc(a[6])}</span>` : "", versionsOf(a).length > 1 ? `<button class="ver-chip" data-act="versions" data-v="${a[0]}">${versionWords(a, versionsOf(a).length)}</button>` : "", vinylChip(a), foundChip(a)].filter(Boolean).join(" &middot; ")}</div>
       <h1 class="al-title">${title ? hearted(title, mk("album", albumKey(a), "heart")) : ""}</h1><div class="byline">${artist ? hearted(artist, mk("artist", norm(artist), "heart"), `<a class="by al-by" href="${artistHref(artist)}">`, "</a>") : `<a class="by al-by" href="#/"></a>`}${title ? alsoBy(a, "by al-by") : ""}</div>
       <div class="al-heard"></div>
       ${title && (a[8] || []).length ? `<div class="genres">${(a[8] || []).map(g => `<a href="#/genre/${encodeURIComponent(g)}">${esc(g)}</a>`).join("")}</div>` : ""}
@@ -2225,6 +2264,12 @@ function openPlaylistPicker(what) {
    has it now: a remaster, a reissue) and put back in one tap, its rating and history following it, or let go. */
 function loadMissing() { return api("/api/missing").then(r => { A.missing = r.missing || []; document.querySelectorAll(".gone-link").forEach(b => { b.innerHTML = goneLink(); }); }).catch(() => {}); }
 const goneLink = () => (A.missing || []).length ? `<a class="chip-link warn" href="#/missing">Gone from ${esc(SVC())} (${A.missing.length})</a>` : "";
+VIEWS.found = function (el) {
+  const all = foundAlbums();
+  el.innerHTML = `${pageBar("Found by the squatch", [nn(all.length, "album"), "added from what Soundsquatch turned up, newest first"], "", true)}
+    ${all.length ? `<div class="grid found-grid">${all.map(x => albumCard(x[0]).replace(/<\/a>$/, `<div class="s fw">${esc(foundWords(x[1]))}</div></a>`)).join("")}</div>`
+      : `<p class="dim center">Nothing yet. Add a record from Discover, an artist's page or the listening log, and it shows here.</p>`}`;
+};
 VIEWS.missing = function (el) {
   el.innerHTML = `${pageBar("Gone from " + esc(SVC()), ["Wandered off into the woods", "the service stopped streaming them"], "", true)}<div class="hist"><div class="trk ph"></div></div>`;
   loadMissing().then(() => {
@@ -2280,8 +2325,8 @@ const PLUGIN_FOR = { archive: "ArchiveLMA", stations: "Don't Stop the Music and 
 /* Discover's order: each look its own until the house drags one into Settings' list, then both follow it (each skipping
    what it doesn't draw); a section added since takes its place after the one it follows in the look's own order.
    The cover stories (the classic page's top, the front's lead) aren't in it: the page starts with them. */
-const DISC_CLASSIC = ["a1001", "stations", "because", "rotation", "back", "new", "listenlater", "lbfresh", "pitchfork", "spotlight", "vinyl", "fresh", "rediscover", "connections", "beyond", "archive", "kexp", "sounds", "loved", "round", "decade", "genre", "explored"];
-const DISC_FRONT = ["a1001", "fresh", "vinyl", "stations", "spotlight", "rotation", "new", "back", "listenlater", "lbfresh", "pitchfork", "round", "because", "sounds", "archive", "kexp", "rediscover", "connections", "decade", "genre", "loved", "beyond", "explored"];
+const DISC_CLASSIC = ["a1001", "stations", "because", "rotation", "back", "new", "listenlater", "lbfresh", "pitchfork", "spotlight", "vinyl", "found", "fresh", "rediscover", "connections", "beyond", "archive", "kexp", "sounds", "loved", "round", "decade", "genre", "explored"];
+const DISC_FRONT = ["a1001", "found", "fresh", "vinyl", "stations", "spotlight", "rotation", "new", "back", "listenlater", "lbfresh", "pitchfork", "round", "because", "sounds", "archive", "kexp", "rediscover", "connections", "decade", "genre", "loved", "beyond", "explored"];
 function discOrder(mag) {
   const base = mag ? DISC_FRONT : DISC_CLASSIC, out = ((A.cfg && A.cfg.discover_order) || []).filter(k => base.indexOf(k) >= 0);
   if (!out.length) return base.slice();
@@ -2289,7 +2334,7 @@ function discOrder(mag) {
   return out;
 }
 const DISC = [["cover", "Cover stories"], ["stations", "Stations"], ["because", "Kindred spirits"], ["rotation", "On rotation"], ["back", "Back to it"], ["new", "New from your artists"],
-  ["spotlight", "Artist of the day"], ["fresh", "Fresh on the shelves"], ["rediscover", "Rediscover"], ["loved", "Rated the highest"], ["archive", "Live on your shelves"], ["listenlater", "Listen later"], ["lbfresh", "Fresh releases (ListenBrainz)"], ["pitchfork", "Best new music (Pitchfork)"],
+  ["spotlight", "Artist of the day"], ["fresh", "Fresh on the shelves"], ["found", "Found by the squatch"], ["rediscover", "Rediscover"], ["loved", "Rated the highest"], ["archive", "Live on your shelves"], ["listenlater", "Listen later"], ["lbfresh", "Fresh releases (ListenBrainz)"], ["pitchfork", "Best new music (Pitchfork)"],
   ["connections", "Connections"], ["beyond", "Beyond the shelves"], ["round", "Round numbers"], ["decade", "A decade"], ["genre", "Genre of the day"], ["vinyl", "From the record shelf"], ["kexp", "Live on KEXP"], ["sounds", "Sounds like what you've played"], ["a1001", "1001 Albums"], ["explored", "Recently explored"]];
 const toggle = (act, v, isOn, label, note) => `<button class="set-row toggle ${isOn ? "on" : ""}" data-act="${act}" data-v="${v}"><span><b>${label}</b>${note ? `<em>${note}</em>` : ""}</span><i class="sw"></i></button>`;
 VIEWS.settings = function (el, arg) {
@@ -2978,7 +3023,8 @@ const ACT = {
   qobuz: (v, t) => {
     const r = JSON.parse(t.closest("[data-r]").dataset.r), action = v;
     closeSheet();
-    const body = Object.assign(r.term ? { action, term: r.term, index: r.i, player: A.room } : { action: "a" + action, term: r.page || r.artist, index: r.i, album: r.album, player: A.room }, { cover: r.cover || "", year: r.year || 0 });
+    const body = Object.assign(r.term ? { action, term: r.term, index: r.i, player: A.room } : { action: "a" + action, term: r.page || r.artist, index: r.i, album: r.album, player: A.room }, { cover: r.cover || "", year: r.year || 0 },
+      action === "keep" && !(current && current.kind === "search") ? foundVia(A.sheetShelf || "") : {});
     toast({ play: "Starting it…", queue: "Queueing it…", keep: "Adding it to the library…" }[action]);
     api("/api/qobuz", body).then(o => {
       if (o.error) return toast(o.error);
@@ -3028,7 +3074,7 @@ const ACT = {
     const r = current && current.el.away; if (!r || !(r.term || r.qid)) return;
     if (!r.term && (v === "next" || v === "keep")) return toast(v === "keep" ? "Spin it, then add it to the library from Now Playing" : `${SVC()} only lets this edition be spun or queued`);
     const words = { play: `Spinning ${r.album} in ${roomName(A.room)}`, next: `${r.album} plays next`, queue: `${r.album} is queued`, keep: "Adding it to the library…" }[v];
-    const call = v === "next" ? api("/api/away-play", { term: r.term, index: r.i, qid: r.qid || "", how: "insert", player: A.room }) : api("/api/qobuz", { action: v, term: r.term || "", index: r.i, qid: r.qid || "", album: r.album, artist: r.artist, player: A.room, cover: r.cover || "", year: r.year || 0 });
+    const call = v === "next" ? api("/api/away-play", { term: r.term, index: r.i, qid: r.qid || "", how: "insert", player: A.room }) : api("/api/qobuz", { action: v, term: r.term || "", index: r.i, qid: r.qid || "", album: r.album, artist: r.artist, player: A.room, cover: r.cover || "", via: v === "keep" ? foundVia().via : "", place: v === "keep" ? foundVia().place : "", year: r.year || 0 });
     toast(words);
     inOrder().then(() => call).then(o => {
       if (o.error) return toast(o.error);
@@ -3367,7 +3413,7 @@ const ACT = {
   keepLog: (v, t) => {
     const k = t.dataset.k, row = t.closest(".hist") || document;
     t.disabled = true;
-    api("/api/keep", { url: v, player: A.room, cover: t.dataset.cover || "" }).then(r => {
+    api("/api/keep", { url: v, player: A.room, cover: t.dataset.cover || "", via: "log" }).then(r => {
       if (r.error) { t.disabled = false; return toast("Couldn't add it: " + r.error); }
       toast(r.result === "already" ? `${r.album || "It"} is in the library already` : `${r.album || "The album"} is on the shelves`); freshShelves();
       row.querySelectorAll('.keep-log[data-k="' + k.replace(/"/g, '\\"') + '"]').forEach(b => { b.outerHTML = `<span class="kept">${icon("check")}<span class="pl">In the library</span></span>`; });
@@ -3513,7 +3559,7 @@ const ACT = {
       if (v === "fav") return lms("", ["favorites", "add", "url:db:album.title=" + encodeURIComponent(c.title) + "&contributor.name=" + encodeURIComponent(c.artist), "title:" + c.title]).then(() => toast(`${c.title} is in Lyrion's Favorites`)).catch(() => toast(SERVER() + " didn't answer"));
     }
     if (ctx.k === "np") {
-      if (v === "library") return api("/api/keep", { url: ctx.url, player: A.room, cover: ctx.cover || "" }).then(r => { toast(r.error ? "Couldn't add it: " + r.error : r.result === "already" ? `${r.album || "It"} is in the library already` : `${r.album || "The album"} is on the shelves`); if (!r.error) freshShelves(); }).catch(() => toast(SERVER() + " didn't answer"));
+      if (v === "library") return api("/api/keep", { url: ctx.url, player: A.room, cover: ctx.cover || "", via: "playing" }).then(r => { toast(r.error ? "Couldn't add it: " + r.error : r.result === "already" ? `${r.album || "It"} is in the library already` : `${r.album || "The album"} is on the shelves`); if (!r.error) freshShelves(); }).catch(() => toast(SERVER() + " didn't answer"));
       if (v === "fav") return lms("", ["favorites", "add", "url:" + ctx.url, "title:" + (ctx.song || "")]).then(() => toast(`${ctx.song || "It"} is in Lyrion's Favorites`)).catch(() => toast(SERVER() + " didn't answer"));
     }
   },
@@ -3939,6 +3985,7 @@ function genresDone(v, body) {
 }
 function closeSheet() { const s = $("#sheet"); s.classList.remove("on"); setTimeout(() => { s.hidden = true; s.innerHTML = ""; }, 220); }
 function openQobuz(r) {
+  A.sheetShelf = tapShelf;
   openSheet(`<div class="qs" data-r="${esc(JSON.stringify(r))}">${r.cover ? `<img src="${esc(pic(r.cover, 640))}" alt="">` : ""}<div><div class="kicker">On ${SVC()}</div><h3>${esc(r.album)}</h3><div class="dim">${esc(r.artist)}</div>
     <div class="acts col"><button class="btn" data-act="qobuz" data-v="play">${icon("play")} Spin it in ${esc(roomName(A.room))}</button><button class="btn ghost" data-act="qobuz" data-v="queue">${icon("queue")} Queue it</button>
     <button class="btn ghost" data-act="qobuz" data-v="keep">${icon("plus")} Add to the library</button>${shareBtn(r.album + " by " + r.artist, qobuzLink(r.cover), "wide")}</div></div></div>`);
@@ -4700,7 +4747,7 @@ function trackHeads(tracks, multi, discName) {
 }
 // everything the first page needs; the house's settings asked again when it's a second try
 function loadAll(house) {
-  Promise.all([loadLibrary(), loadMarks(), loadFocuses(), house || api("/api/settings").then(c => { A.cfg = c; }), loadArchive(), loadStations().catch(() => null), loadView(), loadMissing()])
+  Promise.all([loadLibrary(), loadMarks(), loadFocuses(), loadFound(), house || api("/api/settings").then(c => { A.cfg = c; }), loadArchive(), loadStations().catch(() => null), loadView(), loadMissing()])
     .then(() => { applyHouse(); $("#main").innerHTML = ""; route(); window.addEventListener("hashchange", route); })
     .catch(firstRun);
 }

@@ -1823,3 +1823,7 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .pband > .rel-play { position: absolute; right: 0; top: 14px; }
 .pband .dim { margin: 10px 0 0 78px; }
 .pband-head { margin-bottom: 14px; }
+/* the squatch's finds: the line on an album's page, and when and where under each on its own page */
+.found-chip { color: var(--accent); text-decoration: none; white-space: nowrap; }
+.found-chip svg { width: 1.1em; height: 1.1em; vertical-align: -.2em; margin-right: .15em; }
+.found-grid .fw { color: var(--faint); font-style: italic; white-space: normal; }

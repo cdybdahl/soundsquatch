@@ -117,7 +117,7 @@ NOT_ARTISTS = {"various artists", "various", "unknown artist", "unknown", "", "a
 
 # ───────────────────────── settings: settings.json beside the script, today's values the defaults ─────────────────────────
 SETTINGS_FILE = os.environ.get("SETTINGS_FILE", os.path.join(DATA, "settings.json"))
-DISCOVER_SECTIONS = ["cover", "stations", "because", "rotation", "back", "new", "spotlight", "fresh", "rediscover", "loved", "archive", "listenlater", "lbfresh", "pitchfork", "connections", "beyond", "round", "decade", "genre", "vinyl", "kexp", "sounds", "a1001", "explored"]
+DISCOVER_SECTIONS = ["cover", "stations", "because", "rotation", "back", "new", "spotlight", "fresh", "rediscover", "loved", "archive", "listenlater", "lbfresh", "pitchfork", "connections", "beyond", "round", "decade", "genre", "vinyl", "kexp", "sounds", "a1001", "explored", "found"]
 DEFAULTS = {
     "connections": {"lms_url": LMS, "ha_url": HA_URL, "listening_db": LOG_DB, "lms_user": "", "lms_password": "", "ma_url": os.environ.get("MA_URL", "")},  # a login only for a Lyrion that asks for one
     "features": {"home_assistant": bool(HA_URL), "squatches": True, "stations": True, "archive": True, "history": True, "credits": True, "lyrics": True,
@@ -798,6 +798,7 @@ def setup():
         c.execute("create table if not exists credits (k text primary key, data text, fetched real)")  # an album's people, by copies(artist, album)
         c.execute("create table if not exists removals (at real, album text, artist text, data text)")  # what was taken off the shelves, to put back
         c.execute("create table if not exists shelf_seen (k text primary key, artist text, title text, year integer, art text, source text, last real, gone real, dismissed integer default 0)")  # every streamed album the shelves have held, to notice one that leaves on its own
+        c.execute("create table if not exists found (k text primary key, artist text, album text, at real, via text, place text)")  # albums the squatch found: added from something it showed, not searched for
         c.execute("create table if not exists archive_details (id text primary key, data text, fetched real)")  # archive.org's metadata for a show
         c.execute("create table if not exists archive_seen (identifier text primary key, first_seen real)")  # when an Archive favourite first appeared
         c.execute("create table if not exists persons (mbid text primary key, data text, fetched real)")  # what a person worked on, beyond the shelves
@@ -3683,6 +3684,26 @@ def home():
             "a1001": album_1001()}
 
 
+# where an add came from that counts as the squatch's find (the app's foundVia): a search, Lyrion's own menus or
+# Settings are the house's own finds, never noted
+FOUND_VIA = {"discover", "artist", "album", "genre", "label", "person", "show", "log", "playing", "record", "explored", "away", "past"}
+
+
+def note_found(artist, album, req):
+    """An album just added from something the squatch showed: noted once (the first find stands), with where."""
+    via = str(req.get("via") or "")
+    if via not in FOUND_VIA or not album:
+        return
+    with db_lock, db() as c:
+        c.execute("insert or ignore into found values (?,?,?,?,?,?)", (copies(artist or "", album), artist or "", album, time.time(), via, str(req.get("place") or "")[:120]))
+
+
+def found_list():
+    """The squatch's finds, newest first: [key, artist, album, when, via, place]."""
+    with db() as c:
+        return {"found": [list(r) for r in c.execute("select k, artist, album, at, via, place from found order by at desc")]}
+
+
 def qobuz(req):
     action, term, player = req.get("action"), (req.get("term") or "").strip()[:120], req.get("player") or PLAYER
     if not lms_qobuz.PLAYER.match(player) or not (term or req.get("qid")):
@@ -3694,6 +3715,7 @@ def qobuz(req):
     out = svc().act(dict(req, term=term), player)
     if action in ("keep", "akeep") and out.get("result") == "added":  # on the shelves now, not after Lyrion's scan
         joining(out.get("artist") or "", out.get("album") or "", req.get("year"), req.get("cover"))
+        note_found(out.get("artist") or req.get("artist") or "", out.get("album") or req.get("album") or "", req)
     return out
 
 
@@ -3850,6 +3872,7 @@ def keep_from_log(req):
         out = backend_ma.SERVICE.keep_track(player, url)
         if out.get("result") == "added":
             joining(out.get("artist") or req.get("artist") or "", out.get("album") or req.get("album") or "", req.get("year"), out.get("cover") or req.get("cover"))
+            note_found(out.get("artist") or req.get("artist") or "", out.get("album") or req.get("album") or "", req)
         return out
     service = streaming.by_url(url)
     if not service or not re.fullmatch(r"\w+://\d+\.\w+", url) or not lms_qobuz.PLAYER.match(player):
@@ -3857,6 +3880,7 @@ def keep_from_log(req):
     out = service.keep_track(player, url)
     if out.get("result") == "added":
         joining(out.get("artist") or req.get("artist") or "", out.get("album") or req.get("album") or "", req.get("year"), req.get("cover"))
+        note_found(out.get("artist") or req.get("artist") or "", out.get("album") or req.get("album") or "", req)
     return out
 
 
@@ -4949,6 +4973,7 @@ def export():
                "bans": [list(r) for r in c.execute("select kind, k, label, at from bans")],
                "genres": [list(r) for r in c.execute("select k, genres, source, fetched from album_genres")],
                "tag_edits": [list(r) for r in c.execute("select path, field, original, at from tag_edits")],
+               "found": [list(r) for r in c.execute("select k, artist, album, at, via, place from found")],
                "kv": [list(r) for r in c.execute("select k, v from kv")]}
     out["settings"] = json.loads(json.dumps({g: settings[g] for g in DEFAULTS}))
     out["settings"]["connections"]["lms_password"] = ""  # a backup is a file anyone may download: no password, no PIN in it
@@ -5010,6 +5035,8 @@ def import_(req):
             c.execute("insert or replace into album_genres values (?,?,?,?)", row)
         for row in req.get("tag_edits", []):
             c.execute("insert or ignore into tag_edits values (?,?,?,?)", row)  # the oldest original stands
+        for row in req.get("found", []):
+            c.execute("insert or ignore into found values (?,?,?,?,?,?)", row)  # the first find stands
         for k, v in req.get("kv", []):
             if k != "last_backup":
                 c.execute("insert or replace into kv values (?,?)", (k, v))
@@ -7373,6 +7400,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"error": "not in this release"}, status=404)
             if url.path == "/api/mb-search":
                 return self.reply(mb_search(qs.get("q", "")))
+            if url.path == "/api/found":
+                return self.reply(found_list())
             if url.path == "/api/explored":
                 return self.reply(explored())
             if url.path == "/api/trail" and not MB_EXTRAS:
