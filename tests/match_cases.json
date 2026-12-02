@@ -1159,6 +1159,39 @@
           }
         ],
         "live"
+      ],
+      [
+        "Sign o' the Times Tour, Antwerp 1987",
+        1987,
+        "t:BOOTLEG",
+        "",
+        [],
+        "t:BOOTLEG"
+      ],
+      [
+        "Live at the Aladdin",
+        2002,
+        "t:BOOTLEG",
+        "",
+        [
+          {
+            "title": "Live at the Aladdin",
+            "date": "2002",
+            "type": "Album",
+            "extra": [
+              "Live"
+            ]
+          }
+        ],
+        "t:BOOTLEG"
+      ],
+      [
+        "The Hits / The B-Sides",
+        1993,
+        "t:BOXSET",
+        "",
+        [],
+        "t:BOXSET"
       ]
     ]
   }

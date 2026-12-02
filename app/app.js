@@ -395,6 +395,19 @@ function useLibrary(lib) {
 // an artist's shelves by kind, as MusicBrainz files their releases (else the title says): albums, EPs and singles, live
 // and sessions (with their Archive shows), compilations; one heading only when there is more than one kind
 const KINDS = [["album", "Albums"], ["ep", "EPs & singles"], ["live", "Live & sessions"], ["comp", "Compilations"]];
+// a kind the house tagged that Soundsquatch has no shelf for (Lyrion's RELEASETYPE "BOOTLEG", "BOXSET"…; "t:BOOTLEG" from
+// the server): a heading of its own, as Material gives it, named from the tag
+const KIND_WORDS = { BOXSET: ["Box sets", "box set"], DJMIX: ["DJ mixes", "DJ mix"], MIXTAPE: ["Mixtapes", "mixtape"], SPOKENWORD: ["Spoken word", "spoken word record"],
+  AUDIOBOOK: ["Audiobooks", "audiobook"], AUDIODRAMA: ["Audio dramas", "audio drama"], FIELDRECORDING: ["Field recordings", "field recording"], OTHER: ["Other records", "record"] };
+function kindWord(k, one) {
+  const t = k.slice(2), w = KIND_WORDS[t];
+  if (w) return one ? w[1] : w[0];
+  const s = t.replace(/_+/g, " ").toLowerCase().replace(/^./, c => c.toUpperCase());
+  return one ? s.toLowerCase() : /(s|x|ch|sh)$/.test(s) ? s + "es" : /[^aeiou]y$/.test(s) ? s.slice(0, -1) + "ies" : s + "s";
+}
+const isTagKind = k => k.indexOf("t:") === 0;
+// the kinds an artist's records fill, Soundsquatch's own first, then the house's own kinds by name
+const kindsIn = (items, own) => own.concat(Object.keys(items).filter(isTagKind).sort().map(k => [k, kindWord(k)]));
 // a record on the shelves' kind (the match block's recordKind)
 const kindOf = (a, rgs) => recordKind({ tag: a[0] && A.types ? A.types[a[0]] : "", rg: rgOf(a[1], rgs, a[3]), title: a[1] });
 // an artist's whole discography: the records on the shelves and theirs on Qobuz that aren't, one list per kind, each in
@@ -407,13 +420,13 @@ function discItems(mine, p, also) {
   // a page Qobuz shares with namesakes (MONO's is a Japanese band's and a Korean singer's too): when the artist and every
   // record of theirs on the shelves are in Latin letters, the service's records in another script are the namesakes'
   const latin = !otherScript(who) && !mine.some(a => otherScript(a[1]));
-  mine.forEach(a => out[kindOf(a, p.rgs)].push({ a, y: firstYear(a[1], p.rgs, a[3]) || a[3] || 0 }));
+  mine.forEach(a => { const k = kindOf(a, p.rgs); (out[k] = out[k] || []).push({ a, y: firstYear(a[1], p.rgs, a[3]) || a[3] || 0 }); });
   ((p.qobuz && p.qobuz.releases) || []).forEach(r => {
     const grp = r.group || "";
     if (serviceOwned(seen, r.album, grp, who) || (latin && otherScript(r.album))) return; // on the shelves already, or another edition of one Qobuz has listed, or a namesake's
     seen.add(recordKey(r.album, who));
     const g = rgOf(r.album, p.rgs), k = recordKind({ rg: g, exact: g && plain(g.title) === plain(r.album), section: grp, title: r.album });
-    out[k].push({ q: r, y: firstYear(r.album, p.rgs) });
+    (out[k] = out[k] || []).push({ q: r, y: firstYear(r.album, p.rgs) });
   });
   Object.keys(out).forEach(k => out[k].sort((x, y) => (x.y || 9999) - (y.y || 9999)));
   return out;
@@ -432,7 +445,7 @@ const discHas = list => (list.some(x => x.a) ? " k-own" : "") + (list.some(x => 
 const mark = (html, cls) => html.replace(/class="/, `class="${cls} `); // a card's first class list, with the filter's mark
 function discography(mine, shows, p, realName) {
   const items = discItems(mine, p, appearsOn(realName)), card = x => x.a ? albumCard(x.a) : qCard({ artist: x.q.artist || realName, album: x.q.album, cover: x.q.cover });
-  const kinds = KINDS.filter(k => items[k[0]].length || (k[0] === "live" && shows.length));
+  const kinds = kindsIn(items, KINDS).filter(k => items[k[0]].length || (k[0] === "live" && shows.length));
   if (!kinds.length) return "";
   const body = kinds.map(k => section("", k[1], `<div class="grid">${items[k[0]].map(x => mark(card(x), x.a ? "d-own" : "d-q")).join("")}${k[0] === "live" ? shows.map(x => mark(archCard(x), "d-own")).join("") : ""}</div>`,
     "", "disc-k" + discHas(items[k[0]]) + (k[0] === "live" && shows.length ? " k-own" : ""))).join("");
@@ -1154,14 +1167,14 @@ VIEWS.mag = function (el, name) {
     const yearOf = a => a[3] || +((/^(\d{4})-\d\d-\d\d/.exec(a[1]) || [])[1] || 0); // a tape's year from its dated title
     const byYear = list => list.slice().sort((a, b) => (yearOf(a) || 9999) - (yearOf(b) || 9999));
     const kinds = { album: [], ep: [], comp: [], live: [] };
-    mine.forEach(a => kinds[kindOf(a, p.rgs)].push(a));
-    const studio = [["album", "LPs"], ["ep", "EPs & singles"], ["comp", "Compilations"]].filter(k => kinds[k[0]].length);
+    mine.forEach(a => { const k = kindOf(a, p.rgs); (kinds[k] = kinds[k] || []).push(a); });
+    const studio = kindsIn(kinds, [["album", "LPs"], ["ep", "EPs & singles"], ["comp", "Compilations"]]).filter(k => kinds[k[0]].length);
     // the buyer's guide: the shelves' records and Qobuz's (the ones not on the shelves, marked), each kind in the order they came out
     const items = discItems(mine, p, appearsOn(realName)), f = discF(items), bar = discBar(items);
     const entry = x => x.a ? `<li class="d-own"><a href="${albumHref(x.a[0])}"><img loading="lazy" src="${cover(x.a[4], 300)}" alt=""><span class="y">${x.y || "&mdash;"}</span><b>${esc(x.a[1])}</b><em>${[(x.a[8] || [])[0] || "", (x.a[10] || []).length ? (x.a[10].length + 1) + " pressings" : ""].filter(Boolean).join(" &middot; ")}</em></a></li>`
       : `<li class="d-q"><a class="mag-away" href="${awayHref(x.q.artist || realName, x.q.album, x.q.cover)}">${x.q.cover ? `<img loading="lazy" src="${esc(pic(x.q.cover, 320))}" alt="">` : `<span class="noart"></span>`}<span class="y">${x.y || "&mdash;"}</span><b>${esc(x.q.album)}</b><em class="q-tag">On ${SVC()}</em></a></li>`;
     const guideK = (k, word) => `<div class="disc-k${discHas(items[k])}"><h2>${word} <span>${items[k].length}</span></h2><ol>${items[k].map(entry).join("")}</ol></div>`;
-    const recKinds = [["album", "LPs"], ["ep", "EPs & singles"], ["comp", "Compilations"]].filter(k => items[k[0]].length);
+    const recKinds = kindsIn(items, [["album", "LPs"], ["ep", "EPs & singles"], ["comp", "Compilations"]]).filter(k => items[k[0]].length);
     const kx = p.kexp || [], studioCount = recKinds.reduce((n, k) => n + items[k[0]].length, 0), liveCount = items.live.length + shows.length + kx.length;
     const credit = /wikimedia/.test(p.hero || "") ? "Wikimedia Commons" : /qobuz/.test(p.hero || "") ? "Qobuz" : /tidal/.test(p.hero || "") ? "TIDAL" : /discogs/.test(p.hero || "") ? "Discogs" : "";
     const half = Math.ceil(list.length / 2);
@@ -1443,7 +1456,7 @@ MAG.album = function (el, id) {
   const img = $(".mag-cover img", el); if (img) tint(img, el);
   if (title) lrFill(el, a[0]);
   profile(artist).then(p => {
-    const k = $(".mag-kind", el); if (k && title) k.textContent = { album: "The LP", ep: "The EP", live: "Live", comp: "The compilation" }[kindOf(a, p.rgs)];
+    const k = $(".mag-kind", el); if (k && title) { const kd = kindOf(a, p.rgs); k.textContent = isTagKind(kd) ? "The " + kindWord(kd, true) : { album: "The LP", ep: "The EP", live: "Live", comp: "The compilation" }[kd]; }
     // at the foot, as on the artist's page: those like them, in circles, the ones new to the house first
     const sim = (p.qobuz && p.qobuz.similar) || [], like = sim.filter(x => !onShelves(x.name)).concat(sim.filter(x => onShelves(x.name)));
     const box = $(".al-like", el);

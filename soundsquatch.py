@@ -1617,14 +1617,24 @@ def load_library(force=False):
     for k in [k for k in JOINING if k in have]:  # in now: the real one replaces it
         JOINING.pop(k, None)
     # each album's release type as the house tagged it (Lyrion's RELEASETYPE; untagged is an album): the discography's kinds
-    kinds = {"ALBUM": "album", "EP": "ep", "SINGLE": "ep", "BESTOF": "comp", "COMPILATION": "comp", "LIVE": "live"}
-    rtype = {int(a["id"]): kinds[str(a.get("release_type") or "").upper()] for a in found if str(a.get("release_type") or "").upper() in kinds}
+    rtype = {int(a["id"]): release_kind(a.get("release_type")) for a in found if release_kind(a.get("release_type"))}
     types = {e[0]: rtype[e[0]] for e in albums if e[0] in rtype}
     with lib_lock:
         library.update(albums=albums, artists=artists, scan=scan, genres=genres, rated=rated, joint=joint, appears=appears, types=types)
     restamp()
     note_shelves(albums)
     crawl_state["total"] = len(artists)
+
+
+RELEASE_KINDS = {"ALBUM": "album", "EP": "ep", "SINGLE": "ep", "BESTOF": "comp", "COMPILATION": "comp", "LIVE": "live"}
+
+
+def release_kind(t):
+    """A release type as the house tagged it (Lyrion's RELEASETYPE), as the discography files it: the kinds it knows
+    ("ALBUM", "EP", "LIVE"…) as theirs, any other ("BOOTLEG", "BOXSET", "SOUNDTRACK") as its own, "t:BOOTLEG", so the
+    artist page gives it a heading of its own as Material does; untagged is ""."""
+    t = re.sub(r"[^A-Z0-9_]+", "_", str(t or "").strip().upper()).strip("_")
+    return RELEASE_KINDS.get(t) or ("t:" + t if t else "")
 
 
 def fold_ma(albums):
