@@ -186,7 +186,6 @@
  "Artist radio": "Artiestenradio",
  "Artists": "Artiesten",
  "Artists' and albums' stories, credits and labels come largely from MusicBrainz, run by the non-profit MetaBrainz Foundation:": "De verhalen, credits en labels van artiesten en albums komen grotendeels van MusicBrainz, beheerd door de non-profit MetaBrainz Foundation:",
- "as your {album}": "als jouw {album}",
  "Asked before settings change, or anything is written to the music files. Each device asks once.": "Gevraagd voordat instellingen veranderen of er iets naar de muziekbestanden wordt geschreven. Elk apparaat vraagt het één keer.",
  "Asking after the credits&hellip;": "Naar de credits vragen&hellip;",
  "Asking after them&hellip;": "Naar ze informeren&hellip;",
@@ -229,7 +228,6 @@
  "By": "Door",
  "By ear": "Op het gehoor",
  "By room": "Per kamer",
- "by your word": "op jouw aanwijzing",
  "Came home": "Kwam thuis",
  "Cancel the timer": "Timer annuleren",
  "Captured": "Opgenomen",
@@ -512,6 +510,7 @@
  "Making a mix…": "Een mix maken…",
  "Making their page again…": "Hun pagina opnieuw maken…",
  "Maloja: its address followed by /apis/listenbrainz, and an API key from its admin page. ListenBrainz: https://api.listenbrainz.org and the token on your settings page there.": "Maloja: het adres gevolgd door /apis/listenbrainz, en een API-sleutel van de beheerpagina. ListenBrainz: https://api.listenbrainz.org en het token op je instellingenpagina daar.",
+ "matched by you": "door jou gekoppeld",
  "Members": "Leden",
  "Messages": "Berichten",
  "Mine": "Van mij",
@@ -777,6 +776,7 @@
  "Rooms without Join play through a bridge (a Chromecast or the like) and can't keep in step with others.": "Kamers zonder Samenvoegen spelen via een brug (een Chromecast of iets dergelijks) en kunnen niet gelijk lopen met andere.",
  "Round numbers": "Ronde getallen",
  "Running": "Bezig",
+ "same as your {album}": "dezelfde als jouw {album}",
  "sang backing on": "zong achtergrondzang op",
  "sang in the choir on": "zong in het koor op",
  "sang on": "zong op",
@@ -1098,5 +1098,5 @@
  "{name} is on in {room}": "{name} speelt in {room}",
  "{n} of {all}": "{n} van {all}",
  "{room}, in Lyrion": "{room}, in Lyrion",
- "{svc} copies taken as yours": "Exemplaren op {svc} die als de jouwe gelden"
+ "{svc} versions of albums you have": "Versies op {svc} van albums die je hebt"
 }

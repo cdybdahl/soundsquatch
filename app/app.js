@@ -542,8 +542,8 @@ const mark = (html, cls) => html.replace(/class="/, `class="${cls} `); // a card
 // for, and Not the same record (or, for one the house linked itself, Undo)
 function discHidden(items, who) {
   const h = items.hidden || []; if (!h.length) return "";
-  return `<details class="disc-hidden"><summary>${T("{svc} copies taken as yours", { svc: esc(SVC()) })} <span>${h.length}</span></summary>${h.map(x =>
-    `<div class="dh-row"><span><b>${esc(x.q.album)}</b><em>${x.a ? T("as your {album}", { album: esc(x.a[1]) }) : ""}${x.link ? " &middot; " + T("by your word") : ""}</em></span>
+  return `<details class="disc-hidden"><summary>${T("{svc} versions of albums you have", { svc: esc(SVC()) })} <span>${h.length}</span></summary>${h.map(x =>
+    `<div class="dh-row"><span><b>${esc(x.q.album)}</b><em>${x.a ? T("same as your {album}", { album: esc(x.a[1]) }) : ""}${x.link ? " &middot; " + T("matched by you") : ""}</em></span>
       <button class="pill" data-act="recApart" data-v="${esc(JSON.stringify([who, x.q.album, x.a ? albumKey(x.a) : "", x.link ? 1 : 0]))}">${x.link ? T("Undo") : T("Not the same record")}</button></div>`).join("")}</details>`;
 }
 function discography(mine, shows, p, realName) {
