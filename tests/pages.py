@@ -35,6 +35,7 @@ except ImportError:
     sys.exit("pages.py needs websocket-client: pip install websocket-client")
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+MA = False  # Music Assistant is the music server (from its settings)
 TABS = ["#/", "#/albums", "#/vinyl", "#/artists", "#/genres", "#/playlists", "#/history", "#/settings", "#/search", "#/found", "#/missing", "#/removed", "#/lyrion"]
 KINDS = ["discover", "albums", "album", "away", "artist", "artists", "genres", "genre", "label", "person", "show", "record", "vinyl",
          "playlists", "playlist", "history", "settings", "search", "found", "missing", "removed", "lms", "lyrion"]
@@ -123,7 +124,7 @@ def run(base, house, port):
                 b.call("Page.navigate", url=f"{base}/?look={look}#/")
                 time.sleep(8)
                 b.drain()
-                todo, seen_kinds, done = list(TABS), set(), set()
+                todo, seen_kinds, done = [t for t in TABS if not (MA and t == "#/lyrion")], set(), set()  # no Lyrion page under Music Assistant
                 while todo:
                     h = todo.pop(0)
                     k = kind_of(h)
@@ -172,7 +173,9 @@ def main():
         sys.exit("pages.py needs Google Chrome")
     base = a.url.rstrip("/")
     try:
-        urllib.request.urlopen(base + "/api/settings", timeout=10)
+        global MA
+        with urllib.request.urlopen(base + "/api/settings", timeout=10) as r:
+            MA = json.load(r).get("backend") == "ma"
     except Exception as e:
         sys.exit(f"{base} isn't answering: {e}")
     wrong, missed = run(base, a.house, a.port)

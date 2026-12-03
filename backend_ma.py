@@ -48,7 +48,19 @@ class Client:
         ws = websocket.create_connection(self.url.replace("http", "ws", 1) + "/ws", timeout=30)
         ws.recv()  # the server's hello
         self.ws = ws
-        if self._ask("auth", token=self.token).get("error_code"):
+        try:
+            got = self._ask("auth", token=self.token)
+        except Exception:
+            self.ws = None
+            raise
+        if got.get("error_code") or not (got.get("result") or {}).get("authenticated", True):
+            # kept only once logged in: a connection held after a failed login (Music Assistant restarting, say)
+            # answered "Authentication is required" to everything until Soundsquatch itself restarted
+            self.ws = None
+            try:
+                ws.close()
+            except Exception:
+                pass
             raise RuntimeError("Music Assistant refused the token")
 
     def _ask(self, command, **args):
@@ -68,6 +80,9 @@ class Client:
                         self._open()
                     got = self._ask(command, **args)
                     if got.get("error_code"):
+                        if not attempt and "uthentication" in str(got.get("details")):  # the login didn't hold: log in again, once
+                            self.ws = None
+                            continue
                         raise RuntimeError(f"{command}: {got.get('details')}")
                     return got.get("result")
                 except (websocket.WebSocketException, OSError):

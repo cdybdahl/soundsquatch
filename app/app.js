@@ -2625,7 +2625,7 @@ function lyrionFrame(box, page) {
       if (foot && own) foot.style.display = "none"; f.contentWindow.scrollTo(0, 0); } catch (e) { bar.hidden = true; }
   });
 }
-const setTab = () => { const t = device.get("settab", "device"); return SET_TABS.some(x => x[0] === t) ? t : "device"; };
+const setTab = () => { const t = device.get("settab", "device"); return SET_TABS.some(x => x[0] === t) && !(t === "lyrion" && isMA()) ? t : "device"; };
 const inTab = (t, html) => `<div class="set-tab" data-tab="${t}">${html}</div>`;
 // Discover's sections as a list in the page's order: a switch each, and a grip to drag one to another place
 // the Discover sections made from Lyrion plugins: a Music Assistant house has none of them, so they aren't offered
@@ -2915,6 +2915,7 @@ VIEWS.radio = function (el) {
    in a frame, opened at Manage Plugins (their menu at the top reaches every page). The browser reaches Lyrion itself, so
    at home only: off the network, or from a secure page, it says so. */
 VIEWS.lyrion = function (el, arg) {
+  if (isMA()) { location.replace("#/settings"); return; } // Music Assistant is the music server: there's no Lyrion to show
   // the page: Manage Plugins, or one plugin's own (#/lyrion/<its settings page>, from Settings' list of plugins)
   const page = arg && /^\/?(plugins|settings)\//.test(arg) ? "/" + arg.replace(/^\//, "") : "/plugins/Extensions/settings/basic.html";
   const dir = (/^\/plugins\/(\w+)\//.exec(page) || [])[1], key = Object.keys(PLUGIN_DIR).find(k => PLUGIN_DIR[k] === dir), named = key && PLUGINS.find(p => p[0] === key);
