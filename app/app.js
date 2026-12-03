@@ -2339,7 +2339,7 @@ VIEWS.person = function (el, arg) {
     const rest = p.work.filter(w => !w.owned);
     el.innerHTML = `${pageBar(esc(p.name), [meta || T("Credits"), `${mine.length} in your library &middot; ${p.work.length} credits`],
         (p.artist ? `<a class="pill" href="${artistHref(p.artist)}">${icon("person")}<span class="pl">${T("Their own records")}</span></a>` : ""), true)}
-      ${bands.some(b => b.band) ? `<div class="acts person-acts"><button class="btn" data-act="playTrail" data-v="${esc(JSON.stringify({ mbid: p.mbid, name: p.name }))}">${icon("play")} ${T("Spin what they played on")}</button>
+      ${bands.some(b => b.band) ? `<div class="acts person-acts"><button class="btn" data-act="playTrail" data-v="${esc(JSON.stringify({ mbid: p.mbid, name: p.name }))}">${icon("play")} ${T("Spin their work")}</button>
         ${on("features", "stations") ? `<button class="btn ghost" data-act="trailStation" data-v="${esc(JSON.stringify({ name: p.name, bands: bands.filter(b => b.band).map(b => b.name) }))}">${icon("radio_plus")} ${T("Make it a station")}</button>` : ""}</div>` : ""}
       ${p.photo ? `<div class="person-ph"><img decoding="async" src="${esc(pic(p.photo, 320))}" alt="" onerror="this.parentNode.remove()"></div>` : ""}
       ${p.disambiguation ? `<p class="person-note">${esc(p.disambiguation)}</p>` : ""}
