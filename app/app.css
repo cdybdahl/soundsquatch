@@ -225,6 +225,7 @@ h4.sub { margin: 1.4em 0 .5em; font: 600 12px var(--sans); letter-spacing: .18em
 .az-h button { font: inherit; color: var(--ink); padding: 0; }
 .az-h + .grid { margin-bottom: 8px; }
 .v-albums .grid, .v-vinyl .grid, .v-genre .az-h ~ .grid { margin-right: 18px; } /* clear of the letters */
+.az-h { margin-right: 40px; } /* its rule (the magazine look) stops short of the letters too */
 .mag .az-h { font: 400 64px/0.9 var(--serif); letter-spacing: -.02em; border-top: 2px solid var(--ink); padding-top: 12px; margin-top: 34px; }
 .az-pick { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 12px; }
 .az-pick button { font: 700 20px/1 var(--display); padding: 12px 0; border-radius: 10px; background: var(--bg3); color: var(--ink); }
