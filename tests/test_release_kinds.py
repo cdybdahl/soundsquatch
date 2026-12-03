@@ -26,7 +26,7 @@ class ReleaseKinds(unittest.TestCase):
         code = open(os.path.join(HERE, "app", "app.js")).read()
         a, b = code.index("const KIND_WORDS"), code.index("const kindsIn")
         b = code.index("\n", b)
-        body = code[a:b] + """
+        body = "const T = s => s;\n" + code[a:b] + """
           print(JSON.stringify([kindWord("t:BOOTLEG"), kindWord("t:BOOTLEG", true), kindWord("t:BOXSET"), kindWord("t:SOUNDTRACK"),
             kindWord("t:DEMO"), kindWord("t:FIELD_RECORDING"), kindWord("t:MIX"), kindWord("t:RARITY"),
             kindsIn({ album: [1], "t:DEMO": [1], "t:BOOTLEG": [1] }, [["album", "Albums"]]).map(k => k[1])]));"""
