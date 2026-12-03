@@ -900,7 +900,7 @@ function drawDiscover(el) {
    ([tag, "playlist", "play", "item_id:N"]). Listen Later's own list, ListenBrainz's fresh releases for you, Pitchfork's
    Best New Music. A shelf the plugin leaves empty is left out. */
 const PLUG_SHELVES = [
-  { k: "listenlater", have: "ll_shelf", tag: "LLHome", kicker: T("Saved for later"), title: T("Listen later"), badge: "" },
+  { k: "listenlater", have: "ll_shelf", tag: "LLHome", kicker: T("For another day"), title: T("Listen later"), badge: "" },
   { k: "lbfresh", have: "lbf", tag: "LBFForYou", kicker: T("From ListenBrainz"), title: T("Fresh releases for you"), badge: "ListenBrainz" },
   { k: "pitchfork", have: "pfr", tag: "PFRBnm", kicker: T("From Pitchfork"), title: T("Best new music"), badge: "Pitchfork" }];
 A.plug = {}; // each shelf's items as last read (five minutes)
