@@ -1818,8 +1818,9 @@ function vinylPull() {
 const sourceWords = s => s === "qobuz" ? "on Qobuz" : s === "tidal" ? "on TIDAL" : s === "vinyl" ? "Vinyl, captured by Soundsquatch" : T("on the shelves");
 const SOURCE = { qobuz: "Qobuz", tidal: "TIDAL", vinyl: T("Vinyl, captured by Soundsquatch"), local: T("Your files") };
 // where the song playing comes from, by its address: Qobuz, the house's files, or the turntable's own recording
+const isCapture = t => /^file:/.test(t.url || "") && /\/From%20vinyl\//.test(t.url);
 function trackSource(t) {
-  const u = t.url || "", s = /^qobuz:/.test(u) ? "qobuz" : /^file:/.test(u) ? (/\/From%20vinyl\//.test(u) ? "vinyl" : "local") : "";
+  const u = t.url || "", s = /^qobuz:/.test(u) ? "qobuz" : /^file:/.test(u) ? (isCapture(t) ? "vinyl" : "local") : "";
   return s ? `<span class="np-src">${s === "vinyl" ? icon("disc") + " " : ""}${SOURCE[s]}</span>` : "";
 }
 // the pressings button names the one open (the one Spin it plays), then how many there are
@@ -4575,7 +4576,7 @@ function drawNp() {
   // one screen, nothing to scroll: the cover with the time and the buttons under it; beside it the song, then tabs (up
   // next, the words, who made it, about the artist) filling the rest. The phone keeps its one long page.
   np.innerHTML = `<div class="np-bg">${art ? `<img src="${esc(art)}" alt="">` : ""}</div><button class="np-close" data-act="closeNp" aria-label="${T("Close")}">${icon("down")}</button>
-    <div class="np-main"><div class="np-left"><div class="np-art">${art ? `<img src="${esc(art)}" alt="">` : ""}</div>
+    <div class="np-main"><div class="np-left"><div class="np-art">${art ? `<img src="${esc(art)}" alt="">` : ""}${!t.turntable && isCapture(t) ? capSticker({ 9: "vinyl" }) : ""}</div>
       <div class="np-transport"><div class="np-prog"><div class="track"><i></i></div><div class="times"><span class="at"></span><span class="left"></span></div></div>
         <div class="np-ctl"><button class="sm shuf" data-act="shuffleMode" aria-label="${T("Shuffle")}">${icon("shuffle")}</button><button data-act="prev">${icon("prev")}</button><button class="pp big" data-act="toggle"></button><button data-act="next">${icon("next")}</button><button class="sm rep" data-act="repeat" aria-label="${T("Repeat")}">${icon("repeat")}<i></i></button></div>
         ${fixedVolume(A.room) ? (volRooms().length > 1 ? `<div class="np-vol">${volEachBtn()}</div>` : "") : `<div class="np-vol">${icon("vol")}<input class="vol" type="range" min="0" max="100" aria-label="${T("Volume")}">${volEachBtn()}</div>`}</div></div>

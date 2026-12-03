@@ -1560,9 +1560,10 @@ html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
 @media (prefers-reduced-motion: reduce) { .gather img { -webkit-animation-duration: 8s; animation-duration: 8s; } }
 
 /* the hype sticker: a capture from the turntable is on the shelves for this album */
-.card .art img.cap-sticker, .album-art img.cap-sticker { position: absolute; inset: auto; left: 6px; top: 6px; width: 30%; height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 50%;
+.card .art img.cap-sticker, .album-art img.cap-sticker, .np-art img.cap-sticker { position: absolute; inset: auto; left: 6px; top: 6px; width: 30%; height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 50%;
   transform: rotate(-14deg); box-shadow: 0 3px 10px rgba(0, 0, 0, .6); pointer-events: none; z-index: 1; }
-.album-art img.cap-sticker { left: 14px; top: 14px; width: 21%; }
+.album-art img.cap-sticker, .np-art img.cap-sticker { left: 14px; top: 14px; width: 21%; }
+.np-art { position: relative; } /* the song playing is a capture: the same sticker, on the big cover */
 .card:active .art img.cap-sticker { transform: rotate(-14deg); }
 
 /* Discover's connections: someone the shelves' credits share, and what they did on each record */
