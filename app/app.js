@@ -640,7 +640,7 @@ const markAt = t => { const el = t.closest(".mk"), i = el.dataset.mark.indexOf("
 const hidden = (what, name) => `<p class="dim hidden-from">Successfully hidden from the squatch: ${what}${name ? ` <button class="look-again" data-act="lookAgain" data-v="${esc(name)}">${T("Look again")}</button>` : ""}</p>`;
 const gathering = (cls, words) => `<div class="gather ${cls || ""}"><img src="disc.png" alt=""><p>${words || T("Squatch is gathering the details")}&hellip;</p></div>`;
 // the disc as a hype sticker on a cover's corner: the album has a take captured from the turntable
-const capSticker = a => a[9] === "joining" ? `<span class="joining-tag">${T("Joining")}</span>` : a[9] === "vinyl" || (a[10] || []).some(v => v[5] === "vinyl") ? `<img class="cap-sticker" src="disc-128.png" alt="Captured from vinyl" title="${T("Captured from vinyl")}">` : "";
+const capSticker = a => a[9] === "joining" ? `<span class="joining-tag">${T("Joining")}</span>` : a[9] === "vinyl" || (a[10] || []).some(v => v[5] === "vinyl") ? `<img class="cap-sticker" src="disc-128.png" alt="Captured from vinyl" title="${T("Vinyl capture")}">` : "";
 function albumCard(a, cls) {
   if (!a) return "";
   if (a.archive) return archCard(a.archive, cls);
@@ -1978,10 +1978,10 @@ function openStation(k) {
   const st = (A.stations && A.stations.stations || []).find(x => x.key === k); if (!st) return;
   const n = st.dig ? digAlbums(st.dig).length : 0, can = st.dig ? n > 0 : st.seeds.length > 0;
   openSheet(`<div data-station="${esc(st.key)}"><div class="kicker">${T("Station")}</div><h3>${esc(st.name)}</h3>${st.blurb ? `<div class="dim">${esc(st.blurb)}</div>` : ""}
-    <p class="plan-note">${st.dig ? (st.beyond ? T("Songs from the {n} albums its dig finds now, then autoplay keeps going with music like them.", { n: n.toLocaleString(LOCALE) })
+    <p class="plan-note">${st.dig ? (st.beyond ? T("Songs from the {n} albums its dig finds now, then autoplay picks similar music.", { n: n.toLocaleString(LOCALE) })
         : T("Songs from the {n} albums its dig finds now, and only those: worked out afresh each time it starts.", { n: n.toLocaleString(LOCALE) }))
-      : st.beyond ? T("Three of its seed artists, nine of their tracks, then autoplay keeps going with music like them.") : T("Its seed artists and the artists like them in your library, and only those.")}</p>
-    ${toggle("stationBeyond", st.key, st.beyond, T("Beyond your library"), T("on, autoplay goes on to music you don't own; off, only what's in your library"))}
+      : st.beyond ? T("Three of its seed artists, nine of their tracks, then autoplay picks similar music.") : T("Its seed artists and the artists like them in your library, and only those.")}</p>
+    ${toggle("stationBeyond", st.key, st.beyond, T("Beyond your library"), T("on, autoplay can bring in music you don't own; off, only what's in your library"))}
     <div class="acts col">${can ? `<button class="btn" data-act="stationGo" data-v="${esc(st.key)}">${icon("radio")} ${T("Spin it in")} ${esc(roomName(A.room))}</button>` : st.dig ? `<p class="dim">${T("Nothing in your library fits its dig now.")}</p>` : `<p class="dim">${T("Add a seed artist or two to spin it.")}</p>`}</div>
     ${st.dig ? "" : `<div class="kicker seeds-h">${T("Seed artists")} <span class="count-inline">${st.seeds.length}</span></div>
     <div class="seeds">${st.seeds.map(n => `<span class="seed"><a href="${artistHref(n)}" data-act="closeSheet">${esc(n)}</a><button data-act="seedRemove" data-v="${esc(n)}" aria-label="Take ${esc(n)} off">${icon("close")}</button></span>`).join("")}</div>
@@ -2069,7 +2069,7 @@ const FACETS = [
   ["genre", T("Genre"), () => genreFamilies().map(f => [f[0], f[0]])],
   ["decade", T("Decade"), () => Array.from(new Set(A.albums.filter(a => a[3] >= 1900).map(a => a[3] - a[3] % 10))).sort().map(d => [String(d), d + "s"])],
   ["sound", T("Sound"), () => [["hires", "Hi-res"], ["cd", "CD"], ["lossy", T("Lossy")]]],
-  ["source", T("Plays from"), () => [["local", T("Your files")], ["qobuz", T("Qobuz")], ["tidal", "TIDAL"], ["vinyl", T("Captured from vinyl")], ["shelf", T("On the record shelf")], ["archive", T("The Archive")]].filter(o => o[0] !== "shelf" || A.physical.length).filter(o => o[0] !== "archive" || A.archive.length)],
+  ["source", T("Plays from"), () => [["local", T("Your files")], ["qobuz", T("Qobuz")], ["tidal", "TIDAL"], ["vinyl", T("Vinyl capture")], ["shelf", T("On the record shelf")], ["archive", T("The Archive")]].filter(o => o[0] !== "shelf" || A.physical.length).filter(o => o[0] !== "archive" || A.archive.length)],
   ["copies", T("Copies"), () => A.albums.some(a => (a[10] || []).length) ? [["versions", T("With other versions")]] : []],
   ["marks", T("Rating"), () => [["top", T("Five")], ["rated", T("Four and up")]]],
   ["heard", T("Listening"), () => [["never", T("Never played")], ["year", T("Not in a year")], ["lately", T("In the last month")]]]];
@@ -2339,7 +2339,7 @@ VIEWS.person = function (el, arg) {
     const rest = p.work.filter(w => !w.owned);
     el.innerHTML = `${pageBar(esc(p.name), [meta || T("Credits"), `${mine.length} in your library &middot; ${p.work.length} credits`],
         (p.artist ? `<a class="pill" href="${artistHref(p.artist)}">${icon("person")}<span class="pl">${T("Their own records")}</span></a>` : ""), true)}
-      ${bands.some(b => b.band) ? `<div class="acts person-acts"><button class="btn" data-act="playTrail" data-v="${esc(JSON.stringify({ mbid: p.mbid, name: p.name }))}">${icon("play")} ${T("Spin their trail")}</button>
+      ${bands.some(b => b.band) ? `<div class="acts person-acts"><button class="btn" data-act="playTrail" data-v="${esc(JSON.stringify({ mbid: p.mbid, name: p.name }))}">${icon("play")} ${T("Spin what they played on")}</button>
         ${on("features", "stations") ? `<button class="btn ghost" data-act="trailStation" data-v="${esc(JSON.stringify({ name: p.name, bands: bands.filter(b => b.band).map(b => b.name) }))}">${icon("radio_plus")} ${T("Make it a station")}</button>` : ""}</div>` : ""}
       ${p.photo ? `<div class="person-ph"><img decoding="async" src="${esc(pic(p.photo, 320))}" alt="" onerror="this.parentNode.remove()"></div>` : ""}
       ${p.disambiguation ? `<p class="person-note">${esc(p.disambiguation)}</p>` : ""}
@@ -2513,7 +2513,7 @@ const FEATS = [["squatches", T("Rate in squatches"), T("a walking sasquatch for 
   ["history", T("History"), T("the History tab, from the listening log")], ["netradio", T("Internet radio"), T("a Radio tab: Lyrion's internet radio stations and your Lyrion favorites")], ["credits", T("Credits"), T("who made each album, from MusicBrainz")], ["lyrics", T("Lyrics"), T("synced lyrics in Now Playing (LRCLIB)")],
   ["write_files", T("Change music files"), T("genres, titles and covers written into the files; Remove from the library moves them to music-removed. Off, genres are Soundsquatch's own and the files are never touched")],
   ["turntable_capture", T("Keep the turntable's songs"), T("each song the record player plays written as a tagged FLAC into the music folder (From vinyl), so the library has it")],
-  ["prefer_captured", T("Captured vinyl first"), T("an album with a take captured from the turntable opens and spins that take; off, the best-sounding copy does")],
+  ["prefer_captured", T("Vinyl captures first"), T("an album with a take captured from the turntable opens and spins that take; off, the best-sounding copy does")],
   ["capture_level", T("Even out quiet captures"), T("a captured side recorded quietly is raised to full level as it's filed (how much is worked out from each side; a stray click may clip); off, each capture is kept exactly as it was recorded")]];
 // Lyrion's folder for each plugin Soundsquatch uses: its own settings page opens from Settings' list (VIEWS.lyrion)
 const PLUGIN_DIR = { qobuz: "Qobuz", a1001: "1001Albums", bliss: "BlissMixer", kexp: "KEXP", tidal: "TIDAL", mai: "MusicArtistInfo", archive: "ArchiveLMA", radio: "LastMix",
