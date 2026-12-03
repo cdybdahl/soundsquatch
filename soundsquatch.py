@@ -608,6 +608,8 @@ def physical_records(albums):
         except Exception:
             g = None
         fy = int(g["date"][:4]) if g and str(g.get("date") or "")[:4].isdigit() else 0
+        if fy and "Live" in (g.get("extra") or []):  # a bootleg of the show dates the group early: its first official release, once looked up
+            fy = (kv_get("live_years", {}) or {}).get(g["id"]) or fy
         if m:
             ay = next((int(a[3] or 0) for a in albums if a[0] == m), 0)
             fy = min(x for x in (fy, ay) if x) if (fy or ay) else 0
@@ -1876,7 +1878,7 @@ def library_payload():
 
 
 # ───────────────────────── the profile ─────────────────────────
-MB_WHY = {"refresh_rgs_loop": "release dates refreshed", "crawler": "artist profiles", "credits_loop": "album credits", "lifedates_loop": "life dates", "genres_loop": "genres",
+MB_WHY = {"refresh_rgs_loop": "release dates refreshed", "live_years": "live albums' years", "crawler": "artist profiles", "credits_loop": "album credits", "lifedates_loop": "life dates", "genres_loop": "genres",
           "vet_kept_similar": "vetting kindred spirits", "trail": "a person's trail", "label_page_of": "label pages", "mb_search": "search",
           "person": "person pages", "build": "artist pages opened", "credits_for": "album credits", "connections": "connections"}
 
@@ -2101,7 +2103,7 @@ def refresh_rgs_loop():
             if (d.get("mb") or {}).get("mbid") and g and "tags" not in g[0]:
                 todo.append(n)
         if not todo:
-            return
+            return live_years()
         for n in todo:
             try:
                 d, fetched, comp = get_profile(n)
@@ -2115,6 +2117,35 @@ def refresh_rgs_loop():
             except Exception as e:
                 note_error(f"release dates for {n}: {type(e).__name__}: {e}"[:200])
             time.sleep(30)
+
+
+def official_year(releases):
+    """The year a release group first came out officially: MusicBrainz dates a group by any release in it, so a 2003
+    bootleg of a show made Live at Knebworth 1990 (out in 2021) a 2003 album. 0 when no official release has a date."""
+    ys = [int(r["date"][:4]) for r in releases or [] if r.get("status") == "Official" and str(r.get("date") or "")[:4].isdigit()]
+    return min(ys) if ys else 0
+
+
+def live_years():
+    """Once for each live album on the record shelf: its group's releases, for the year of its first official one
+    (kv live_years: group id → year, 0 when none is dated). One MusicBrainz browse every half minute."""
+    shelf = (kv_get("discogs", {}) or {}).get("records", [])
+    for r in shelf:
+        try:
+            g, _ = rg_of([0, r[1], re.sub(r"\s*\(\d+\)$", "", r[2] or ""), 0], tags=False)
+        except Exception:
+            continue
+        if not g or "Live" not in (g.get("extra") or []) or g["id"] in (kv_get("live_years", {}) or {}):
+            continue
+        try:
+            got = mb_get("release", **{"release-group": g["id"], "limit": 100})
+        except Exception as e:
+            note_error(f"live album year for {r[1]}: {type(e).__name__}: {e}"[:200])
+            time.sleep(30)
+            continue
+        kv_set("live_years", dict(kv_get("live_years", {}) or {}, **{g["id"]: official_year(got.get("releases"))}))
+        payload["version"] += 1  # the records' years come again
+        time.sleep(30)
 
 
 GENRE_FILLER = {"music", "and", "the", "of", "n"}
