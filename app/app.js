@@ -527,8 +527,8 @@ function discItems(mine, p, also) {
   return out;
 }
 // All, Mine, Qobuz: which of the discography shows (this device remembers); only when there are both to choose between
-// Yours: everything in the library, wherever it plays from (Qobuz's favourites too); More on Qobuz: theirs not in it yet
-const DISC_F = () => [["all", T("All")], ["mine", T("Yours")], ["qobuz", T("More on {svc}", { svc: SVC() })]]; // the service named once the app knows it
+// Yours: everything in the library, wherever it plays from (Qobuz's favourites too); More from Qobuz: theirs not in it yet
+const DISC_F = () => [["all", T("All")], ["mine", T("Yours")], ["qobuz", T("More from {svc}", { svc: SVC() })]]; // the service named once the app knows it
 function discBar(items) {
   const all = [].concat.apply([], Object.keys(items).map(k => items[k])), own = all.filter(x => x.a).length, q = all.length - own;
   if (!own || !q) return "";
