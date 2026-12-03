@@ -1851,3 +1851,15 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .dig-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 18px; }
 .dig-foot .seed-add { flex: 1 1 260px; margin: 0; }
 .dig-foot > .btn:last-child { margin-left: auto; }
+/* on a phone: Dig's name box on a line of its own, Keep and Make it a station under it; a gone or removed album's
+   buttons on a second line under it, so its title and artist keep the width */
+@media (max-width: 760px) {
+  .dig-foot .seed-add { flex: 1 1 100%; flex-wrap: wrap; }
+  .dig-foot .seed-add input { flex: 1 1 100%; }
+  .dig-foot .seed-add .btn { flex: 1 1 auto; }
+  .hrow.rm { flex-wrap: wrap; row-gap: 8px; }
+  .hrow.rm .hw { flex: 1 1 0; }
+  .hrow.rm .gone-acts { margin-left: calc(50px + 48px + 28px); }
+  .hrow.rm .gone-acts { flex: 1 1 100%; }
+  .hrow.rm .gone-acts .pill { flex: 1 1 0; }
+}
