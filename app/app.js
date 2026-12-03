@@ -527,7 +527,8 @@ function discItems(mine, p, also) {
   return out;
 }
 // All, Mine, Qobuz: which of the discography shows (this device remembers); only when there are both to choose between
-const DISC_F = () => [["all", T("All")], ["mine", T("Mine")], ["qobuz", `On ${SVC()}`]]; // the service named once the app knows it
+// Yours: everything in the library, wherever it plays from (Qobuz's favourites too); More on Qobuz: theirs not in it yet
+const DISC_F = () => [["all", T("All")], ["mine", T("Yours")], ["qobuz", T("More on {svc}", { svc: SVC() })]]; // the service named once the app knows it
 function discBar(items) {
   const all = [].concat.apply([], Object.keys(items).map(k => items[k])), own = all.filter(x => x.a).length, q = all.length - own;
   if (!own || !q) return "";
@@ -1537,8 +1538,9 @@ VIEWS.record = function (el, id) {
   el.innerHTML = `${pageBar(esc(title), [esc(r[2]), esc(shortFormat(r))], `<a class="pill" href="https://www.discogs.com/release/${r[0]}" target="_blank" rel="noopener">${T("Discogs")}</a>`, true)}
     <div class="record-page">
     <div class="record-art">${r[4] ? `<img src="${esc(pic(r[4], 1200))}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}</div>
-    <div class="record-text"><div class="kicker">${icon("disc")} ${alb ? `On ${esc(formatWord(r).toLowerCase())}, and <a href="${albumHref(alb[0])}">${T("among the digital albums")}</a>` : `On ${esc(formatWord(r).toLowerCase())} only`}</div>
+    <div class="record-text"><div class="kicker">${icon("disc")} ${alb ? `On ${esc(formatWord(r).toLowerCase())}` : `On ${esc(formatWord(r).toLowerCase())} only`}</div>
       <h1>${esc(title)}</h1><a class="record-by" href="${artistHref(r[2])}">${esc(r[2])}</a>
+      ${alb ? `<a class="rec-digital" href="${albumHref(alb[0])}">${cover(alb[4], 150) ? `<img src="${cover(alb[4], 150)}" alt="">` : ""}<span><em>${T("Also among your digital albums")}</em><b>${esc(alb[1])}</b><i>${[cap(sourceWords(alb[9])), alb[6] || ""].filter(Boolean).map(esc).join(" &middot; ")}</i></span></a>` : ""}
       <dl class="rec-facts">${[["Year", recordYear(r) && recordYear(r) !== r[3] ? recordYear(r) + T(" (this pressing ") + r[3] + ")" : r[3] || ""], ["Format", r[5] + (d.t ? ", " + Array.from(new Set(d.t.split(/,\s*/))).join(", ") : "")], ["Label", r[6]],
         [T("Genre"), (d.s || d.g || []).join(", ")], ["Added", r[7] ? new Date(r[7] + "T12:00:00").toLocaleDateString(LOCALE, { month: "long", day: "numeric", year: "numeric" }) : ""]]
         .filter(x => x[1]).map(x => `<dt>${x[0]}</dt><dd>${esc(String(x[1]))}</dd>`).join("")}<dt class="rec-more-dt" hidden></dt></dl>
@@ -1867,7 +1869,8 @@ function versionRow(x, i, open) {
 }
 function vinylChip(a) {
   const rs = A.vinylOf && A.vinylOf.get(a[0]);
-  return rs ? `<a class="vinyl-chip" href="#/record/${rs[0][0]}" title="${esc(rs.map(r => [r[5], r[6], r[3] || ""].filter(Boolean).join(", ")).join("; "))}">${icon("disc")} ${T("Also on")} ${esc(rs.map(r => r[5] || "vinyl").join(", ").replace(/^Vinyl/, "vinyl"))}</a>` : "";
+  // the physical record of it on the shelf (its page is the record's: the pressing, its sides, its plays), said as such
+  return rs ? `<a class="vinyl-chip" href="#/record/${rs[0][0]}" title="${esc(rs.map(r => [r[5], r[6], r[3] || ""].filter(Boolean).join(", ")).join("; "))}">${icon("disc")} ${A.physWord === "vinyl" ? T("Your vinyl") : T("Your copy")}: ${esc(rs.map(r => shortFormat(r) + (r[3] ? ", " + r[3] : "")).join("; "))}</a>` : "";
 }
 A.shows = {}; // every show a card has been drawn for, by its archive.org identifier: what its page starts from
 function archCard(x, cls) {

@@ -1882,3 +1882,10 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .dh-row em { font: italic 13px var(--serif); }
 .dh-row .pill { flex: none; }
 .rooms .room-go img { width: 40px; height: 40px; border-radius: 4px; object-fit: cover; flex: none; }
+/* a record on the shelf: the digital album it is, said plainly under its artist */
+.rec-digital { display: flex; align-items: center; gap: 12px; margin: 14px 0 4px; padding: 10px 14px 10px 10px; border: 1px solid var(--rule); border-radius: 12px; text-decoration: none; color: var(--ink); max-width: 460px; }
+.rec-digital img { width: 48px; height: 48px; border-radius: 4px; object-fit: cover; flex: none; }
+.rec-digital span { display: flex; flex-direction: column; min-width: 0; }
+.rec-digital em { font: 700 10.5px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-style: normal; }
+.rec-digital b { font: 600 16px var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-digital i { font: italic 13px var(--serif); color: var(--dim); }
