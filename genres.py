@@ -57,11 +57,18 @@ LYRION = {"classical": "Classical", "jazz": "Jazz", "blues": "Blues", "soundtrac
           "hip hop": "Hip-Hop", "hip-hop/rap": "Hip-Hop", "reggae": "Reggae & Dub", "folk/americana": "Alt-Country & Americana", "alt-country": "Alt-Country & Americana"}
 
 
-def pick(tags):
-    """Up to two genres from a list of [tag, votes]: the particular before the broad, the second only with real support."""
+# Discogs's words where they aren't MusicBrainz's (its broad genres, and styles it names its own way): for records on the
+# shelf (pick(..., DISCOGS)); kept apart so an album's MusicBrainz tags are read as they always were
+DISCOGS = {"alternative rock": "Indie Rock", "prog rock": "Art Rock & Prog", "rhythm & blues": "Soul & R&B", "contemporary jazz": "Jazz",
+           "folk, world, & country": "Folk", "funk / soul": "Soul & R&B", "hardcore": "Punk", "experimental": "Noise & Experimental", "abstract": "Electronic"}
+
+
+def pick(tags, more=None):
+    """Up to two genres from a list of [tag, votes]: the particular before the broad, the second only with real support.
+    more: words of another source's to read as well (DISCOGS)."""
     score = collections.Counter()
     for t, votes in tags:
-        g = TAGS.get(t.lower().strip())
+        g = TAGS.get(t.lower().strip()) or (more or {}).get(t.lower().strip())
         if g:
             score[g] += votes + 1
     if not score:

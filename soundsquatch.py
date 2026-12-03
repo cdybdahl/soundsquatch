@@ -590,10 +590,18 @@ def physical_records(albums):
     """The collection beside the shelves: each record with the shelves' album it matches (0 for one on vinyl only) and,
     last, what Discogs says of it (genres, styles, the pressing's descriptions and notes, a box set, the house's rating)."""
     d = kv_get("discogs", {}) or {}
-    by = {}
+    by, house = {}, {}
     for a in albums:
         by.setdefault((loose_artist(a[2]), lms_qobuz.plain(a[1])), a[0])
-    return [r[:8] + [by.get((loose_artist(r[2]), lms_qobuz.plain(r[1])), 0), r[8] if len(r) > 8 else {}] for r in d.get("records", [])]
+        house[a[0]] = a[8] if len(a) > 8 else []
+    out = []
+    for r in d.get("records", []):
+        m, det = by.get((loose_artist(r[2]), lms_qobuz.plain(r[1])), 0), dict(r[8]) if len(r) > 8 and r[8] else {}
+        # the house's genres (as the Albums page files them): the digital album's when it has one, else from Discogs's
+        # styles (Post Rock, Shoegaze…), its broad genres only to break a tie
+        det["h"] = house.get(m) or house_genres.pick([[x, 3] for x in det.get("s") or []] + [[x, 0] for x in det.get("g") or []], house_genres.DISCOGS)
+        out.append(r[:8] + [m, det])
+    return out
 
 
 def loose_artist(name):

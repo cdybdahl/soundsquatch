@@ -1740,8 +1740,8 @@ const VINYL_FACETS = [
     return v === "original" ? !/Reissue|Repress|Remastered/.test(ds) : v === "reissue" ? /Reissue|Repress|Remastered/.test(ds) : v === "limited" ? /Limited|Numbered|Special Edition|Deluxe/.test(ds)
       : v === "rsd" ? /Record Store Day/.test(ds) : v === "colour" ? COLOURED.test(t) : /180/.test(t);
   }],
-  ["genre", T("Genre"), () => { const c = {}; A.physical.forEach(r => (pressDetails(r).g || []).forEach(g => { c[g] = (c[g] || 0) + 1; })); return Object.keys(c).sort((x, y) => c[y] - c[x]).map(g => [g, g]); },
-    (r, v) => (pressDetails(r).g || []).indexOf(v) >= 0],
+  // the house's genres, in the families the Albums page has (a record's own, or its digital album's), not Discogs's few broad ones
+  ["genre", T("Genre"), () => genreFamilies().map(f => [f[0], f[0]]), (r, v) => FOCUS_TEST.genre([0, "", "", 0, "", 0, "", 0, pressDetails(r).h || []], v)],
   ["decade", T("Decade"), () => Array.from(new Set(A.physical.map(recordYear).filter(y => y > 1900).map(y => y - y % 10))).sort().map(d => [String(d), d + "s"]),
     (r, v) => { const y = recordYear(r); return y > 1900 && String(y - y % 10) === v; }]];
 // the year the music came out: the digital album's, when it's among them (a reissue's pressing year says less), else the pressing's
@@ -2063,10 +2063,20 @@ A.focus = store.get("sq-focus", {});
    records changing behind them as they're picked), each filter on as a chip to take off, and Spin these. Any of the
    chosen within a group, all the groups together. Each page keeps its own (on this device); a dig kept by name is the
    house's, and its page's presets. */
+// a genre family picked, the genres in it to narrow it further (Rock: Post-Rock, Slowcore, Shoegaze…), the most filled first
+function subGenres(page, lists) {
+  const fams = digState(page).genre || [], c = {};
+  if (!fams.length) return [];
+  const own = fams.reduce((o, f) => o.concat(f === "Your own" ? ((genreFamilies().find(x => x[0] === f) || [0, []])[1]).map(x => x[0]) : familyOf(f)), []);
+  lists.forEach(l => (l || []).forEach(g => { if (own.indexOf(g) >= 0) c[g] = (c[g] || 0) + 1; }));
+  return Object.keys(c).sort((x, y) => c[y] - c[x]).map(g => [g, g]);
+}
+const withSub = (fs, sub) => { const i = fs.findIndex(f => f[0] === "genre"); return i < 0 ? fs : fs.slice(0, i + 1).concat([sub], fs.slice(i + 1)); };
 const DIG = {
-  albums: () => FACETS.map(f => [f[0], f[1], f[2], FOCUS_TEST[f[0]]]).filter(f => f[2]().length),
-  genre: () => DIG.albums().filter(f => f[0] !== "genre"),
-  vinyl: () => VINYL_FACETS.map(f => [f[0], f[1], () => f[2]().filter(o => A.physical.some(r => f[3](r, o[0]))), f[3]]).filter(f => f[2]().length > 1)
+  albums: () => withSub(FACETS.map(f => [f[0], f[1], f[2], FOCUS_TEST[f[0]]]), ["sub", T("Within it"), () => subGenres("albums", A.albums.map(a => a[8])), (a, v) => (a[8] || []).indexOf(v) >= 0]).filter(f => f[2]().length),
+  genre: () => DIG.albums().filter(f => f[0] !== "genre" && f[0] !== "sub"),
+  vinyl: () => withSub(VINYL_FACETS.map(f => [f[0], f[1], () => f[2]().filter(o => A.physical.some(r => f[3](r, o[0]))), f[3]]),
+    ["sub", T("Within it"), () => subGenres("vinyl", A.physical.map(r => pressDetails(r).h)), (r, v) => (pressDetails(r).h || []).indexOf(v) >= 0]).filter(f => f[2]().length > (f[0] === "sub" ? 0 : 1))
 };
 const DIG_KEY = { albums: "sq-focus", vinyl: "sq-vfocus", genre: "sq-gfocus" };
 function digState(page) {
@@ -3817,6 +3827,7 @@ const ACT = {
     const st = JSON.parse(JSON.stringify(digState(page))), l = st[f] = st[f] || [], i = l.map(String).indexOf(val);
     if (i >= 0) l.splice(i, 1); else l.push(val);
     if (!l.length) delete st[f];
+    if (f === "genre") delete st.sub; // its genres were the family's
     digSet(page, st);
     (f === "heard" && !A.heard ? loadHeard() : Promise.resolve()).then(() => digRedraw(page));
   },
