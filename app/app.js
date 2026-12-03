@@ -669,7 +669,7 @@ function foundWords(f) {
 const foundChip = a => { const f = foundOf(a); return f ? `<a class="found-chip" href="#/found">${icon("squatch")} Found by the squatch, ${esc(foundWords(f))}</a>` : ""; };
 // the shelf a tap was on (its heading), for the page it opens to know where it was found; a sheet's own taps don't move it
 let tapShelf = "";
-function shelfName(t) {
+function tapHeading(t) {
   for (let s = t; s && s.parentElement && !(s.classList && s.classList.contains("view")); s = s.parentElement) {
     for (let i = 0; i < s.children.length; i++) {
       const c = s.children[i], h = c.tagName === "HEADER" ? c.querySelector("h2") : /^H[23]$/.test(c.tagName) ? c : null;
@@ -678,7 +678,7 @@ function shelfName(t) {
   }
   return "";
 }
-document.addEventListener("click", e => { if (e.target.closest && !e.target.closest("#sheet")) tapShelf = shelfName(e.target); }, true);
+document.addEventListener("click", e => { if (e.target.closest && !e.target.closest("#sheet")) tapShelf = tapHeading(e.target); }, true);
 // where an album being added was found, as the server notes it: {via, place}; from a search, Lyrion's menus or the
 // house's own lists, none (the server notes only the squatch's)
 const VIA_KIND = { discover: "discover", front: "discover", artist: "artist", mag: "artist", album: "album", genre: "genre", label: "label", person: "person", show: "show", history: "log", record: "record", away: "away" };
