@@ -3198,7 +3198,11 @@ function runSearch(el, q) {
   box.innerHTML = (local ? "" : `<div id="s-none"><p class="none-line">Nothing in your library by that name. Looking among the songs${asksQobuz ? `, on ${SVC()}` : ""}${asksArchive ? T(" and in the Archive") : ""}&hellip;</p></div>`)
     + order.map(k => parts[k]).join("") + `<div id="s-qobuz"></div><div id="s-mb"></div>`;
   lms("", ["titles", 0, 30, "search:" + q, "tags:alJ"]).then(r => {
-    const t = (r.titles_loop || []); const b = $("#s-tracks", el);
+    // each song once: an album with several versions in the library lists them all, and the one it plays (its own, not one
+    // of its other versions) is the one shown
+    const other = x => { const a = A.byId && A.byId.get(+x.album_id); return a && a[12] ? 1 : 0; }, said = new Set();
+    const t = (r.titles_loop || []).slice().sort((x, y) => other(x) - other(y)).filter(x => { const k = norm(x.title) + "|" + norm(x.artist) + "|" + plain(bare(x.album || "")); return !said.has(k) && said.add(k); });
+    const b = $("#s-tracks", el);
     settle(lastQ === q ? t.length : 0);
     if (!b || lastQ !== q || !t.length) return;
     b.innerHTML = section(T("In your library"), T("Songs"), `<div class="songs">${t.map(x => `<button class="song" data-act="playSong" data-v="${x.id}">${x.coverid || x.artwork_track_id ? `<img loading="lazy" src="${cover(x.artwork_track_id || x.coverid, 100)}" alt="">` : `<span class="noimg"></span>`}<span><b>${esc(x.title)}</b><em>${esc(x.artist)} &middot; ${esc(x.album)}</em></span></button>`).join("")}</div>`);
@@ -3208,7 +3212,9 @@ function runSearch(el, q) {
     b.innerHTML = section(T("Beyond your library"), `On ${SVC()}`, `<p class="dim">Asking ${SVC()}&hellip;</p>`);
     api("/api/qobuz", { action: "search", term: q, player: A.room }).then(r => {
       if (lastQ !== q) return;
-      const rel = r.releases || [];
+      // a record of a title this search found in the library (the same title, by anyone: a stranger's single that borrowed
+      // it, or the service's copy of the house's own) is not what was looked for
+      const ours = new Set(albums.map(a => plain(bare(a[1])))), rel = (r.releases || []).filter(x => !ours.has(plain(bare(x.album))));
       const people = (r.artists || []).filter(x => !onShelves(x.name)); // artists not on the shelves (those on them are above)
       settle(people.length + rel.length, true);
       b.innerHTML = (people.length ? section(T("Beyond your library"), `Artists on ${SVC()}`, shelf(people.map(x => face(x.name, x.image, `on ${SVC()}`)))) : "")
