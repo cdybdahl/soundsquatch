@@ -86,10 +86,13 @@ const subtitleKey = (title, who) => { const m = String(title).match(/^(.{5,}?)\s
 // the shelves' "Metheny Mehldau Quartet" (by Pat Metheny, Brad Mehldau) is the service's "Quartet (2007)": a title led by its own artists' names
 const leadKey = (title, artists, who) => { const names = new Set(matchWords(fold(artists + " " + who))), w = matchWords(fold(title).replace(MATCH_ASIDES, ""));
   let i = 0; while (i < w.length - 1 && names.has(w[i])) i++; const k = plain(w.slice(i).join(" ")); return i && !names.has(w[i]) && k.length > 3 ? k : ""; };
-const shelfKeys = (title, artists, who) => [recordKey(title, who), leadKey(title, artists || "", who)].filter(Boolean);
+// MusicBrainz's "Side Eye NYC V1.IV" is the service's "Side-Eye NYC (V1.IV)": the same words, one with brackets round some.
+// The title's bracketed words kept (the brackets dropped), then as recordKey: an edition in them still goes ("(2011 Remaster)")
+const wholeKey = (title, who) => recordKey(String(title || "").replace(/[()\[\]]/g, " "), who);
+const shelfKeys = (title, artists, who) => [recordKey(title, who), wholeKey(title, who), leadKey(title, artists || "", who)].filter(Boolean);
 const singleGroup = g => /\b(ep|single)/i.test(g || ""); // the service's sections: "Singles", "EPs"
 // a subtitle folds only an album ("After Bach: Rondo", a single, isn't After Bach)
-const serviceOwned = (seen, title, group, who) => seen.has(recordKey(title, who)) || (!singleGroup(group) && seen.has(subtitleKey(title, who)));
+const serviceOwned = (seen, title, group, who) => seen.has(recordKey(title, who)) || seen.has(wholeKey(title, who)) || (!singleGroup(group) && seen.has(subtitleKey(title, who)));
 // a title in another script altogether, its (asides) aside (Thai, Korean, Cyrillic…; not just accents, and not punctuation alone)
 const otherScript = t => { const k = squash(fold(t).replace(MATCH_ASIDES, "")); return /[^\x00-\x7f]/.test(k) && !/[a-z]/.test(k); }; // letters beyond ASCII, and no Latin ones
 // MusicBrainz's record of an album (its release group, with the date it first came out), by title

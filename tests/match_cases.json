@@ -551,6 +551,104 @@
           "Albums"
         ],
         true
+      ],
+      [
+        [
+          [
+            "Side Eye NYC V1.IV",
+            "Pat Metheny"
+          ]
+        ],
+        "Pat Metheny",
+        [
+          "Side-Eye NYC (V1.IV)",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "Side-Eye NYC (V1.IV)",
+            "Pat Metheny"
+          ]
+        ],
+        "Pat Metheny",
+        [
+          "Side Eye NYC V1.IV",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "Side Eye NYC V1.IV",
+            "Pat Metheny"
+          ]
+        ],
+        "Pat Metheny",
+        [
+          "Side-Eye NYC (V1.IV) [2021 Remaster]",
+          "Albums"
+        ],
+        true
+      ],
+      [
+        [
+          [
+            "Solo Piano, Part One: Originals",
+            "Fred Hersch"
+          ]
+        ],
+        "Fred Hersch",
+        [
+          "Solo Piano: Originals (Live)",
+          "Albums"
+        ],
+        false
+      ],
+      [
+        [
+          [
+            "His Last Concert in Germany",
+            "Bill Evans"
+          ]
+        ],
+        "Bill Evans",
+        [
+          "Bill Evans: His Last Concert in Germany with Marc Johnson and Joe LaBarbera",
+          "Albums"
+        ],
+        false
+      ],
+      [
+        [
+          [
+            "Theme From The V.I.P.s and Other Great Songs",
+            "Erroll Garner"
+          ]
+        ],
+        "Erroll Garner",
+        [
+          "Plays The Theme From \"The VIPs\" And Other Great Songs",
+          "Albums"
+        ],
+        false
+      ],
+      [
+        [
+          [
+            "Side Eye NYC V1.IV",
+            "Pat Metheny"
+          ]
+        ],
+        "Pat Metheny",
+        [
+          "Side-Eye NYC (V2.IV)",
+          "Albums"
+        ],
+        false
       ]
     ]
   },
