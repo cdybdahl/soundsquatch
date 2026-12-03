@@ -1941,17 +1941,21 @@ A.stations = null;
 function loadStations() { return api("/api/stations").then(r => { A.stations = r; return r; }); }
 function stationCard(st) {
   return `<div class="card q station" data-act="stationSheet" data-v="${esc(st.key)}"><div class="art"><div class="gm">${st.arts.map(u => `<img loading="lazy" src="${cover(u, 150)}" alt="">`).join("")}</div>
-    <div class="st-name">${esc(st.name)}</div></div><div class="s">${esc(st.blurb)}</div></div>`;
+    <div class="st-name">${esc(st.name)}</div></div><div class="s">${esc(st.blurb)}</div><div class="s st-reach">${st.beyond ? T("And beyond") : T("From your shelves")}</div></div>`;
 }
 function openStation(k) {
   const st = (A.stations && A.stations.stations || []).find(x => x.key === k); if (!st) return;
+  const n = st.dig ? digAlbums(st.dig).length : 0, can = st.dig ? n > 0 : st.seeds.length > 0;
   openSheet(`<div data-station="${esc(st.key)}"><div class="kicker">${T("Station")}</div><h3>${esc(st.name)}</h3>${st.blurb ? `<div class="dim">${esc(st.blurb)}</div>` : ""}
-    <p class="plan-note">${T("Three of its seed artists, nine of their tracks, then the radio carries on with music like them.")}</p>
-    <div class="acts col">${st.seeds.length ? `<button class="btn" data-act="stationGo" data-v="${esc(st.key)}">${icon("radio")} ${T("Spin it in")} ${esc(roomName(A.room))}</button>` : `<p class="dim">${T("Add a seed artist or two to play it.")}</p>`}</div>
-    <div class="kicker seeds-h">${T("Seed artists")} <span class="count-inline">${st.seeds.length}</span></div>
+    <p class="plan-note">${st.dig ? (st.beyond ? T("Songs from the {n} albums its dig finds now, then the radio carries on with music like them.", { n: n.toLocaleString(LOCALE) })
+        : T("Songs from the {n} albums its dig finds now, and only those: worked out afresh each time it starts.", { n: n.toLocaleString(LOCALE) }))
+      : st.beyond ? T("Three of its seed artists, nine of their tracks, then the radio carries on with music like them.") : T("Its seed artists and the artists like them on your shelves, and only those.")}</p>
+    ${toggle("stationBeyond", st.key, st.beyond, T("Beyond your shelves"), T("on, the radio carries on into music you don't own; off, only what's on your shelves"))}
+    <div class="acts col">${can ? `<button class="btn" data-act="stationGo" data-v="${esc(st.key)}">${icon("radio")} ${T("Spin it in")} ${esc(roomName(A.room))}</button>` : st.dig ? `<p class="dim">${T("Nothing on the shelves fits its dig now.")}</p>` : `<p class="dim">${T("Add a seed artist or two to play it.")}</p>`}</div>
+    ${st.dig ? "" : `<div class="kicker seeds-h">${T("Seed artists")} <span class="count-inline">${st.seeds.length}</span></div>
     <div class="seeds">${st.seeds.map(n => `<span class="seed"><a href="${artistHref(n)}" data-act="closeSheet">${esc(n)}</a><button data-act="seedRemove" data-v="${esc(n)}" aria-label="Take ${esc(n)} off">${icon("close")}</button></span>`).join("")}</div>
     <div class="seed-add"><input id="seed-in" list="seed-list" placeholder="${T("Add an artist from your shelves")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-      <datalist id="seed-list">${A.artists.map(a => `<option value="${esc(a[0])}">`).join("")}</datalist><button class="pill" data-act="seedAdd">${T("Add")}</button></div>
+      <datalist id="seed-list">${A.artists.map(a => `<option value="${esc(a[0])}">`).join("")}</datalist><button class="pill" data-act="seedAdd">${T("Add")}</button></div>`}
     <div class="station-foot"><button class="pill" data-act="stationRename">${T("Rename")}</button><button class="pill danger" data-act="stationDelete">${T("Delete the station")}</button></div></div>`);
   const input = $("#seed-in"); if (input) input.addEventListener("keydown", e => { if (e.key === "Enter") ACT.seedAdd(); });
 }
@@ -2077,11 +2081,23 @@ function digState(page) {
 }
 function digSet(page, st) { if (page === "albums") A.focus = st; else (A.digs = A.digs || {})[page] = st; store.set(DIG_KEY[page], st); }
 const digCount = page => { const st = digState(page); return Object.keys(st).reduce((n, f) => n + (st[f] || []).length, 0); };
-function digMatch(page, x) {
-  const st = digState(page);
+function digMatch(page, x, state) {
+  const st = state || digState(page);
   return DIG[page]().every(f => !(st[f[0]] || []).length || st[f[0]].some(v => f[3](x, v)));
 }
 const stripTags = h => String(h).replace(/<[^>]*>/g, "").trim();
+// a dig in words, its filters' names ("Rock, 1990s, Not in a year"), for a station made from it
+function digWords(page, st) {
+  const out = [];
+  DIG[page]().forEach(f => (st[f[0]] || []).forEach(v => { const o = f[2]().find(c => String(c[0]) === String(v)); out.push(o ? stripTags(o[1]) : v); }));
+  return out.join(", ");
+}
+// the albums a dig finds now (a station made from it starts from them): the shelves' albums, or a record's digital one
+function digAlbums(dig) {
+  if (!dig) return [];
+  if (dig.page === "vinyl") return A.physical.filter(r => r[8] && digMatch("vinyl", r, dig.f)).map(r => r[8]);
+  return A.albums.filter(a => digMatch(dig.page === "genre" ? "albums" : dig.page || "albums", a, dig.f)).map(a => a[0]);
+}
 function digBar(page, sort, sortAct) {
   const st = digState(page), fs = DIG[page](), open = A.digOpen === page, chips = [];
   fs.forEach(f => (st[f[0]] || []).forEach(v => { const o = f[2]().find(c => String(c[0]) === String(v)); chips.push(`<button class="dig-chip" data-act="digPick" data-v="${esc(page + "|" + f[0] + "|" + v)}">${esc(o ? stripTags(o[1]) : v)} ${icon("close")}</button>`); }));
@@ -2093,7 +2109,7 @@ function digBar(page, sort, sortAct) {
       ${kept.length ? `<div class="facet"><div class="kicker">${T("Kept digs")}</div><div class="gpicks">${kept.map(x => `<span class="gpick kept"><button data-act="digUse" data-v="${page}|${x[1]}">${esc(x[0].name)}</button><button data-act="digForget" data-v="${page}|${x[1]}" aria-label="${T("Forget it")}">${icon("close")}</button></span>`).join("")}</div></div>` : ""}
       ${fs.map(f => `<div class="facet"><div class="kicker">${f[1]}</div><div class="gpicks">${f[2]().map(o => `<button class="gpick ${(st[f[0]] || []).map(String).indexOf(String(o[0])) >= 0 ? "on" : ""}" data-act="digPick" data-v="${esc(page + "|" + f[0] + "|" + o[0])}">${o[1]}</button>`).join("")}</div></div>`).join("")}
       <div class="dig-foot">${chips.length ? `<button class="btn ghost" data-act="digClear" data-v="${page}">${T("Clear the dig")}</button>
-        <div class="seed-add"><input class="dig-name" type="text" maxlength="40" placeholder="${T("Name this dig to keep it")}" autocomplete="off" spellcheck="false"><button class="btn ghost" data-act="digKeep" data-v="${page}">${T("Keep")}</button></div>` : ""}
+        <div class="seed-add"><input class="dig-name" type="text" maxlength="40" placeholder="${T("Name this dig to keep it")}" autocomplete="off" spellcheck="false"><button class="btn ghost" data-act="digKeep" data-v="${page}">${T("Keep")}</button><button class="btn ghost" data-act="digStation" data-v="${page}">${icon("radio_plus")} ${T("Make it a station")}</button></div>` : ""}
         <button class="btn" data-act="digOpen" data-v="${page}">${T("Done")}</button></div></div>` : ""}`;
 }
 // the page drawn again where it was (its scroll kept, the panel as it was)
@@ -3805,6 +3821,15 @@ const ACT = {
     (f === "heard" && !A.heard ? loadHeard() : Promise.resolve()).then(() => digRedraw(page));
   },
   digClear: v => { digSet(v, {}); digRedraw(v); },
+  digStation: v => { // the dig as a station: it stays on the shelves to begin with (Beyond your shelves, on its sheet)
+    const box = current && current.el.querySelector(".dig-name"), name = box ? box.value.trim() : "";
+    if (!name) { toast(T("Name it first")); return box && box.focus(); }
+    const st = JSON.parse(JSON.stringify(digState(v)));
+    api("/api/station-edit", { what: "new", name, blurb: digWords(v, st), dig: { page: v, f: st } }).then(r => {
+      if (r.error) return toast(r.error);
+      loadStations().then(() => { toast(T("{name} is a station now, on Discover", { name })); openStation(r.key); });
+    }).catch(() => toast(T("The server didn't take it")));
+  },
   digKeep: v => {
     const box = current && current.el.querySelector(".dig-name"), name = box ? box.value.trim() : ""; if (!name) return box && box.focus();
     const saved = focusSaved().filter(f => !(norm(f.name) === norm(name) && (f.page || "albums") === v)); saved.push({ name, f: JSON.parse(JSON.stringify(digState(v))), page: v });
@@ -3885,11 +3910,16 @@ const ACT = {
     const name = (prompt(T("Name the new station:")) || "").trim(); if (!name) return;
     stationEdit({ what: "new", name: name }).then(r => { if (r && r.key) openStation(r.key); });
   },
+  stationBeyond: v => {
+    const st = A.stations.stations.find(x => x.key === v); if (!st) return;
+    api("/api/station-edit", { what: "beyond", key: v, on: !st.beyond }).then(r => { if (r.error) return toast(r.error); st.beyond = !st.beyond; openStation(v); })
+      .catch(() => toast(T("The server didn't take it")));
+  },
   stationGo: v => {
     const st = A.stations.stations.find(x => x.key === v); closeSheet(); toast(`Starting ${st.name} in ${roomName(A.room)}…`);
-    api("/api/station", { key: v, player: A.room }).then(r => {
+    api("/api/station", { key: v, player: A.room, ids: st.dig ? digAlbums(st.dig) : undefined }).then(r => {
       if (r.error || !r.ok) return toast(r.error || T("The station didn't start"));
-      toast(`${st.name} is on in ${roomName(A.room)}` + (r.seeds && r.seeds.length ? `: ${r.seeds.join(", ")}, then the radio` : ""));
+      toast(T("{name} is on in {room}", { name: st.name, room: roomName(A.room) }) + (r.seeds && r.seeds.length ? ": " + r.seeds.join(", ") + (r.beyond ? T(", then the radio") : "") : ""));
       setTimeout(poll, 600);
     }).catch(() => toast(T("Home Assistant didn't answer")));
   },

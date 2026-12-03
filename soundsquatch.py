@@ -44,6 +44,7 @@ import os
 import random
 import re
 import socket
+import collections
 import sqlite3
 import subprocess
 import sys
@@ -788,6 +789,11 @@ def setup():
         # (artist, release…) and how it went: for Diagnostics, and for talking to MetaBrainz about how much we ask
         c.execute("create table if not exists mb_stats (day text, why text, kind text, outcome text, n integer, ms integer, primary key (day, why, kind, outcome))")
         c.execute("create table if not exists stations (key text primary key, name text, blurb text, seeds text, pos integer)")
+        for col in ("dig text", "beyond integer default 1"):  # since 0.19: a station made from a dig; one that stays on the shelves
+            try:
+                c.execute("alter table stations add column " + col)
+            except sqlite3.OperationalError:
+                pass
         c.execute("create table if not exists kv (k text primary key, v text)")
         c.execute("create table if not exists bans (kind text, k text, label text, at real, primary key (kind, k))")  # never play: artists, tracks
         c.execute("create table if not exists album_genres (k text primary key, genres text, source text, fetched real)")  # by copies(artist, album)
@@ -4984,7 +4990,7 @@ def export():
         out = {"soundsquatch": 2, "exported": time.time(),
                "marks": [list(m) for m in c.execute("select kind, k, heart, rating, tags, at from marks")],
                "removals": [list(r) for r in c.execute("select at, album, artist, data from removals")],
-               "stations": [list(r) for r in c.execute("select key, name, blurb, seeds, pos from stations")],
+               "stations": [list(r) for r in c.execute("select key, name, blurb, seeds, pos, dig, beyond from stations")],
                "bans": [list(r) for r in c.execute("select kind, k, label, at from bans")],
                "genres": [list(r) for r in c.execute("select k, genres, source, fetched from album_genres")],
                "tag_edits": [list(r) for r in c.execute("select path, field, original, at from tag_edits")],
@@ -5043,7 +5049,8 @@ def import_(req):
                 c.execute("insert into removals values (?,?,?,?)", (at, album, artist, data))
                 added += 1
         for row in req.get("stations", []):
-            c.execute("insert or replace into stations values (?,?,?,?,?)", row)
+            row = list(row) + [None, 1][len(row) - 5:] if len(row) < 7 else row  # a backup from before a station had a dig
+            c.execute("insert or replace into stations (key, name, blurb, seeds, pos, dig, beyond) values (?,?,?,?,?,?,?)", row)
         for row in req.get("bans", []):
             c.execute("insert or replace into bans values (?,?,?,?)", row)
         for row in req.get("genres", []):
@@ -5253,7 +5260,7 @@ def starter_stations():
         blurb = house_genres.BLURBS.get(g) or f"From your shelves: {', '.join(seeds[:2])} and {seeds[2]}."
         rows.append((re.sub(r"[^a-z0-9]+", "-", g.lower()).strip("-"), g, blurb, json.dumps(seeds, ensure_ascii=False), n))
     with db_lock, db() as c:
-        c.executemany("insert or replace into stations values (?,?,?,?,?)", rows)
+        c.executemany("insert or replace into stations (key, name, blurb, seeds, pos) values (?,?,?,?,?)", rows)
     kv_set("stations_started", True)
     if kv_get("exclude_albums") is None:
         kv_set("exclude_albums", [])
@@ -5265,7 +5272,8 @@ def import_stations():
 
 def station_rows():
     with db() as c:
-        return [{"key": k, "name": n, "blurb": b, "seeds": json.loads(sd)} for k, n, b, sd, _ in c.execute("select * from stations order by pos, name")]
+        return [{"key": k, "name": n, "blurb": b, "seeds": json.loads(sd), "dig": json.loads(dg) if dg else None, "beyond": beyond is None or bool(beyond)}
+                for k, n, b, sd, dg, beyond in c.execute("select key, name, blurb, seeds, dig, beyond from stations order by pos, name")]
 
 
 def stations():
@@ -5301,41 +5309,148 @@ def tracks_by(name, exclude, ban_keys=frozenset()):
 
 
 def start_station(req):
-    """A station on in a room, as the chill mix always was: three of its seed artists that the library has, nine of their
-    tracks shuffled, then the radio (Don't Stop the Music, turned on if it is off) carries on with more like them."""
+    """A station on in a room. What it starts from: its seed artists (three that the library has, nine of their tracks),
+    or, for one made from a dig, songs from the albums the dig finds now (the app works the dig out as it starts it, so
+    "not heard in a year" is this year's). Then, Beyond your shelves: the radio (Don't Stop the Music, turned on if it is
+    off) carries on with more like them. Not: Soundsquatch keeps the queue topped up from the shelves alone (shelf_keeper),
+    from the dig's albums or the seed artists and the shelves' artists like them."""
     k, player = req.get("key") or "", req.get("player") or PLAYER
     st = next((x for x in station_rows() if x["key"] == k), None)
     if not st or not lms_qobuz.PLAYER.match(player):
         return {"error": "no such station or room"}
     with db() as c:
         ban_keys = {(kd, kk) for kd, kk in c.execute("select kind, k from bans")}
+    ids = [int(i) for i in req.get("ids") or [] if str(i).lstrip("-").isdigit() and int(i) > 0]
     names = [n for n in st["seeds"] if ("artist", ban_key("artist", n)) not in ban_keys]  # a banned artist is never a seed
     random.shuffle(names)
+    if st["dig"] is not None and not ids:
+        return {"error": "nothing on the shelves fits its dig now"}
     if backend_ma.ON:  # Music Assistant's radio, from the station's seeds (a few at a time, as Lyrion's start does)
+        if st["dig"] is not None:
+            with lib_lock:
+                by = {a[0]: a[2] for a in library["albums"]}
+            names = [n for n, _ in collections.Counter(by[i] for i in ids if i in by).most_common(5)]
         got = backend_ma.radio(player, names[:5])
         return {"ok": True, "station": st["name"], "seeds": names[:5]} if got else {"error": "none of its seed artists are on the shelves"}
-    exclude, picked, urls = kv_get("exclude_albums", []), [], []
-    for n in names:
-        got = tracks_by(n, exclude, ban_keys)
-        if got:
-            picked.append(n)
-            urls += got
-        if len(picked) == STATION_SEEDS:
-            break
-    if not urls:
-        return {"error": "none of its seed artists are on the shelves"}
+    if st["dig"] is not None:
+        pool = ["album:" + str(i) for i in ids]
+        first = shelf_pick(pool, set(), STATION_TRACKS, ban_keys)
+        picked = []
+    else:
+        exclude, picked, urls = kv_get("exclude_albums", []), [], []
+        for n in names:
+            got = tracks_by(n, exclude, ban_keys)
+            if got:
+                picked.append(n)
+                urls += got
+            if len(picked) == STATION_SEEDS:
+                break
+        if not urls:
+            return {"error": "none of its seed artists are on the shelves"}
+        first = random.sample(urls, min(STATION_TRACKS, len(urls)))
+        pool = urls
+        if not st["beyond"]:  # its seeds and the shelves' artists like them
+            for n in like_on_shelves(picked):
+                pool += tracks_by(n, exclude, ban_keys)
+    if not first:
+        return {"error": "no songs to start from"}
     quiet_reset[player] = time.time() + 10
     rpc(player, "playlist", "clear")
-    chosen = random.sample(urls, min(STATION_TRACKS, len(urls)))
-    for u in chosen:
-        rpc(player, "playlist", "add", u)
-    radio_added[player] = set(chosen)
-    if (rpc(player, "playerpref", DSTM, "?").get("_p2") or "0") in ("0", ""):
-        rpc(player, "playerpref", DSTM, "PLUGIN_LASTMIX_DSTM_ITEM")
+    for u in first:
+        shelf_add(player, u)
+    radio_added[player] = {u for u in first if "://" in u}
+    shelf_sessions.pop(player, None)
+    if st["beyond"]:
+        if (rpc(player, "playerpref", DSTM, "?").get("_p2") or "0") in ("0", ""):
+            rpc(player, "playerpref", DSTM, "PLUGIN_LASTMIX_DSTM_ITEM")
+    else:
+        shelf_sessions[player] = {"station": st["key"], "pool": pool, "used": set(first), "at": time.time()}
     rpc(player, "playlist", "shuffle", "1")
     rpc(player, "playlist", "index", "0")
     rpc(player, "mode", "play")
-    return {"ok": True, "station": st["name"], "seeds": picked}
+    return {"ok": True, "station": st["name"], "seeds": picked, "beyond": st["beyond"]}
+
+
+# a station that stays on the shelves, playing in a room: what it may play ("album:ID" or a track's url) and what it has
+shelf_sessions = {}  # player → {station, pool, used, at}
+
+
+def like_on_shelves(names, most=8):
+    """The shelves' artists like these (their profiles' similar artists that are on the shelves), for a station that
+    stays home: theirs, and their kin's."""
+    with lib_lock:
+        shelf = {key(a[2]): a[2] for a in library["albums"]}
+    out = []
+    for n in names:
+        for x in ((get_profile(n)[0] or {}).get("qobuz") or {}).get("similar") or []:
+            k = key(x.get("name") or "")
+            if k in shelf and shelf[k] not in out and key(shelf[k]) not in {key(m) for m in names}:
+                out.append(shelf[k])
+    return out[:most]
+
+
+def shelf_pick(pool, used, n, ban_keys):
+    """n songs from a station's pool, none used this session: from an album, one whole song at a time (no intros, no
+    hidden tracks, none banned), each from a different album while there are albums enough."""
+    rng = random.Random()
+    left = [p for p in pool if p not in used]
+    rng.shuffle(left)
+    out = []
+    for p in left:
+        if p.startswith("album:"):
+            songs = [t for t in album_tracks(int(p[6:])) if 100 <= t["duration"] <= 900 and not ASIDE.search(t["title"]) and not banned(t, ban_keys)
+                     and "track:" + str(t["id"]) not in used]
+            if songs:
+                out.append("track:" + str(rng.choice(songs)["id"]))
+        else:
+            out.append(p)
+        if len(out) >= n:
+            break
+    return out
+
+
+def shelf_add(player, what):
+    if what.startswith("track:"):
+        rpc(player, "playlistcontrol", "cmd:add", "track_id:" + what[6:])
+    else:
+        rpc(player, "playlist", "add", what)
+
+
+def shelf_keep_once():
+    """One look at each room playing a station that stays on the shelves: fewer than four songs left, six more from its
+    pool (so the queue never runs out, and the radio never takes over); the pool used up, it starts over (the session's
+    memory let go). A room stopped six hours lets its station go."""
+    for player, ses in list(shelf_sessions.items()):
+        try:
+            st = rpc(player, "status", "-", "1")
+            if st.get("mode") != "play" and time.time() - ses["at"] > 6 * 3600:
+                shelf_sessions.pop(player, None)
+                continue
+            left = int(st.get("playlist_tracks") or 0) - int(st.get("playlist_cur_index") or 0) - 1
+            if left >= 4:
+                continue
+            with db() as c:
+                ban_keys = {(kd, kk) for kd, kk in c.execute("select kind, k from bans")}
+            more = shelf_pick(ses["pool"], ses["used"], 6, ban_keys)
+            if not more:
+                ses["used"] = set()
+                more = shelf_pick(ses["pool"], ses["used"], 6, ban_keys)
+            recent_cmd[player] = time.time()  # ours: not the radio's
+            for u in more:
+                shelf_add(player, u)
+            ses["used"].update(more)
+            ses["at"] = time.time()
+        except Exception as e:
+            note_error(f"shelf keeper: {type(e).__name__}: {e}"[:200])
+
+
+def shelf_keeper():
+    """Every twenty seconds, the rooms playing a station that stays on the shelves topped up (shelf_keep_once). A queue
+    loaded or cleared by anyone else ends one (radio_event)."""
+    time.sleep(30)
+    while True:
+        shelf_keep_once()
+        time.sleep(20)
 
 
 def station_edit(req):
@@ -5350,7 +5465,9 @@ def station_edit(req):
         while k in rows:
             k += "x"
         with db_lock, db() as c:
-            c.execute("insert into stations values (?,?,?,?,?)", (k, name, (req.get("blurb") or "").strip()[:120], "[]", len(rows)))
+            dig = req.get("dig") if isinstance(req.get("dig"), dict) else None  # made from a dig: {page, f}; it stays on the shelves to begin with
+            c.execute("insert into stations (key, name, blurb, seeds, pos, dig, beyond) values (?,?,?,?,?,?,?)",
+                      (k, name, (req.get("blurb") or "").strip()[:120], "[]", len(rows), json.dumps(dig, ensure_ascii=False) if dig else None, 0 if dig else 1))
         return {"ok": True, "key": k}
     if k not in rows:
         return {"error": "no such station"}
@@ -5369,6 +5486,9 @@ def station_edit(req):
     elif what == "rename":
         with db_lock, db() as c:
             c.execute("update stations set name = ?, blurb = ? where key = ?", ((req.get("name") or st["name"]).strip()[:60], (req.get("blurb") if req.get("blurb") is not None else st["blurb"]).strip()[:120], k))
+    elif what == "beyond":  # Beyond your shelves, on or off
+        with db_lock, db() as c:
+            c.execute("update stations set beyond = ? where key = ?", (1 if req.get("on") else 0, k))
     elif what == "delete":
         with db_lock, db() as c:
             c.execute("delete from stations where key = ?", (k,))
@@ -5578,6 +5698,7 @@ def radio_event(line):
         threading.Thread(target=note, daemon=True).start()
     elif (rest.startswith("playlist loadtracks") or rest.startswith("playlist clear")) and now > quiet_reset.get(player, 0):
         radio_added[player] = set()
+        shelf_sessions.pop(player, None)  # something else put on: the station that stayed home is over
 
 
 def sweep_room(player):
@@ -7693,7 +7814,7 @@ if __name__ == "__main__":
     start_recorder()
     start_turntable()
     lapsed_local_artwork()
-    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), stall_watch, lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
+    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), stall_watch, lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, shelf_keeper, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
         threading.Thread(target=job, name=job.__name__, daemon=True).start()
     threading.Thread(target=credits_loop, name="credits", daemon=True).start()
     threading.Thread(target=lifedates_loop, name="credits", daemon=True).start()  # stands aside at MusicBrainz as the credits pass does
