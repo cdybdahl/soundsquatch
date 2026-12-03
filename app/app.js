@@ -253,7 +253,7 @@ function houseSays(path, text) {
 function redrawFromHouse() {
   if (!snapStale.length) return;
   snapStale = [];
-  Promise.all([loadLibrary(), loadPhysical(), loadMarks(), loadFocuses(), loadFound(), loadLinks(), loadArchive(), loadStations().catch(() => null), loadMissing()]).then(() => {
+  Promise.all([loadLibrary(), loadPhysical(), loadMarks(), loadFocuses(), loadFound(), loadLinks(), loadBans(), loadArchive(), loadStations().catch(() => null), loadMissing()]).then(() => {
     A.views.forEach(v => v.el.remove()); A.views.clear(); current = null;
     const sc = main().scrollTop; route(); main().scrollTop = sc;
   }).catch(() => {});
@@ -700,6 +700,11 @@ function recLink(body, said) {
     Array.from(A.views.keys()).forEach(h => { const v = A.views.get(h); if (v !== current && /^(artist|mag)$/.test(v.kind)) { v.el.remove(); A.views.delete(h); } }); })
     .catch(() => toast(T("The server didn't take it")));
 }
+// banned artists (Settings' ban list): never suggested anywhere (similar artists, kindred spirits, new and fresh
+// releases, Beyond your library, the service's search results); their own page and the library's albums stay theirs
+function loadBans() { return api("/api/bans").then(r => { A.banned = new Set((r.bans || []).filter(b => b.kind === "artist").map(b => b.key)); }).catch(() => { A.banned = A.banned || new Set(); }); }
+const isBanned = name => !!(A.banned && name && A.banned.has(norm(name)));
+const sims = p => ((p && p.qobuz && p.qobuz.similar) || []).filter(s => !isBanned(s.name));
 function loadLinks() { return api("/api/record-links").then(r => { A.links = r.links || []; }).catch(() => { A.links = A.links || []; }); }
 const linkOf = (names, title) => (A.links || []).find(l => names.some(n => n && l.who === norm(n) && l.svc === recordKey(title, n)));
 function loadFound() { return api("/api/found").then(r => { A.found = new Map((r.found || []).map(x => [x[0], x])); }).catch(() => { A.found = A.found || new Map(); }); }
@@ -877,7 +882,7 @@ function drawDiscover(el) {
   if (on("discover", "sounds") && sounds.length) put("sounds", section(T("By ear"), T("Sounds like what you've been playing"), shelf(sounds.map(a => albumCard(a))), "", "sounds"));
   if (on("discover", "kexp") && (h.kexp || []).length) put("kexp", section(T("Live on KEXP"), T("Your artists in the studio"), shelf(h.kexp.map(kexpCard)), "", "kexp"));
   if (on("discover", "explored") && (A.explored || []).length) put("explored", section(T("Where you've been"), T("Recently explored"), shelf(A.explored.map(exploredCard))));
-  if (on("discover", "beyond") && h.beyond.length) put("beyond", section(T("Not in your library yet"), T("Beyond your library"), shelf(h.beyond.map(b => face(b.name, b.image, b.because.length ? "like " + esc(b.because.slice(0, 2).join(", ")) : "", "new"))), "", "beyond"));
+  if (on("discover", "beyond") && h.beyond.length) put("beyond", section(T("Not in your library yet"), T("Beyond your library"), shelf(h.beyond.filter(b => !isBanned(b.name)).map(b => face(b.name, b.image, b.because.length ? "like " + esc(b.because.slice(0, 2).join(", ")) : "", "new"))), "", "beyond"));
   if (on("discover", "archive") && A.archive.length) put("archive", section(T("From the Internet Archive"), T("Live in your library"), shelf(A.archive.map(x => archCard(x))), `<a class="more" href="#/albums" data-act="tagFilter" data-v="@archive">${T("All of them")}</a>`));
   const loved = shuffled(A.albums.filter(a => albumRating(a) >= 5), seeded(h.date || ""));
   if (on("discover", "loved") && loved.length) put("loved", section(T("Rated the highest"), squatches() ? T("Five squatches") : T("Five stars"), shelf(loved.slice(0, 20).map(a => albumCard(a))), `<a class="more" href="#/albums" data-act="tagFilter" data-v="@top">${T("All of them")}</a>`));
@@ -934,11 +939,13 @@ function plugShelf(p, wrap) { // wrap: how the page sets a section (the magazine
   return plugItems(p).then(items => {
     if (!items.length) return "";
     // artists already on the shelves first (for the fresh releases and reviews; Listen Later keeps its own order)
-    const sorted = p.k === "listenlater" ? items : items.filter(it => onShelves(plugName(it.name).artist)).concat(items.filter(it => !onShelves(plugName(it.name).artist)));
+    const shown = items.filter(it => p.k === "listenlater" || !isBanned(plugName(it.name).artist)); // Listen later is the house's own list: as it is
+    const sorted = p.k === "listenlater" ? shown : shown.filter(it => onShelves(plugName(it.name).artist)).concat(shown.filter(it => !onShelves(plugName(it.name).artist)));
     return (wrap || section)(p.kicker, p.title, shelf(sorted.map(it => plugCard(p, it))));
   });
 }
 function newCard(r) {
+  if (isBanned(r.artist)) return ""; // banned: not suggested
   const when = new Date(r.date + "T12:00"), soon = when > new Date();
   const date = (soon ? "Out " : "") + when.toLocaleDateString(LOCALE, { month: "short", day: "numeric" });
   return `<a class="card q" href="${awayHref(r.artist, r.title, r.cover)}"><div class="art"><img loading="lazy" decoding="async" src="${esc(pic(r.cover, 320))}" alt="">
@@ -1062,7 +1069,7 @@ function drawAlbumHero(box, id) {
   albumData(id).then(d => { if (d.review) paint(d.review); }).catch(() => {});
 }
 function becauseHtml(p) {
-  const sim = ((p.qobuz && p.qobuz.similar) || []).slice();
+  const sim = sims(p).slice();
   if (!sim.length) return "";
   sim.sort((a, b) => (onShelves(b.name) ? 1 : 0) - (onShelves(a.name) ? 1 : 0));
   const name = (p.qobuz && p.qobuz.name) || p.name;
@@ -1207,7 +1214,7 @@ VIEWS.artist = function (el, name) {
       ${appearsOn(realName).length ? section(T("On other people's records"), T("Appears on"), shelf(appearsOn(realName).map(a => albumCard(a)))) : ""}
       <div id="ar-arch">${archShelf(archArtistCache.get(norm(realName)) && archArtistCache.get(norm(realName)).done)}</div>
       ${(p.kexp || []).length ? section(T("Live on KEXP"), T("In the studio"), shelf(p.kexp.map(kexpCard))) : ""}
-      ${p.qobuz && p.qobuz.similar && p.qobuz.similar.length ? section(T("If you like ") + esc(realName), T("Similar artists"), shelf(p.qobuz.similar.filter(s => !onShelves(s.name)).map(s => face(s.name, s.image, T("new to you"), "new")).concat(p.qobuz.similar.filter(s => onShelves(s.name)).map(s => face(s.name, s.image, T("in your library")))))) : ""}
+      ${sims(p).length ? section(T("If you like ") + esc(realName), T("Similar artists"), shelf(sims(p).filter(s => !onShelves(s.name)).map(s => face(s.name, s.image, T("new to you"), "new")).concat(sims(p).filter(s => onShelves(s.name)).map(s => face(s.name, s.image, T("in your library")))))) : ""}
       ${p.photos && p.photos.length > 1 ? section(T("Pictures"), T("In the frame"), `<div class="photos">${p.photos.map(x => `<img loading="lazy" decoding="async" src="${esc(pic(x.url, 640))}" alt="">`).join("")}</div>`) : ""}
       ${p.partial ? `<p class="dim center">${T("More is on its way from MusicBrainz and Wikipedia&hellip;")}</p>` : ""}`;
     el.dataset.artist = realName;
@@ -1312,7 +1319,7 @@ VIEWS.mag = function (el, name) {
     const tags = ((mb.genres || []).filter(g => (p.hidden_tags || []).indexOf(g) < 0)).slice(0, 4);
     // kindred artists, Qobuz's: the ones new to the house first (the point is finding them), then the ones already here
     const vinylOnly = (A.vinylOnly || []).filter(r => norm(r[2]) === norm(realName) || norm(r[2]) === norm(name)).sort((x, y) => (x[3] || 9999) - (y[3] || 9999));
-    const sim = (p.qobuz && p.qobuz.similar) || [], like = sim.filter(x => !onShelves(x.name)).concat(sim.filter(x => onShelves(x.name)));
+    const sim = sims(p), like = sim.filter(x => !onShelves(x.name)).concat(sim.filter(x => onShelves(x.name)));
     const shows = A.archive.filter(x => norm(x.artist) === norm(realName) || norm(x.artist) === norm(name));
     const tab = (/[?&]tab=(\w+)/.exec(location.search) || [])[1] || (mine.length || shows.length ? store.get("sq-mag-tab", "story") : (el.magTab || "records")); // ?tab= for a screenshot // nothing on the shelves: their records elsewhere first
     // the records by kind, each kind by date: the studio ones on The records, every live one (theirs, and the tapes) on Live
@@ -1612,7 +1619,7 @@ MAG.album = function (el, id) {
   profile(artist).then(p => {
     const k = $(".mag-kind", el); if (k && title) { const kd = kindOf(a, p.rgs); k.textContent = isTagKind(kd) ? "The " + kindWord(kd, true) : { album: T("The LP"), ep: T("The EP"), live: "Live", comp: T("The compilation") }[kd]; }
     // at the foot, as on the artist's page: those like them, in circles, the ones new to the house first
-    const sim = (p.qobuz && p.qobuz.similar) || [], like = sim.filter(x => !onShelves(x.name)).concat(sim.filter(x => onShelves(x.name)));
+    const sim = sims(p), like = sim.filter(x => !onShelves(x.name)).concat(sim.filter(x => onShelves(x.name)));
     const box = $(".al-like", el);
     if (box && like.length) box.outerHTML = `<section class="mag-like"><div class="mag-dept">${T("If you like {name}", { name: esc(artist) })}</div><h2>${T("Kindred spirits")} <span>${like.filter(x => !onShelves(x.name)).length} new to you</span></h2>
       <div class="faces">${like.map(x => `<div>${onShelves(x.name) ? face(x.name, x.image, T("in your library")) : face(x.name, x.image, T("new to you"), "new")}</div>`).join("")}</div></section>`;
@@ -1688,7 +1695,7 @@ VIEWS.album = function (el, id) {
     if (d.review != null) showReview(d);
     else api("/api/review?id=" + encodeURIComponent(id)).then(r => { if (el.isConnected) showReview(r); }).catch(() => showReview({ review: "", why: "failed" }));
     profile(by).then(p => {
-      const box = $("#al-sim", el), sim = (p.qobuz && p.qobuz.similar) || [];
+      const box = $("#al-sim", el), sim = sims(p);
       if (box && sim.length) box.outerHTML = section(T("If you like this"), T("Kindred spirits"), shelf(sim.map(s => face(s.name, s.image, onShelves(s.name) ? T("in your library") : ""))));
     }).catch(() => {});
   }).catch(() => { const t = $(".tracks", el); if (t) t.outerHTML = `<p class="dim">${T("Couldn't load the tracks.")}</p>`; });
@@ -2257,7 +2264,7 @@ VIEWS.genre = function (el, g) {
   // the genre beyond your library: who the house's own in it point to most, and aren't on the shelves
   api("/api/genre-beyond", { artists: Object.keys(counts).filter(n => onShelves(n)).sort((a, b) => counts[b] - counts[a]).slice(0, 60) }).then(r => {
     const box = $(".g-beyond", el); if (!box || !el.isConnected) return;
-    const xs = r.artists || [];
+    const xs = (r.artists || []).filter(x => !isBanned(x.name));
     box.innerHTML = xs.length ? section(T("Beyond your library"), T("More in ") + esc(g), shelf(xs.map(x => face(x.name, x.image, "like " + esc(x.because.join(", ")), "new")))) : "";
   }).catch(() => { const box = $(".g-beyond", el); if (box) box.innerHTML = ""; });
 };
@@ -3214,8 +3221,8 @@ function runSearch(el, q) {
       if (lastQ !== q) return;
       // a record of a title this search found in the library (the same title, by anyone: a stranger's single that borrowed
       // it, or the service's copy of the house's own) is not what was looked for
-      const ours = new Set(albums.map(a => plain(bare(a[1])))), rel = (r.releases || []).filter(x => !ours.has(plain(bare(x.album))));
-      const people = (r.artists || []).filter(x => !onShelves(x.name)); // artists not on the shelves (those on them are above)
+      const ours = new Set(albums.map(a => plain(bare(a[1])))), rel = (r.releases || []).filter(x => !ours.has(plain(bare(x.album))) && !isBanned(x.artist));
+      const people = (r.artists || []).filter(x => !onShelves(x.name) && !isBanned(x.name)); // artists not in the library (those in it are above), none banned
       settle(people.length + rel.length, true);
       b.innerHTML = (people.length ? section(T("Beyond your library"), `Artists on ${SVC()}`, shelf(people.map(x => face(x.name, x.image, `on ${SVC()}`)))) : "")
         + (rel.length ? section(people.length ? "" : T("Beyond your library"), `Records on ${SVC()}`, shelf(rel.map(x => qCard({ artist: x.artist, album: x.album, cover: x.cover, i: x.i, term: q })))) : "");
@@ -3673,12 +3680,12 @@ const ACT = {
   },
   banDo: (v, t) => {
     closeSheet();
-    api("/api/ban", { kind: v, artist: t.dataset.artist, title: t.dataset.title || "", player: A.room }).then(r => {
+    api("/api/ban", { kind: v, artist: t.dataset.artist, title: t.dataset.title || "", player: A.room }).then(r => { loadBans(); // no longer suggested, at once
       if (r.error) return toast(r.error);
       toast(v === "artist" ? `The squatch will steer well clear of ${t.dataset.artist}` : `The squatch will steer well clear of "${t.dataset.title}"`); setTimeout(poll, 600);
     }).catch(() => toast(T("The server didn't answer")));
   },
-  banLift: (v, t) => { api("/api/ban", { kind: t.dataset.kind, lift: v }).then(() => { t.closest(".ban").remove(); toast(T("Unbanned")); }); },
+  banLift: (v, t) => { api("/api/ban", { kind: t.dataset.kind, lift: v }).then(() => { loadBans(); t.closest(".ban").remove(); toast(T("Unbanned")); }); },
   setFeat: v => { const f = {}; f[v] = !A.cfg.features[v];
     if (v === "write_files" && f[v] && !confirm("Let Soundsquatch change your music files? Genres, titles and covers are written into them (what they had before is kept, to put back), and Remove from the library moves an album's files to music-removed. Nothing is ever deleted.")) return; saveSettings({ features: f }, `${v === "home_assistant" ? "Home Assistant" : FEATS.find(x => x[0] === v)[1]} ${f[v] ? "on" : "off"} for the house`)
     .then(() => { if (v === "home_assistant" || v === "stations") loadStations().catch(() => {}); if (v === "home_assistant") setTimeout(() => loadLibrary().catch(() => {}), 4000);
@@ -3760,7 +3767,7 @@ const ACT = {
         <button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>`);
     }).catch(() => toast(T("The server didn't answer")));
   },
-  banLiftArtist: v => { closeSheet(); api("/api/ban", { kind: "artist", lift: v }).then(() => toast(T("Unbanned"))).catch(() => toast(T("The server didn't answer"))); },
+  banLiftArtist: v => { closeSheet(); api("/api/ban", { kind: "artist", lift: v }).then(() => { loadBans(); toast(T("Unbanned")); }).catch(() => toast(T("The server didn't answer"))); },
   lrRate: (v, t) => { // a star on an album rated through Ratings Light: every track gets it, once the house says so
     const box = t.closest(".lr-stars"), r = box.lr || { tracks: 0, rated: 0, stars: 0 }, id = box.dataset.album, n = +v === r.stars && r.rated === r.tracks ? 0 : +v;
     const word = n ? `${nn(n, "star")}` : T("no stars");
