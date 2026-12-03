@@ -3719,6 +3719,21 @@ def home():
 FOUND_VIA = {"discover", "artist", "album", "genre", "label", "person", "show", "log", "playing", "record", "explored", "away", "past"}
 
 
+def record_link(req):
+    """The house's word on two records the matching can't settle (bad or different data on two services): a service's
+    record on an artist's page "is one of mine" (taken as that album on the shelves, so not listed again), or "not the
+    same record" (listed, though the matching took it as one of the shelves'). By the artist, the service record's key and
+    the shelves' album's: a rescan or the service renaming its copy doesn't undo it. "forget" lets the matching decide again."""
+    what, who, svc, album = req.get("what"), str(req.get("who") or "")[:200], str(req.get("svc") or "")[:300], str(req.get("album") or "")[:300]
+    if what not in ("same", "apart", "forget") or not who or not svc:
+        return {"error": "what, who and svc"}
+    links = [l for l in kv_get("record_links", []) or [] if not (l["who"] == who and l["svc"] == svc)]
+    if what != "forget":
+        links.append({"who": who, "svc": svc, "album": album, "same": what == "same", "title": str(req.get("title") or "")[:300], "at": time.time()})
+    kv_set("record_links", links)
+    return {"ok": True, "links": links}
+
+
 def note_found(artist, album, req):
     """An album just added from something the squatch showed: noted once (the first find stands), with where."""
     via = str(req.get("via") or "")
@@ -7647,6 +7662,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(mb_search(qs.get("q", "")))
             if url.path == "/api/lyrion-pages":  # each plugin's own settings page, as Lyrion's Manage Plugins links them: {its folder: page}
                 return self.reply(lyrion_pages())
+            if url.path == "/api/record-links":
+                return self.reply({"links": kv_get("record_links", []) or []})
             if url.path == "/api/found":
                 return self.reply(found_list())
             if url.path == "/api/explored":
@@ -7790,7 +7807,7 @@ class Handler(BaseHTTPRequestHandler):
                    "/api/ban", "/api/station-edit", "/api/artist-tags", "/api/artist-who"}  # what changes the house for everyone: settings, files, never-play, stations
         if self.path in guarded and not pin_ok(self.headers.get("X-Soundsquatch-PIN")):
             return self.reply({"error": "pin", "pin": True}, status=403)
-        routes = {"/api/ban": ban, "/api/station-edit": station_edit, "/api/settings": save_settings, "/api/keep": keep_from_log, "/api/repair-options": repair_options, "/api/repair": repair_do,
+        routes = {"/api/record-link": record_link, "/api/ban": ban, "/api/station-edit": station_edit, "/api/settings": save_settings, "/api/keep": keep_from_log, "/api/repair-options": repair_options, "/api/repair": repair_do,
                   "/api/ma/play": lambda r: backend_ma.play_uri(r.get("player"), r.get("uri"), r.get("how")) if backend_ma.ON and lms_qobuz.PLAYER.match(r.get("player") or "") and r.get("uri") else {"error": "nothing to play"},
                   "/api/ma/config/save": lambda r: (backend_ma.config_save(r.get("kind"), r.get("id"), r.get("values") or {}), {"ok": True})[1] if backend_ma.ON else {"error": "not Music Assistant"},
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,

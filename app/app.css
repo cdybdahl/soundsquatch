@@ -1871,3 +1871,14 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .lyrion-save { position: sticky; bottom: 12px; display: flex; justify-content: flex-end; gap: 10px; padding-top: 12px; pointer-events: none; }
 .lyrion-save .btn { pointer-events: auto; box-shadow: 0 6px 24px rgba(0, 0, 0, .5); }
 .set-row.plugin .plug-set { flex: none; margin-left: 10px; text-decoration: none; }
+/* the service's records taken as the shelves' own, folded at the foot of the discography (each with Not the same record) */
+.disc-hidden { margin: 18px 0 6px; color: var(--dim); }
+.disc-hidden summary { cursor: pointer; font: 600 13px var(--sans); color: var(--faint); list-style: none; }
+.disc-hidden summary::-webkit-details-marker { display: none; }
+.disc-hidden summary span { margin-left: 4px; }
+.dh-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+.dh-row span { flex: 1; min-width: 0; }
+.dh-row b { display: block; color: var(--ink); font: 500 14px var(--sans); }
+.dh-row em { font: italic 13px var(--serif); }
+.dh-row .pill { flex: none; }
+.rooms .room-go img { width: 40px; height: 40px; border-radius: 4px; object-fit: cover; flex: none; }

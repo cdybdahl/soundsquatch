@@ -253,7 +253,7 @@ function houseSays(path, text) {
 function redrawFromHouse() {
   if (!snapStale.length) return;
   snapStale = [];
-  Promise.all([loadLibrary(), loadPhysical(), loadMarks(), loadFocuses(), loadFound(), loadArchive(), loadStations().catch(() => null), loadMissing()]).then(() => {
+  Promise.all([loadLibrary(), loadPhysical(), loadMarks(), loadFocuses(), loadFound(), loadLinks(), loadArchive(), loadStations().catch(() => null), loadMissing()]).then(() => {
     A.views.forEach(v => v.el.remove()); A.views.clear(); current = null;
     const sc = main().scrollTop; route(); main().scrollTop = sc;
   }).catch(() => {});
@@ -503,15 +503,19 @@ const kindOf = (a, rgs) => recordKind({ tag: a[0] && A.types ? A.types[a[0]] : "
 // own with no date known go last). Items: { a } a record on the shelves, { q } one on Qobuz, with y its year
 function discItems(mine, p, also) {
   const who = (p.qobuz && p.qobuz.name) || p.name || "", out = { album: [], ep: [], live: [], comp: [] };
-  const seen = new Set(); // the albums they appear on are the house's too: listed under Appears on, never as the service's
-  mine.concat(also || []).forEach(a => shelfKeys(a[1], a[2], who).forEach(k => seen.add(k)));
+  const seen = new Set(), shelfBy = new Map(), hidden = []; // the albums they appear on are the house's too: listed under Appears on, never as the service's
+  mine.concat(also || []).forEach(a => shelfKeys(a[1], a[2], who).forEach(k => { seen.add(k); if (!shelfBy.has(k)) shelfBy.set(k, a); }));
+  Object.defineProperty(out, "hidden", { value: hidden, enumerable: false }); // the service's records taken as the shelves' (not one of the kinds)
   // a page Qobuz shares with namesakes (MONO's is a Japanese band's and a Korean singer's too): when the artist and every
   // record of theirs on the shelves are in Latin letters, the service's records in another script are the namesakes'
   const latin = !otherScript(who) && !mine.some(a => otherScript(a[1]));
   mine.forEach(a => { const k = kindOf(a, p.rgs); (out[k] = out[k] || []).push({ a, y: firstYear(a[1], p.rgs, a[3]) || a[3] || 0 }); });
   ((p.qobuz && p.qobuz.releases) || []).forEach(r => {
-    const grp = r.group || "";
-    if (serviceOwned(seen, r.album, grp, who) || (latin && otherScript(r.album))) return; // on the shelves already, or another edition of one Qobuz has listed, or a namesake's
+    const grp = r.group || "", L = linkOf([who, p.name], r.album);
+    if (L && L.same) { hidden.push({ q: r, a: A.albums.find(a => albumKey(a) === L.album), link: true }); seen.add(recordKey(r.album, who)); return; } // the house said it's one of its own
+    const owned = !(L && L.same === false) && serviceOwned(seen, r.album, grp, who); // the house said it isn't: listed whatever the matching thinks
+    if (owned) { const k = [recordKey(r.album, who), wholeKey(r.album, who)].concat(singleGroup(grp) ? [] : [subtitleKey(r.album, who)]).find(x => shelfBy.has(x)); if (k) hidden.push({ q: r, a: shelfBy.get(k) }); }
+    if (owned || (latin && otherScript(r.album))) return; // on the shelves already, or another edition of one Qobuz has listed, or a namesake's
     seen.add(recordKey(r.album, who));
     const g = rgOf(r.album, p.rgs), k = recordKind({ rg: g, exact: g && plain(g.title) === plain(r.album), section: grp, title: r.album });
     (out[k] = out[k] || []).push({ q: r, y: firstYear(r.album, p.rgs) });
@@ -531,13 +535,21 @@ const discF = items => discBar(items) ? device.get("disc", "all") : "all";
 // what each kind holds, for the filter to hide a kind with none of what it shows
 const discHas = list => (list.some(x => x.a) ? " k-own" : "") + (list.some(x => x.q) ? " k-q" : "");
 const mark = (html, cls) => html.replace(/class="/, `class="${cls} `); // a card's first class list, with the filter's mark
+// the service's records taken as the shelves' own, folded at the discography's foot: each with which album it was taken
+// for, and Not the same record (or, for one the house linked itself, Undo)
+function discHidden(items, who) {
+  const h = items.hidden || []; if (!h.length) return "";
+  return `<details class="disc-hidden"><summary>${T("{svc} copies taken as yours", { svc: esc(SVC()) })} <span>${h.length}</span></summary>${h.map(x =>
+    `<div class="dh-row"><span><b>${esc(x.q.album)}</b><em>${x.a ? T("as your {album}", { album: esc(x.a[1]) }) : ""}${x.link ? " &middot; " + T("by your word") : ""}</em></span>
+      <button class="pill" data-act="recApart" data-v="${esc(JSON.stringify([who, x.q.album, x.a ? albumKey(x.a) : "", x.link ? 1 : 0]))}">${x.link ? T("Undo") : T("Not the same record")}</button></div>`).join("")}</details>`;
+}
 function discography(mine, shows, p, realName) {
   const items = discItems(mine, p, appearsOn(realName)), card = x => x.a ? albumCard(x.a) : qCard({ artist: x.q.artist || realName, album: x.q.album, cover: x.q.cover });
   const kinds = kindsIn(items, KINDS).filter(k => items[k[0]].length || (k[0] === "live" && shows.length));
   if (!kinds.length) return "";
   const body = kinds.map(k => section("", k[1], `<div class="grid">${items[k[0]].map(x => mark(card(x), x.a ? "d-own" : "d-q")).join("")}${k[0] === "live" ? shows.map(x => mark(archCard(x), "d-own")).join("") : ""}</div>`,
     "", "disc-k" + discHas(items[k[0]]) + (k[0] === "live" && shows.length ? " k-own" : ""))).join("");
-  return `<div class="disc" data-f="${discF(items)}"><header class="disc-head"><div class="kicker">${mine.length ? `In the library and on ${SVC()}` : `On ${SVC()}`}</div><h2>${T("Discography")}</h2>${discBar(items)}</header>${body}</div>`;
+  return `<div class="disc" data-f="${discF(items)}"><header class="disc-head"><div class="kicker">${mine.length ? `In the library and on ${SVC()}` : `On ${SVC()}`}</div><h2>${T("Discography")}</h2>${discBar(items)}</header>${body}${discHidden(items, (p.qobuz && p.qobuz.name) || p.name || realName)}</div>`;
 }
 // the artist of the page on screen (its tags, its name for the pickers), not the last one drawn
 const pageArtist = () => (current && current.el && current.el.artistTags) || null;
@@ -677,6 +689,15 @@ const main = () => $("#main");
 let current = null;
 /* ───────────────────────── the squatch's finds ───────────────────────── */
 // albums added from something the squatch showed, not searched for: by their key, [key, artist, album, when, via, place]
+// the house's word on records the matching can't settle (record_link on the server): [{who, svc, album, same}]
+// a link saved; every artist page drawn afresh when next opened
+function recLink(body, said) {
+  return api("/api/record-link", body).then(r => { if (r.error) throw new Error(r.error); A.links = r.links || []; toast(said);
+    Array.from(A.views.keys()).forEach(h => { const v = A.views.get(h); if (v !== current && /^(artist|mag)$/.test(v.kind)) { v.el.remove(); A.views.delete(h); } }); })
+    .catch(() => toast(T("The server didn't take it")));
+}
+function loadLinks() { return api("/api/record-links").then(r => { A.links = r.links || []; }).catch(() => { A.links = A.links || []; }); }
+const linkOf = (names, title) => (A.links || []).find(l => names.some(n => n && l.who === norm(n) && l.svc === recordKey(title, n)));
 function loadFound() { return api("/api/found").then(r => { A.found = new Map((r.found || []).map(x => [x[0], x])); }).catch(() => { A.found = A.found || new Map(); }); }
 const foundOf = a => a && a[1] && A.found ? A.found.get(copiesKey(a[2], a[1])) : null;
 const foundAlbums = () => A.found && A.found.size ? A.albums.map(a => [a, foundOf(a)]).filter(x => x[1]).sort((x, y) => y[1][3] - x[1][3]) : [];
@@ -1098,7 +1119,8 @@ VIEWS.away = function (el, arg) {
   let x; try { x = JSON.parse(arg); } catch (e) { x = ["", arg, ""]; }
   const artist = x[0] || "", title = x[1] || "", mag = magOn(), more = artist ? albumsBy(artist).filter(a => !a.archive) : [];
   const art = c => c ? `<img src="${esc(pic(c, 800))}" alt="">` : `<div class="noart big sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`;
-  const acts = big => (big ? `<button class="btn" data-act="awayAct" data-v="play">${icon("play")} ${T("Spin it")}</button>` : `<button class="al-spin" data-act="awayAct" data-v="play">${icon("play")} ${T("Spin it")}</button>`) + addToBtn({ k: "away" }, big) + banBtn({ k: "away" }, big);
+  const acts = big => (big ? `<button class="btn" data-act="awayAct" data-v="play">${icon("play")} ${T("Spin it")}</button>` : `<button class="al-spin" data-act="awayAct" data-v="play">${icon("play")} ${T("Spin it")}</button>`) + addToBtn({ k: "away" }, big) + banBtn({ k: "away" }, big)
+    + (more.length ? `<button class="${big ? "btn ghost" : "pill"}" data-act="recMine" data-v="${esc(JSON.stringify([artist, title]))}">${T("It's one of mine…")}</button>` : ""); // the same record as one on the shelves, by another name
   const wait = gathering("small", T("The squatch is quietly gathering the details")); // while the service (the tracks) and Wikipedia (the story) are asked
   const rows = `<div class="tracks loading-rows">${wait}</div>`;
   const storyWait = mag ? `<div class="aw-story mag-body mag-review"><div class="mag-dept">${T("The story")}</div>${wait}</div>` : `<div class="aw-story sec review"><div class="kicker">${T("About the record")}</div>${wait}</div>`;
@@ -1337,7 +1359,7 @@ VIEWS.mag = function (el, name) {
           `<a class="mr" href="#/record/${r[0]}">${r[4] ? `<img loading="lazy" src="${esc(pic(r[4], 150))}" alt="">` : `<i class="mr-blank"></i>`}<span class="y">${r[3] || "&mdash;"}</span><b>${esc(r[1])}<em>${esc(r[5] || "")}</em></b></a>`).join("")}</div>` : ""}</aside>
       </div></div>
       <div class="mag-page" data-tab="records" ${tab === "records" ? "" : "hidden"}>
-      ${recKinds.length ? `<section class="mag-guide disc" data-f="${f}"><div class="mag-dept">${T("Buyer's guide")}</div>${bar}${recKinds.map(k => guideK(k[0], k[1])).join("")}</section>` : going ? gathering("small", T("The squatch is digging through the crates")) : hidden(`${SVC()} doesn't seem to have their records.`, name)}
+      ${recKinds.length ? `<section class="mag-guide disc" data-f="${f}"><div class="mag-dept">${T("Buyer's guide")}</div>${bar}${recKinds.map(k => guideK(k[0], k[1])).join("")}${discHidden(items, (p.qobuz && p.qobuz.name) || p.name || realName)}</section>` : going ? gathering("small", T("The squatch is digging through the crates")) : hidden(`${SVC()} doesn't seem to have their records.`, name)}
       ${appearsOn(realName).length ? `<section class="mag-guide"><div class="mag-dept">${T("Appears on")}</div><ol class="mag-appears">${appearsOn(realName).map(a => `<li class="d-own"><a href="${albumHref(a[0])}"><img loading="lazy" src="${cover(a[4], 300)}" alt=""><span class="y">${a[3] || "&mdash;"}</span><b>${esc(a[1])}</b><em>${esc(a[2])}</em></a></li>`).join("")}</ol></section>` : ""}</div>
       ${liveCount ? `<div class="mag-page" data-tab="live" ${tab === "live" ? "" : "hidden"}><section class="mag-guide"><div class="mag-dept">${T("On stage")}</div>
         ${items.live.length ? `<div class="disc" data-f="${f}">${items.live.some(x => x.q) ? bar : ""}${guideK("live", T("Live records"))}</div>` : ""}
@@ -3905,6 +3927,13 @@ const ACT = {
       <p class="plan-note">${T("The best-sounding pressing is the one shown; the others are kept and play from here.")}</p>`);
   },
   focusOpen: () => { (A.heard ? Promise.resolve() : loadHeard()).then(openFocus); },
+  recMine: v => { // which of the artist's albums on the shelves this record is
+    const x = JSON.parse(v), mine = albumsBy(x[0]).filter(a => !a.archive && !a.vinyl);
+    openSheet(`<div class="kicker">${T("It's one of mine…")}</div><h3>${esc(x[1])}</h3><p class="plan-note">${T("Which of your albums is it? It's listed as that one from now on, whatever either is called.")}</p>
+      <div class="rooms">${mine.map(a => `<button class="room-go" data-act="recSame" data-v="${esc(JSON.stringify([x[0], x[1], albumKey(a), a[1]]))}"><img src="${cover(a[4], 150)}" alt=""><span><b>${esc(a[1])}</b><em>${a[3] || ""}</em></span></button>`).join("")}</div>`);
+  },
+  recSame: v => { const x = JSON.parse(v); recLink({ what: "same", who: norm(x[0]), svc: recordKey(x[1], x[0]), album: x[2], title: x[1] }, T("Taken as your {album}", { album: x[3] })).then(() => { closeSheet(); history.back(); }); },
+  recApart: v => { const x = JSON.parse(v); recLink({ what: x[3] ? "forget" : "apart", who: norm(x[0]), svc: recordKey(x[1], x[0]), album: x[2], title: x[1] }, x[3] ? T("Undone") : T("Listed apart from now on")).then(() => { if (current && /^(artist|mag)$/.test(current.kind)) { const h = location.hash; current.el.remove(); A.views.delete(h); current = null; route(); } }); },
   digOpen: v => { A.digOpen = A.digOpen === v ? "" : v; (A.heard ? Promise.resolve() : loadHeard()).then(() => digRedraw(v)); },
   digPick: v => {
     const a = v.indexOf("|"), b = v.indexOf("|", a + 1), page = v.slice(0, a), f = v.slice(a + 1, b), val = v.slice(b + 1);
