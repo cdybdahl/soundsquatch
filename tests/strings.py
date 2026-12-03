@@ -24,6 +24,8 @@ def words():
     """The keys the app looks up: its T("…") words, and "#word" for each word it counts."""
     code = open(os.path.join(HERE, "app", "app.js")).read()
     keys = {js_unescape(m) for m in re.findall(r'\bT\(\s*"((?:[^"\\]|\\.)*)"', code)}
+    page = open(os.path.join(HERE, "app", "index.html")).read()  # the tabs, written in the page (app.js start() looks them up)
+    keys |= set(re.findall(r'<a href="#/[^"]*" data-tab="[^"]+"><i data-icon="[^"]+"></i><span>([^<]+)</span>', page))
     keys |= {"#" + w for w in re.findall(r'\bnn\([^,()]*(?:\([^()]*\))?[^,()]*,\s*"([^"]+)"\)', code)}
     return sorted(keys)
 

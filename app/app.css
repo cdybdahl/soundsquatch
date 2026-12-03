@@ -33,7 +33,7 @@ img { display: block; }
 #rail a { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 76px; padding: 11px 0 9px; border-radius: 14px; color: var(--faint);
   font: 600 10.5px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; transition: color .2s, background .2s; }
 #rail a .ic { width: 26px; height: 26px; }
-#rail a span { text-align: center; }
+#rail a span { text-align: center; white-space: nowrap; } /* a longer word in another language is set smaller to fit (app.js fitTab) */
 #rail a .srv1 { display: block; font-style: normal; margin-bottom: 3px; }
 #rail a.on { color: var(--ink); background: rgba(255, 255, 255, .06); }
 #rail a.on .ic { color: var(--accent); }

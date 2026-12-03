@@ -14,8 +14,12 @@ PUNCT_BEFORE_REGEX = set("(,=:[!&|?{};+-*%<>~^")
 KEYWORDS_BEFORE_REGEX = {"return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "instanceof", "yield", "await"}
 
 
+STRINGS = []  # (start, end) of every '…' / "…" literal outside templates' text, filled by template_parts
+
+
 def template_parts(s):
     """(start, end) of every template literal text part, in order."""
+    del STRINGS[:]
     out, i, n = [], 0, len(s)
     stack = []  # for each open ${: the brace depth inside it
     depth = 0
@@ -46,6 +50,7 @@ def template_parts(s):
             j = i + 1
             while s[j] != c:
                 j += 2 if s[j] == "\\" else 1
+            STRINGS.append((i, j + 1))
             i = j + 1
             last = "str"
             continue
