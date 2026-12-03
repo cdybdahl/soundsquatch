@@ -7437,7 +7437,9 @@ LYRION_WEB = "/lyrion-web"  # Lyrion's own settings pages, passed through (Handl
 # a page's addresses of Lyrion's (in its markup, scripts and styles) pointed back through here; /jsonrpc.js stays: it's passed through already
 LW_PATHS = re.compile(r"""(["'(=])/(html|plugins|settings|material|Default|imageproxy|music|server|player|skin\.css|slimserver\.css|[\w-]+\.html)(?=[/"'?.)])""")
 LW_STYLE = """<style>/* Soundsquatch: Lyrion's chooser of settings pages left out (Settings lists them) */
-#choose_setting, label[for=choose_setting] { display: none !important; } div:has(> #choose_setting), td:has(> #choose_setting) { display: none !important; }</style>"""
+#choose_setting, label[for=choose_setting] { display: none !important; } div:has(> #choose_setting), td:has(> #choose_setting) { display: none !important; }
+/* and the page as tall as it is (Soundsquatch's frame grows to it): no block of its own sized to its window and scrolled */
+html, body { height: auto !important; overflow: visible !important; } #innerSettingsBlock { height: auto !important; overflow: visible !important; }</style>"""
 
 
 def lyrion_pages():

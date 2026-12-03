@@ -2559,7 +2559,33 @@ function scrobbleRow(c) {
     <div class="acts"><button class="btn" data-act="scrobbleSave">${T("Save and send")}</button></div></div>`;
 }
 // Settings in four tabs, the one last used kept on each device; a new version is announced above them all
-const SET_TABS = [["device", T("This device")], ["discover", T("Discover")], ["house", T("House")], ["help", T("Help")]];
+const SET_TABS = [["device", T("This device")], ["discover", T("Discover")], ["house", T("House")], ["lyrion", T("Lyrion")], ["help", T("Help")]];
+// Lyrion's own settings pages in a frame as tall as the page in it, so the whole page scrolls as one: they come through
+// Soundsquatch's address (Handler.lyrion_web), so their height can be read, and kept as they change
+function fitFrame(f) {
+  // the page's own content (its body), not its window: a window as tall as the last page would never let the frame shrink
+  const fit = () => { try { const b = f.contentDocument && f.contentDocument.body; if (b) f.style.height = Math.max(400, b.scrollHeight + 40) + "px"; } catch (e) {} };
+  f.addEventListener("load", () => {
+    fit();
+    try { if (window.ResizeObserver) new ResizeObserver(fit).observe(f.contentDocument.body); } catch (e) {}
+    setTimeout(fit, 600); setTimeout(fit, 2000); // its pictures and late scripts
+  });
+}
+function lyrionFrame(box, page) {
+  if (!box || $("iframe", box)) return;
+  try { document.cookie = "sq_pin=" + encodeURIComponent(store.get("sq-pin", "")) + "; path=/lyrion-web; SameSite=Strict"; } catch (e) {} // a house with a PIN lets these pages through with it
+  box.innerHTML = `<iframe scrolling="no" src="${R("/lyrion-web" + page)}" title="${T("Lyrion's settings")}"></iframe><div class="lyrion-save" hidden><button class="btn ghost lyrion-back" data-act="lyrionBack" hidden>${icon("back")} ${T("All plugins")}</button><button class="btn lyrion-ok" data-act="lyrionSave">${T("Save")}</button></div>`;
+  const f = $("iframe", box), bar = $(".lyrion-save", box);
+  fitFrame(f);
+  // Lyrion's Save Settings, kept at the foot of its window, would be at the far end of a page this tall: Soundsquatch's
+  // own Save stays at the foot of the screen in its place, and saves the page as Lyrion's would
+  f.addEventListener("load", () => {
+    try { const d = f.contentDocument, own = d.getElementById("saveSettings"), foot = d.getElementById("prefsSubmit");
+      const away = !/\/plugins\/Extensions\//.test(f.contentWindow.location.pathname) && page.indexOf("/plugins/Extensions/") >= 0; // a plugin's page, opened from the list
+      $(".lyrion-ok", bar).hidden = !own; $(".lyrion-back", bar).hidden = !away; bar.hidden = !own && !away;
+      if (foot && own) foot.style.display = "none"; f.contentWindow.scrollTo(0, 0); } catch (e) { bar.hidden = true; }
+  });
+}
 const setTab = () => { const t = device.get("settab", "device"); return SET_TABS.some(x => x[0] === t) ? t : "device"; };
 const inTab = (t, html) => `<div class="set-tab" data-tab="${t}">${html}</div>`;
 // Discover's sections as a list in the page's order: a switch each, and a grip to drag one to another place
@@ -2578,7 +2604,7 @@ function drawSettings(el) {
   const rooms = A.rooms, start = device.get("room", ""); // a group (Lyrion's Groups plugin) too: some houses play in one most of the time
   $(".settings", el).innerHTML = `
     ${c.update ? section(T("A new version"), T("Soundsquatch ") + esc(c.update.version), `<div class="set-row update"><span><b>${T("It's out")}</b><em>${T("to update, on the machine it runs on, in its folder:")} <code>${T("docker compose pull &amp;&amp; docker compose up -d")}</code>${T(". Everything kept in ./data stays.")}</em></span><a class="pill" href="${esc(c.update.url)}" target="_blank" rel="noopener">${T("What's new")}</a></div>`) : ""}
-    <div class="seg set-tabs">${SET_TABS.map(t => `<button class="${t[0] === setTab() ? "on" : ""}" data-act="setTab" data-v="${t[0]}">${t[1]}</button>`).join("")}</div>
+    <div class="seg set-tabs">${SET_TABS.filter(t => t[0] !== "lyrion" || !isMA()).map(t => `<button class="${t[0] === setTab() ? "on" : ""}" data-act="setTab" data-v="${t[0]}">${t[1]}</button>`).join("")}</div>
     ${inTab("house", section(T("For every screen in the house"), T("Features"), FEATS.filter(f => !(isMA() && MA_NOT.indexOf(f[0]) >= 0)).filter(f => (f[0] !== "prefer_captured" || on("features", "turntable_capture") || A.albums.some(capSticker)) && (f[0] !== "capture_level" || on("features", "turntable_capture"))).map(f => NEEDS[f[0]] && !has(NEEDS[f[0]])
       ? `<div class="set-row toggle missing"><span><b>${f[1]}</b><em>needs the ${PLUGIN_FOR[f[0]]} plugin in Lyrion</em></span><i class="sw"></i></div>`
       : toggle("setFeat", f[0], c.features[f[0]], f[1], f[2])).join("")))}
@@ -2597,6 +2623,7 @@ function drawSettings(el) {
       <div class="set-row"><span><b>${T("Look")}</b><em>${T("Classic, or set like a printed music magazine")}</em></span><div class="seg">${[["classic", T("Classic")], ["magazine", T("Magazine")]].map(l => `<button class="${(magOn() ? "magazine" : "classic") === l[0] ? "on" : ""}" data-act="setLook" data-v="${l[0]}">${l[1]}</button>`).join("")}</div></div>
       ${toggle("setOsk", "", oskOn(), T("On-screen keyboard"), T("for a screen without a keyboard of its own, such as one on a wall"))}
       ${document.documentElement.classList.contains("wall") ? toggle("setNpViz", "", npVizOn(), T("Now Playing visual"), T("the record turning, its tonearm crossing the side, and the side as a timeline, in Now Playing's empty space")) : ""}`))}
+    ${isMA() ? "" : inTab("lyrion", `<div class="lyrion-frame" id="set-lyrion-frame"></div>`)}
     ${isMA() ? "" : inTab("house", section(T("Player settings"), esc(roomName(A.room)), `<div id="set-lyrion-room">${gathering("small")}</div>`))}
     ${inTab("house", section(T("For every screen in the house"), T("Connections"), `${CONN.map(k => { const good = !!c.checks[k[3]];
         return `<div class="set-field conn ${good ? "" : "open"}" data-k="${k[0]}"><span><b>${k[1]}</b><em>${k[2]}</em></span>
@@ -2610,7 +2637,7 @@ function drawSettings(el) {
     ${inTab("house", section(T("For every screen in the house"), T("Your records"), discogsRow(c) + ttRow(c) + scrobbleRow(c)))}
     ${isMA() ? "" : inTab("house", section(T("What Lyrion adds"), T("Lyrion's plugins <span id=\"set-plugins\"></span>"), `<p class="plan-note">${T("Soundsquatch needs only Lyrion. Each of these plugins adds to it, and is found by itself; what one would add is left out while it isn't there. Install them in Lyrion's settings, below.")}</p>
       ${PLUGINS.map(x => `<div class="set-row plugin ${has(x[0]) ? "" : "absent"}" data-dir="${PLUGIN_DIR[x[0]] || ""}"><span><b>${esc(x[1])}</b><em>${x[2]}</em></span><span class="check ${has(x[0]) ? "good" : "bad"}">${has(x[0]) ? T("installed") : T("not installed")}</span></div>`).join("")}
-      <div class="lm-list lm-web"><a class="lm-row lm-go" href="#/lyrion"><span class="lm-noart">${icon("gear")}</span><span class="lm-w"><b>${T("Lyrion's settings")}</b><em>${T("installing and updating plugins, music folders, and the rest of Lyrion's own")}</em></span></a></div>`))}
+      <div class="lm-list lm-web"><button class="lm-row lm-go" data-act="setTab" data-v="lyrion"><span class="lm-noart">${icon("gear")}</span><span class="lm-w"><b>${T("Lyrion's settings")}</b><em>${T("installing and updating plugins, music folders, and the rest of Lyrion's own")}</em></span></button></div>`))}
     ${inTab("house", section(T("For every screen in the house"), T("PIN"), `<div class="set-row"><span><b>${c.pin ? T("A PIN is set") : T("No PIN")}</b><em>${c.pin ? T("settings and changes to music files ask for it, once on each device") : T("anyone on the network can change settings and music files")}</em></span><button class="pill" data-act="pinEdit">${c.pin ? T("Change") : T("Set one")}</button></div>`))}
     ${inTab("help", section(T("When something's wrong"), T("Diagnostics"), `<div class="set-row"><span><b>${T("A report for the forum thread")}</b><em>${T("versions, what was found, the last errors; no names, addresses or listening")}</em></span><button class="pill" data-act="diagnostics">${T("Show it")}</button></div>
       <div class="set-row"><span><b>${T("MusicBrainz use")}</b><em>${T("how often this house asks MusicBrainz, day by day, and what for")}</em></span><button class="pill" data-act="mbStats">${T("Show it")}</button></div>`))}
@@ -2619,6 +2646,7 @@ function drawSettings(el) {
     <p class="dim center set-foot">${T("Artists' and albums' stories, credits and labels come largely from MusicBrainz, run by the non-profit MetaBrainz Foundation:")} <a href="https://metabrainz.org/donate" target="_blank" rel="noopener">${T("donate to MetaBrainz")}</a></p>`;
   $(".settings", el).classList.toggle("editing", !!el.querySelector(".conn.open"));
   $(".settings", el).setAttribute("data-on", setTab());
+  if (setTab() === "lyrion") lyrionFrame($("#set-lyrion-frame", el), "/plugins/Extensions/settings/basic.html");
   api("/api/backups").then(b => { const e = $("#bk-last", el); if (e) e.textContent = b.last ? new Date(b.last * 1000).toLocaleString(LOCALE, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + ` · ${b.files.length} kept` : T("none yet (the first is made tonight)"); }).catch(() => {});
   const file = $(".bk-restore input", el);
   if (file) file.addEventListener("change", () => {
@@ -2852,9 +2880,9 @@ VIEWS.lyrion = function (el, arg) {
   const page = arg && /^\/?(plugins|settings)\//.test(arg) ? "/" + arg.replace(/^\//, "") : "/plugins/Extensions/settings/basic.html";
   const dir = (/^\/plugins\/(\w+)\//.exec(page) || [])[1], key = Object.keys(PLUGIN_DIR).find(k => PLUGIN_DIR[k] === dir), named = key && PLUGINS.find(p => p[0] === key);
   const title = dir && dir !== "Extensions" ? (named ? named[1] : dir) : T("Lyrion's settings");
-  const pin = store.get("sq-pin", ""); try { document.cookie = "sq_pin=" + encodeURIComponent(pin) + "; path=/lyrion-web; SameSite=Strict"; } catch (e) {} // a house with a PIN lets these pages through with it
   el.innerHTML = `${pageBar(esc(title), [T("Lyrion"), dir && dir !== "Extensions" ? T("its settings") : T("plugins, music folders and the rest")], "", true)}
-    <div class="lyrion-frame"><iframe src="${R("/lyrion-web" + page)}" title="${esc(title)}"></iframe></div>`;
+    <div class="lyrion-frame"></div>`;
+  lyrionFrame($(".lyrion-frame", el), page);
 };
 VIEWS.lms = function (el, arg) {
   if (isMA()) return maPage(el);
@@ -3939,7 +3967,10 @@ const ACT = {
     }).catch(() => toast(SERVER() + T(" didn't answer")));
   },
   discReset: () => saveSettings({ discover_order: [] }, T("Each look has its own order again")),
+  lyrionBack: (v, t) => { const f = t.closest(".lyrion-frame").querySelector("iframe"); f.src = R("/lyrion-web/plugins/Extensions/settings/basic.html"); },
+  lyrionSave: (v, t) => { const f = t.closest(".lyrion-frame").querySelector("iframe"); try { f.contentDocument.getElementById("saveSettings").click(); toast(T("Saved")); } catch (e) { toast(T("The server didn't take it")); } },
   setTab: (v, t) => { device.set("settab", v); const box = t.closest(".settings"); box.setAttribute("data-on", v);
+    if (v === "lyrion") lyrionFrame($("#set-lyrion-frame", box), "/plugins/Extensions/settings/basic.html");
     Array.from(box.querySelectorAll(".set-tabs button")).forEach(b => b.classList.toggle("on", b.dataset.v === v)); main().scrollTop = 0; },
   seedSheet: v => { if (!v) return; (A.stations ? Promise.resolve() : loadStations()).then(() => seedSheet(v)); },
   seedNewStation: v => {
