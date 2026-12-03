@@ -572,8 +572,11 @@ class Service:
 
     @property
     def label(self):
-        names = [p.get("name") or p.get("domain") for p in client().call("providers") or []
-                 if p.get("type") == "music" and p.get("domain") not in STREAMING_SKIP]
+        try:  # Music Assistant refusing (a token it no longer takes) mustn't take Settings down with it: that's where a new one goes
+            names = [p.get("name") or p.get("domain") for p in client().call("providers") or []
+                     if p.get("type") == "music" and p.get("domain") not in STREAMING_SKIP]
+        except Exception:
+            names = []
         return names[0] if names else "streaming"
 
     def available(self, can=None, player=""):
