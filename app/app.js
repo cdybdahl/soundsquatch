@@ -7,7 +7,25 @@
 const $ = (s, el) => (el || document).querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const norm = s => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-const nn = (n, w) => `${(+n || 0).toLocaleString()} ${w}${+n === 1 ? "" : "s"}`; // "1 album", "1,627 albums"
+/* Its words in the house's language (Lyrion's, Settings › Basic): the server puts that language's table on the page
+   (app/lang/xx.json, as window.SQ_LANG) before this script. A word is looked up by its English, so the English reads
+   here as it always did; one with no translation stays English. {name} in a word is filled in from what's given.
+   "Soundsquatch" and "the squatch" are names, never translated. */
+const LANG = window.SQ_LANG || {}, LOCALE = LANG["_locale"] || undefined; // dates and numbers in that language too
+function T(s, v) {
+  const t = typeof LANG[s] === "string" && LANG[s] ? LANG[s] : s;
+  return v ? t.replace(/\{(\w+)\}/g, (m, k) => v[k] != null ? v[k] : m) : t;
+}
+// a word for a count, as the language counts ("1 album", "2 albums"; Polish has more forms than two): the table gives
+// each form by its plural category, {"one": "album", "other": "albums"}
+const PLURAL = (() => { try { return new Intl.PluralRules(LOCALE); } catch (e) { return null; } })();
+function plural(n, w) {
+  const forms = LANG["#" + w];
+  if (!forms) return +n === 1 ? w : w + "s";
+  const cat = PLURAL ? PLURAL.select(+n) : (+n === 1 ? "one" : "other");
+  return forms[cat] || forms.other || w;
+}
+const nn = (n, w) => `${(+n || 0).toLocaleString(LOCALE)} ${plural(n, w)}`; // "1 album", "1,627 albums"
 /* match: begin. How titles and names are matched: the server's match.py, line for line (see the top of that file); the
    two must agree on every input, which tests/test_match.py checks in this engine. Nothing in here touches the page. */
 const MATCH_SPELLED = { "ø": "o", "æ": "ae", "œ": "oe", "ß": "ss", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i", "ς": "σ" };
@@ -218,7 +236,7 @@ function early(path) {
   const net = got.catch(() => fetch(path)), kept = SNAP_PATHS.indexOf(path) >= 0 && snapFirst ? snapRead(path) : null;
   const keep = r => { if (r.ok && SNAP_PATHS.indexOf(path) >= 0) r.clone().text().then(t => { if (kept && t === kept.text) return; snapWrite(path, t, r.headers.get("ETag")); if (kept) houseSays(path, t); }).catch(() => {}); return r; };
   if (!kept) return net.then(keep);
-  net.then(keep).catch(() => { if (path === "/api/library") toast("The house isn't answering: these are the shelves as they were"); });
+  net.then(keep).catch(() => { if (path === "/api/library") toast(T("The house isn't answering: these are the shelves as they were")); });
   return Promise.resolve(snapReply(kept));
 }
 // the house answered differently from the device's copy: its settings taken quietly (they carry the turntable's last
@@ -248,10 +266,10 @@ function api(path, body, again) {
 }
 function askPin(wrong) {
   return new Promise((ok, no) => {
-    openSheet(`<div class="kicker">This house has a PIN</div><h3>${wrong ? "That isn't it" : "The PIN, please"}</h3>
-      <div class="seed-add"><input id="pin-in" type="password" inputmode="numeric" maxlength="20" autocomplete="off"><button class="btn" id="pin-go">OK</button></div>
-      <p class="plan-note">Settings and changes to music files ask for it. This device remembers it.</p>
-      <div class="acts col"><button class="btn ghost" id="pin-no">Not now</button></div>`);
+    openSheet(`<div class="kicker">${T("This house has a PIN")}</div><h3>${wrong ? "That isn't it" : "The PIN, please"}</h3>
+      <div class="seed-add"><input id="pin-in" type="password" inputmode="numeric" maxlength="20" autocomplete="off"><button class="btn" id="pin-go">${T("OK")}</button></div>
+      <p class="plan-note">${T("Settings and changes to music files ask for it. This device remembers it.")}</p>
+      <div class="acts col"><button class="btn ghost" id="pin-no">${T("Not now")}</button></div>`);
     const go = () => { store.set("sq-pin", $("#pin-in").value.trim()); closeSheet(); ok(); };
     $("#pin-go").addEventListener("click", go);
     $("#pin-in").addEventListener("keydown", e => { if (e.key === "Enter") go(); });
@@ -279,7 +297,7 @@ const artistHref = n => "#/artist/" + encodeURIComponent(shelfName(n)); // the s
 // an album just added and still joining the shelves (the server's negative id) opens from its service until Lyrion has it
 const albumHref = id => { const a = +id < 0 && A.byId && A.byId.get(+id); return a ? awayHref(a[2], a[1], a[4]) : "#/album/" + id; };
 // a record off the shelves has a page too (from Qobuz), opened the same way wherever it's shown; the cover rides along to draw it at once
-const awayChip = (artist, album, cover) => `<button class="chip" data-act="awayChip" data-v="${esc(JSON.stringify([artist || "", album || "", cover || ""]))}" aria-label="Spin it">${icon("play")}</button>`;
+const awayChip = (artist, album, cover) => `<button class="chip" data-act="awayChip" data-v="${esc(JSON.stringify([artist || "", album || "", cover || ""]))}" aria-label="${T("Spin it")}">${icon("play")}</button>`;
 const awayHref = (artist, album, cover) => "#/away/" + encodeURIComponent(JSON.stringify([artist || "", album || "", cover || ""]));
 const roomName = id => houseRoom(id).name || ((A.rooms.find(r => r.playerid === id) || {}).name) || "a room";
 const mmss = s => { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
@@ -289,7 +307,7 @@ const prose = (list, ctx) => list.map(p => p.indexOf("\u00a7 ") === 0 ? `<h4 cla
 // the first few paragraphs, the rest behind "Continue reading"
 function folded(list, n, ctx) {
   while (n > 1 && n < list.length && String(list[n - 1]).indexOf("\u00a7 ") === 0) n--; // never end the shown part on a heading
-  return dropcap(list.slice(0, n), ctx) + (list.length > n ? `<div class="rest" hidden>${prose(list.slice(n), ctx)}</div><button class="more-story" data-act="unfold">Continue reading</button>` : "");
+  return dropcap(list.slice(0, n), ctx) + (list.length > n ? `<div class="rest" hidden>${prose(list.slice(n), ctx)}</div><button class="more-story" data-act="unfold">${T("Continue reading")}</button>` : "");
 }
 /* names in a story linked to the shelves: every artist on them, and (in a story about an artist or one of their
    records) that artist's own albums; each once a paragraph, the story's own artist never. A one-word name ("Low",
@@ -355,7 +373,7 @@ function missingNote(why, kind, v) {
     another: `Wikipedia's piece by this name turned out to be about another record, so it's left out.`,
     get "no-mai"() { return isMA() ? `No write-up found for this one yet.` : `Write-ups and stories come through Lyrion's Music &amp; Artist Information plugin. Install it and they'll turn up here.`; }
   }[why] || `The world hide-and-seek champion squatch is still searching for ${kind === "review" ? "something written about this record" : "more on them"}&hellip;`;
-  return `<div class="piece-gone"><p class="dim">${line}</p>${why === "no-mai" ? "" : `<button class="more-story" data-act="lookAgain" data-v="${esc(kind + ":" + v)}">Look again</button>`}</div>`;
+  return `<div class="piece-gone"><p class="dim">${line}</p>${why === "no-mai" ? "" : `<button class="more-story" data-act="lookAgain" data-v="${esc(kind + ":" + v)}">${T("Look again")}</button>`}</div>`;
 }
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => { t.classList.remove("on"); setTimeout(() => { t.hidden = true; }, 300); }, 2600); }
 
@@ -516,7 +534,7 @@ function discography(mine, shows, p, realName) {
   if (!kinds.length) return "";
   const body = kinds.map(k => section("", k[1], `<div class="grid">${items[k[0]].map(x => mark(card(x), x.a ? "d-own" : "d-q")).join("")}${k[0] === "live" ? shows.map(x => mark(archCard(x), "d-own")).join("") : ""}</div>`,
     "", "disc-k" + discHas(items[k[0]]) + (k[0] === "live" && shows.length ? " k-own" : ""))).join("");
-  return `<div class="disc" data-f="${discF(items)}"><header class="disc-head"><div class="kicker">${mine.length ? `In the library and on ${SVC()}` : `On ${SVC()}`}</div><h2>Discography</h2>${discBar(items)}</header>${body}</div>`;
+  return `<div class="disc" data-f="${discF(items)}"><header class="disc-head"><div class="kicker">${mine.length ? `In the library and on ${SVC()}` : `On ${SVC()}`}</div><h2>${T("Discography")}</h2>${discBar(items)}</header>${body}</div>`;
 }
 // the artist of the page on screen (its tags, its name for the pickers), not the last one drawn
 const pageArtist = () => (current && current.el && current.el.artistTags) || null;
@@ -557,7 +575,7 @@ function loadMarks() { return api("/api/marks").then(m => { A.marks = Object.ass
 function setMark(kind, k, change) {
   const was = markOf(kind, k), now = [change.heart != null ? +change.heart : was[0], change.rating != null ? change.rating : was[1], change.tags || was[2]];
   A.marks[kind][k] = now; refreshMarks(kind, k);
-  api("/api/mark", Object.assign({ kind: kind, key: k }, change)).catch(() => { A.marks[kind][k] = was; refreshMarks(kind, k); toast("Couldn't save that"); });
+  api("/api/mark", Object.assign({ kind: kind, key: k }, change)).catch(() => { A.marks[kind][k] = was; refreshMarks(kind, k); toast(T("Couldn't save that")); });
 }
 // a mark on the page: <span class="mk" data-mark="kind|key" data-mk="heart|stars|tags|loved">; drawn again wherever it shows when it changes
 function mk(kind, k, type) { return `<span class="mk mk-${type}" data-mark="${kind}|${esc(k)}" data-mk="${type}">${mkInner(type, markOf(kind, k))}</span>`; }
@@ -600,16 +618,16 @@ const markAt = t => { const el = t.closest(".mk"), i = el.dataset.mark.indexOf("
 /* ───────────────────────── pieces ───────────────────────── */
 // a page still waiting on what it needs: the picture disc turning at 33⅓ in the middle of it
 // a search that came back empty, said the squatch's way
-const hidden = (what, name) => `<p class="dim hidden-from">Successfully hidden from the squatch: ${what}${name ? ` <button class="look-again" data-act="lookAgain" data-v="${esc(name)}">Look again</button>` : ""}</p>`;
+const hidden = (what, name) => `<p class="dim hidden-from">Successfully hidden from the squatch: ${what}${name ? ` <button class="look-again" data-act="lookAgain" data-v="${esc(name)}">${T("Look again")}</button>` : ""}</p>`;
 const gathering = (cls, words) => `<div class="gather ${cls || ""}"><img src="disc.png" alt=""><p>${words || "Squatch is gathering the details"}&hellip;</p></div>`;
 // the disc as a hype sticker on a cover's corner: the album has a take captured from the turntable
-const capSticker = a => a[9] === "joining" ? `<span class="joining-tag">Joining</span>` : a[9] === "vinyl" || (a[10] || []).some(v => v[5] === "vinyl") ? `<img class="cap-sticker" src="disc-128.png" alt="Captured from vinyl" title="Captured from your vinyl">` : "";
+const capSticker = a => a[9] === "joining" ? `<span class="joining-tag">Joining</span>` : a[9] === "vinyl" || (a[10] || []).some(v => v[5] === "vinyl") ? `<img class="cap-sticker" src="disc-128.png" alt="Captured from vinyl" title="${T("Captured from your vinyl")}">` : "";
 function albumCard(a, cls) {
   if (!a) return "";
   if (a.archive) return archCard(a.archive, cls);
   if (a.vinyl) return vinylCard(a.vinyl, cls);
-  const art = a[4] ? `<img loading="lazy" decoding="async" src="${cover(a[4], 300)}" alt="">` : `<div class="noart sq" title="No cover found yet">${icon("squatch")}</div>`;
-  return `<a class="card ${cls || ""}" href="${albumHref(a[0])}"><div class="art">${art}${capSticker(a)}<button class="chip" data-act="playAlbum" data-v="${a[0]}" aria-label="Spin it">${icon("play")}</button></div>
+  const art = a[4] ? `<img loading="lazy" decoding="async" src="${cover(a[4], 300)}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`;
+  return `<a class="card ${cls || ""}" href="${albumHref(a[0])}"><div class="art">${art}${capSticker(a)}<button class="chip" data-act="playAlbum" data-v="${a[0]}" aria-label="${T("Spin it")}">${icon("play")}</button></div>
     <div class="t">${esc(a[1])}</div><div class="s">${esc(a[2])}${a[3] ? " &middot; " + a[3] : ""}</div></a>`;
 }
 // a big artist photograph cropped around the faces in it (found by the server, once per picture), the faces about 40%
@@ -641,8 +659,8 @@ function face(name, image, sub, cls) {
   // similar artists can name a namesake ("LUNA", a singer, for Luna the band)
   const info = A.artistInfo.get(ak(name)), img = (info && info[3]) || image || "";
   const letter = esc(name.replace(/^the /i, "").slice(0, 1)); // a picture that won't load gives way to the letter
-  const inner = img ? `<img loading="lazy" decoding="async" src="${esc(pic(img, 320))}" alt="" data-l="${letter}" onerror="var d=document.createElement('div');d.className='mono';d.textContent=this.getAttribute('data-l');this.parentNode.replaceChild(d,this)">` : `<div class="mono" title="No clear photo yet. The squatch knows how that goes.">${letter}</div>`;
-  const taste = !info && String(cls || "").indexOf("sm") < 0 ? `<button class="face-play" data-act="spinBest" data-v="${esc(name)}" aria-label="Spin their best-known song">${icon("play")}</button>` : ""; // new to the house: hear them in one tap
+  const inner = img ? `<img loading="lazy" decoding="async" src="${esc(pic(img, 320))}" alt="" data-l="${letter}" onerror="var d=document.createElement('div');d.className='mono';d.textContent=this.getAttribute('data-l');this.parentNode.replaceChild(d,this)">` : `<div class="mono" title="${T("No clear photo yet. The squatch knows how that goes.")}">${letter}</div>`;
+  const taste = !info && String(cls || "").indexOf("sm") < 0 ? `<button class="face-play" data-act="spinBest" data-v="${esc(name)}" aria-label="${T("Spin their best-known song")}">${icon("play")}</button>` : ""; // new to the house: hear them in one tap
   return `<a class="face ${cls || ""} ${info ? "own" : ""}" href="${artistHref(name)}"><div class="ph">${inner}${taste}</div>${mk("artist", norm(name), "loved")}<div class="t">${esc(name)}</div>${sub ? `<div class="s">${sub}</div>` : ""}</a>`;
 }
 function section(kicker, title, body, more, cls) {
@@ -663,7 +681,7 @@ const VIA_WORDS = { discover: p => p ? `on Discover (${p})` : "on Discover", art
   genre: p => p ? `in ${p}` : "in a genre", label: p => p ? `on ${p}'s list` : "on a label's list", person: p => p ? `among ${p}'s records` : "among someone's records",
   show: () => "beside a live show", log: () => "in the listening log", playing: () => "while it played", record: () => "beside a record on the shelf", away: p => p ? `beside ${p}` : "" };
 function foundWords(f) {
-  const when = new Date(f[3] * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }), via = (VIA_WORDS[f[4]] || (() => ""))(f[5]);
+  const when = new Date(f[3] * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }), via = (VIA_WORDS[f[4]] || (() => ""))(f[5]);
   return when + (via ? ", " + via : "");
 }
 const foundChip = a => { const f = foundOf(a); return f ? `<a class="found-chip" href="#/found">${icon("squatch")} Found by the squatch, ${esc(foundWords(f))}</a>` : ""; };
@@ -732,8 +750,8 @@ function back() { if (history.length > 1) history.back(); else location.hash = "
 // every page's bar: as tall as the rail's logo and level with it; a way back where there is one, the title, a line or two
 // beside it, and the page's own controls at the right
 function pageBar(title, lines, right, back, cls) {
-  return `<header class="mast">${back ? `<button class="backbtn" data-act="back" aria-label="Back">${icon("back")}</button>` : ""}<div class="mast-name">${title}</div>
-    <div class="mast-line">${lines.filter(Boolean).map(l => `<span>${l}</span>`).join("")}</div><span class="mast-acts ${cls || ""}">${right || ""}</span>${cls && cls.indexOf("search-bar") >= 0 ? "" : `<button class="mast-search" data-act="searchOpen" aria-label="Search">${icon("search")}</button>`}</header>`;
+  return `<header class="mast">${back ? `<button class="backbtn" data-act="back" aria-label="${T("Back")}">${icon("back")}</button>` : ""}<div class="mast-name">${title}</div>
+    <div class="mast-line">${lines.filter(Boolean).map(l => `<span>${l}</span>`).join("")}</div><span class="mast-acts ${cls || ""}">${right || ""}</span>${cls && cls.indexOf("search-bar") >= 0 ? "" : `<button class="mast-search" data-act="searchOpen" aria-label="${T("Search")}">${icon("search")}</button>`}</header>`;
 }
 
 const VIEWS = {};
@@ -741,9 +759,9 @@ const VIEWS = {};
 /* ───────────────────────── Discover ───────────────────────── */
 VIEWS.discover = function (el) {
   if (emptyShelves(el)) return;
-  const when = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const when = new Date().toLocaleDateString(LOCALE, { weekday: "long", month: "long", day: "numeric" });
   el.innerHTML = `${pageBar(`<img class="mast-logo" src="logo.png" alt=""><span>Sound<em>squatch</em></span>`, [esc(when) + " &middot; " + edition(), `${nn(A.albums.length, "album")} &middot; ${nn(A.artists.length, "artist")}`],
-    `<a class="pill gear" href="#/settings" aria-label="Settings">${icon("gear")}</a><button class="pill" data-act="pickArtist" aria-label="Random artist">${icon("person")}<span class="pl">Random artist</span></button><button class="pill" data-act="surprise" aria-label="Random album">${icon("dice")}<span class="pl">Random album</span></button>`)}
+    `<a class="pill gear" href="#/settings" aria-label="${T("Settings")}">${icon("gear")}</a><button class="pill" data-act="pickArtist" aria-label="${T("Random artist")}">${icon("person")}<span class="pl">Random artist</span></button><button class="pill" data-act="surprise" aria-label="${T("Random album")}">${icon("dice")}<span class="pl">Random album</span></button>`)}
     <div id="d-hero" class="hero skeleton"></div><div id="d-body"></div>`;
   A.homeAt = Date.now();
   settlingStrip(el);
@@ -775,10 +793,10 @@ function emptyShelves(el) {
     const scanning = s.rescan, done = +s.progressdone || 0, total = +s.progresstotal || 0;
     el.innerHTML = `<div class="loading empty-shelves">${head}${scanning
       ? `<h2>${SERVER()} is reading your music</h2><p>${esc(s.progressname || "Its first scan")}${total ? `: ${done.toLocaleString()} of ${total.toLocaleString()}` : ""}. The shelves fill as soon as it's done.</p>`
-      : `<h2>The shelves are bare</h2><p>${isMA() ? "Music Assistant has no music yet. Add a music source in its own Settings (your music folder, a streaming service) and let it scan" : "Lyrion has no music yet. Add your music folder in Lyrion's own Settings (Basic Settings, Media Folders) and let it scan"}; Soundsquatch picks the albums up by itself.</p>`}</div>`;
+      : `<h2>${T("The shelves are bare")}</h2><p>${isMA() ? "Music Assistant has no music yet. Add a music source in its own Settings (your music folder, a streaming service) and let it scan" : "Lyrion has no music yet. Add your music folder in Lyrion's own Settings (Basic Settings, Media Folders) and let it scan"}; Soundsquatch picks the albums up by itself.</p>`}</div>`;
     setTimeout(look, 10000);
   }).catch(() => setTimeout(look, 10000));
-  el.innerHTML = `<div class="loading">${head}<p>Looking at the shelves&hellip;</p></div>`;
+  el.innerHTML = `<div class="loading">${head}<p>${T("Looking at the shelves&hellip;")}</p></div>`;
   look();
   return true;
 }
@@ -790,7 +808,7 @@ function settlingStrip(el) {
     if (s.settled || !el.isConnected || el.querySelector(".settling")) return;
     A.settling = s;
     const done = s.albums ? (s.profiled / Math.max(1, s.artists)) * 0.5 + (1 - s.genres_left / s.albums) * 0.25 + (1 - s.credits_left / s.albums) * 0.25 : 0;
-    const html = `<button class="settling" data-act="settlingWhy"><span class="settling-t"><b>The squatch is exploring your shelves</b><span>${s.profiled.toLocaleString()} of ${nn(s.artists, "artist")} &middot; ${timeLeft(s.minutes)} to go</span></span><span class="settling-bar"><i style="width:${Math.round(done * 100)}%"></i></span></button>`;
+    const html = `<button class="settling" data-act="settlingWhy"><span class="settling-t"><b>${T("The squatch is exploring your shelves")}</b><span>${s.profiled.toLocaleString()} of ${nn(s.artists, "artist")} &middot; ${timeLeft(s.minutes)} to go</span></span><span class="settling-bar"><i style="width:${Math.round(done * 100)}%"></i></span></button>`;
     const at = el.querySelector(".fp-plate") || el.querySelector(".mast");
     if (at) at.insertAdjacentHTML("afterend", html); else el.insertAdjacentHTML("afterbegin", html);
     if (!store.get("sq-settling-told", false)) { store.set("sq-settling-told", true); ACT.settlingWhy(); }
@@ -813,28 +831,28 @@ function drawDiscover(el) {
   else if (on("discover", "cover") && coverStories().length) drawCover($("#d-hero", el));
   else drawHero($("#d-hero", el), h.spotlight, "Artist of the day");
   const parts = {}, put = (k, html) => { parts[k] = html; }; // set in the house's order below
-  if (on("discover", "stations") && A.stations && A.stations.stations.length) put("stations", section("The radio", "Stations", shelf(A.stations.stations.map(stationCard).concat([newStationCard()]))));
-  else if (on("discover", "stations") && on("features", "stations") && A.stations && A.settling && !A.settling.settled) put("stations", section("The radio", "Stations", `<p class="dim squatch-note">Stations come once the squatch has sniffed out your biggest genres.</p>`));
+  if (on("discover", "stations") && A.stations && A.stations.stations.length) put("stations", section(T("The radio"), T("Stations"), shelf(A.stations.stations.map(stationCard).concat([newStationCard()]))));
+  else if (on("discover", "stations") && on("features", "stations") && A.stations && A.settling && !A.settling.settled) put("stations", section(T("The radio"), T("Stations"), `<p class="dim squatch-note">${T("Stations come once the squatch has sniffed out your biggest genres.")}</p>`));
   if (on("discover", "because") && playing) put("because", `<div id="d-because"></div>`);
-  if (on("discover", "rotation") && h.rotation.length) put("rotation", section("From the listening log", "On rotation", shelf(h.rotation.map(n => face(n, "", albumsBy(n).length + " on the shelves")))));
-  if (on("discover", "back") && h.back.length) put("back", section("Pick up where you left off", "Back to it", shelf(h.back.map(id => albumCard(A.byId.get(id))))));
-  if (on("discover", "new") && (h.new || []).length) put("new", section("Out lately", "New from your artists", shelf(h["new"].map(newCard))));
+  if (on("discover", "rotation") && h.rotation.length) put("rotation", section(T("From the listening log"), T("On rotation"), shelf(h.rotation.map(n => face(n, "", albumsBy(n).length + " on the shelves")))));
+  if (on("discover", "back") && h.back.length) put("back", section(T("Pick up where you left off"), T("Back to it"), shelf(h.back.map(id => albumCard(A.byId.get(id))))));
+  if (on("discover", "new") && (h.new || []).length) put("new", section(T("Out lately"), T("New from your artists"), shelf(h["new"].map(newCard))));
   PLUG_SHELVES.forEach(p => { if (on("discover", p.k) && A.cfg && A.cfg.have && A.cfg.have[p.have]) put(p.k, `<div id="d-${p.k}"></div>`); });
   if (on("discover", "spotlight") && h.spotlight && (A.heroPick || A.heroAlbum || (on("discover", "cover") && coverStories().length))) put("spotlight", `<div id="d-spot"></div>`); // the artist of the day, when something else leads
-  if (on("discover", "vinyl") && physicalShelf()) put("vinyl", section("Let's get physical", "From the record shelf", physicalShelf(), `<a class="more" href="#/vinyl">All of them</a>`));
-  if (on("discover", "found") && foundAlbums().length) put("found", section("Found by the squatch", "Lately found", shelf(foundAlbums().slice(0, 20).map(x => albumCard(x[0]))), `<a class="more" href="#/found">All of them</a>`));
-  if (on("discover", "fresh")) put("fresh", section("Just in", "Fresh on the shelves", shelf(newArrivals(20).map(arrivalCard)), `<a class="more" href="#/albums">All albums</a>`));
-  if (on("discover", "rediscover") && h.rediscover.length) put("rediscover", section("Not heard lately", "Rediscover", `<div class="mosaic">${h.rediscover.slice(0, 12).map((id, i) => albumCard(A.byId.get(id), i === 0 ? "big" : "")).join("")}</div>`));
-  if (on("discover", "connections") && h.connections.length) put("connections", section("Who played with whom", "Connections", `<div class="links">${h.connections.slice(0, 6).map(linkCard).join("")}</div>`));
-  if (on("discover", "a1001") && h.a1001 && h.a1001.album) put("a1001", section("1001 Albums You Must Hear Before You Die", "Today's album", card1001(h.a1001), "", "a1001-sec"));
+  if (on("discover", "vinyl") && physicalShelf()) put("vinyl", section(T("Let's get physical"), T("From the record shelf"), physicalShelf(), `<a class="more" href="#/vinyl">${T("All of them")}</a>`));
+  if (on("discover", "found") && foundAlbums().length) put("found", section(T("Found by the squatch"), T("Lately found"), shelf(foundAlbums().slice(0, 20).map(x => albumCard(x[0]))), `<a class="more" href="#/found">${T("All of them")}</a>`));
+  if (on("discover", "fresh")) put("fresh", section(T("Just in"), T("Fresh on the shelves"), shelf(newArrivals(20).map(arrivalCard)), `<a class="more" href="#/albums">${T("All albums")}</a>`));
+  if (on("discover", "rediscover") && h.rediscover.length) put("rediscover", section(T("Not heard lately"), T("Rediscover"), `<div class="mosaic">${h.rediscover.slice(0, 12).map((id, i) => albumCard(A.byId.get(id), i === 0 ? "big" : "")).join("")}</div>`));
+  if (on("discover", "connections") && h.connections.length) put("connections", section(T("Who played with whom"), T("Connections"), `<div class="links">${h.connections.slice(0, 6).map(linkCard).join("")}</div>`));
+  if (on("discover", "a1001") && h.a1001 && h.a1001.album) put("a1001", section(T("1001 Albums You Must Hear Before You Die"), T("Today's album"), card1001(h.a1001), "", "a1001-sec"));
   const sounds = (h.sounds && h.sounds.albums || []).map(id => A.byId.get(id)).filter(Boolean);
-  if (on("discover", "sounds") && sounds.length) put("sounds", section("By ear", "Sounds like what you've been playing", shelf(sounds.map(a => albumCard(a))), "", "sounds"));
-  if (on("discover", "kexp") && (h.kexp || []).length) put("kexp", section("Live on KEXP", "Your artists in the studio", shelf(h.kexp.map(kexpCard)), "", "kexp"));
-  if (on("discover", "explored") && (A.explored || []).length) put("explored", section("Where you've been", "Recently explored", shelf(A.explored.map(exploredCard))));
-  if (on("discover", "beyond") && h.beyond.length) put("beyond", section("Not on your shelves yet", "Beyond the shelves", shelf(h.beyond.map(b => face(b.name, b.image, b.because.length ? "like " + esc(b.because.slice(0, 2).join(", ")) : "", "new"))), "", "beyond"));
-  if (on("discover", "archive") && A.archive.length) put("archive", section("From the Internet Archive", "Live on your shelves", shelf(A.archive.map(x => archCard(x))), `<a class="more" href="#/albums" data-act="tagFilter" data-v="@archive">All of them</a>`));
+  if (on("discover", "sounds") && sounds.length) put("sounds", section(T("By ear"), T("Sounds like what you've been playing"), shelf(sounds.map(a => albumCard(a))), "", "sounds"));
+  if (on("discover", "kexp") && (h.kexp || []).length) put("kexp", section(T("Live on KEXP"), T("Your artists in the studio"), shelf(h.kexp.map(kexpCard)), "", "kexp"));
+  if (on("discover", "explored") && (A.explored || []).length) put("explored", section(T("Where you've been"), T("Recently explored"), shelf(A.explored.map(exploredCard))));
+  if (on("discover", "beyond") && h.beyond.length) put("beyond", section(T("Not on your shelves yet"), T("Beyond the shelves"), shelf(h.beyond.map(b => face(b.name, b.image, b.because.length ? "like " + esc(b.because.slice(0, 2).join(", ")) : "", "new"))), "", "beyond"));
+  if (on("discover", "archive") && A.archive.length) put("archive", section(T("From the Internet Archive"), T("Live on your shelves"), shelf(A.archive.map(x => archCard(x))), `<a class="more" href="#/albums" data-act="tagFilter" data-v="@archive">${T("All of them")}</a>`));
   const loved = shuffled(A.albums.filter(a => albumRating(a) >= 5), seeded(h.date || ""));
-  if (on("discover", "loved") && loved.length) put("loved", section("Rated the highest", squatches() ? "Five squatches" : "Five stars", shelf(loved.slice(0, 20).map(a => albumCard(a))), `<a class="more" href="#/albums" data-act="tagFilter" data-v="@top">All of them</a>`));
+  if (on("discover", "loved") && loved.length) put("loved", section("Rated the highest", squatches() ? "Five squatches" : "Five stars", shelf(loved.slice(0, 20).map(a => albumCard(a))), `<a class="more" href="#/albums" data-act="tagFilter" data-v="@top">${T("All of them")}</a>`));
   if (on("discover", "round") && (h.round || []).length) { // albums turning a round number this month, the oldest anniversaries first, each with its age
     const groups = h.round.map(r => [r.age, r.albums.map(id => A.byId.get(id)).filter(Boolean)]).filter(g => g[1].length);
     const cards = [].concat.apply([], groups.map(g => g[1].map(a => `<div class="rn"><span class="rn-age">${g[0]}</span>${albumCard(a)}</div>`)));
@@ -843,7 +861,7 @@ function drawDiscover(el) {
   if (on("discover", "decade") && h.decade_albums.length) put("decade", section("A decade, drawn at random", `The ${h.decade}s`, shelf(h.decade_albums.map(id => albumCard(A.byId.get(id))))));
   if (on("discover", "genre") && h.genre) {
     const g = shuffled(A.albums.filter(a => a[4] && (a[8] || []).indexOf(h.genre) >= 0), seeded(h.date || "")).slice(0, 16);
-    if (g.length) put("genre", section("Genre of the day", esc(h.genre), shelf(g.map(a => albumCard(a))), `<a class="more" href="#/genre/${encodeURIComponent(h.genre)}">The whole bin</a>`));
+    if (g.length) put("genre", section("Genre of the day", esc(h.genre), shelf(g.map(a => albumCard(a))), `<a class="more" href="#/genre/${encodeURIComponent(h.genre)}">${T("The whole bin")}</a>`));
   }
   $("#d-body", el).innerHTML = discOrder(false).filter(k => parts[k]).map(k => parts[k]).join("");
   if (playing) profile(playing).then(p => { const box = $("#d-because", el); if (box) box.outerHTML = becauseHtml(p); }).catch(() => {});
@@ -881,7 +899,7 @@ function plugCard(p, it) {
   const n = plugName(it.name), own = plugOwned(n);
   if (own) return albumCard(own, "q");
   const img = plugPic(it.image), mine = n.artist && onShelves(n.artist);
-  return `<a class="card q" href="${awayHref(n.artist, n.title, img)}"><div class="art">${img ? `<img loading="lazy" decoding="async" src="${esc(img)}" alt="">` : `<div class="noart sq" title="No cover found yet">${icon("squatch")}</div>`}<button class="chip" data-act="plugPlay" data-v="${esc(JSON.stringify({ tag: p.tag, id: it.id, name: n.title }))}" aria-label="Spin it">${icon("play")}</button>
+  return `<a class="card q" href="${awayHref(n.artist, n.title, img)}"><div class="art">${img ? `<img loading="lazy" decoding="async" src="${esc(img)}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}<button class="chip" data-act="plugPlay" data-v="${esc(JSON.stringify({ tag: p.tag, id: it.id, name: n.title }))}" aria-label="${T("Spin it")}">${icon("play")}</button>
     ${mine && p.badge ? `<span class="badge">Your artist</span>` : p.badge ? `<span class="badge">${p.badge}</span>` : ""}</div><div class="t">${esc(n.title)}</div><div class="s">${esc(n.artist)}${n.year ? " &middot; " + n.year : ""}</div></a>`;
 }
 function plugShelf(p, wrap) { // wrap: how the page sets a section (the magazine front has its own)
@@ -894,7 +912,7 @@ function plugShelf(p, wrap) { // wrap: how the page sets a section (the magazine
 }
 function newCard(r) {
   const when = new Date(r.date + "T12:00"), soon = when > new Date();
-  const date = (soon ? "Out " : "") + when.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const date = (soon ? "Out " : "") + when.toLocaleDateString(LOCALE, { month: "short", day: "numeric" });
   return `<a class="card q" href="${awayHref(r.artist, r.title, r.cover)}"><div class="art"><img loading="lazy" decoding="async" src="${esc(pic(r.cover, 320))}" alt="">
     ${r.owned ? `<span class="badge">On your shelves</span>` : r.qobuz ? `<span class="badge">${SVC()}</span>` : ""}${soon ? "" : awayChip(r.artist, r.title, r.cover)}</div><div class="t">${esc(r.title)}</div><div class="s">${esc(r.artist)} &middot; ${date}</div></a>`;
 }
@@ -912,7 +930,7 @@ function coverSlide(st, i) {
   if (st.kind === "day") {
     kicker = "On this day"; head = st.years ? cap(inWords(st.years)) + (st.years === 1 ? " year" : " years") + " ago today" : "Out today";
     title = st.title; by = esc(st.artist); bg = cover(st.art, 1600); href = albumHref(st.album_id);
-    acts = `<button class="btn" data-act="playAlbum" data-v="${st.album_id}">${icon("play")} Spin it</button><a class="btn ghost" href="${href}">The record</a>`;
+    acts = `<button class="btn" data-act="playAlbum" data-v="${st.album_id}">${icon("play")} Spin it</button><a class="btn ghost" href="${href}">${T("The record")}</a>`;
     stamp = `<div class="stamp-date"><b>${when}</b><span>${st.date.slice(0, 4)}</span></div>`;
   } else if (st.kind === "night") {
     kicker = "On this night"; head = cap(inWords(st.years)) + (st.years === 1 ? " year" : " years") + " ago tonight";
@@ -920,7 +938,7 @@ function coverSlide(st, i) {
     A.shows[st.id] = A.shows[st.id] || { id: st.id, artist: st.artist, venue: st.venue, date: st.date, title: st.title, image: pic(st.image, 640), ctx: null };
     acts = `<a class="btn" href="${href}">${icon("play")} The show</a>`;
     text = text || (st.others ? `One of ${st.others + 1} shows in your Archive collections recorded on this date.` : "");
-    stamp = `<div class="ticket"><div class="t-top">Admit one</div><b>${esc(st.artist)}</b><span>${esc(st.venue)}</span><div class="t-foot">${when} ${st.date.slice(0, 4)}${st.place ? " &middot; " + esc(st.place.split(",")[0]) : ""}</div></div>`;
+    stamp = `<div class="ticket"><div class="t-top">${T("Admit one")}</div><b>${esc(st.artist)}</b><span>${esc(st.venue)}</span><div class="t-foot">${when} ${st.date.slice(0, 4)}${st.place ? " &middot; " + esc(st.place.split(",")[0]) : ""}</div></div>`;
     credit = st.credit || "";
   } else if (st.kind === "born" || st.kind === "died") {
     // one of the shelves' people: a birthday (the living), or the day they died
@@ -938,11 +956,11 @@ function coverSlide(st, i) {
     head = st.kind === "home" ? cap(inWords(st.years)) + (st.years === 1 ? " year" : " years") + " ago today" : shelfWhen(r);
     title = st.title; by = esc(st.artist) + (st.year ? " &middot; " + st.year : ""); bg = pic(st.art, 1200); href = recordHref(r);
     text = shelfText(st);
-    acts = (r[8] ? `<button class="btn" data-act="playAlbum" data-v="${r[8]}">${icon("play")} Spin it</button>` : "") + `<a class="btn ${r[8] ? "ghost" : ""}" href="${href}">The record</a>`;
+    acts = (r[8] ? `<button class="btn" data-act="playAlbum" data-v="${r[8]}">${icon("play")} Spin it</button>` : "") + `<a class="btn ${r[8] ? "ghost" : ""}" href="${href}">${T("The record")}</a>`;
     stamp = `<div class="stamp-record"><span>From</span><b>the</b><span>shelf</span></div>`;
   } else {
     kicker = "Record of the day"; head = st.lately === false ? "Pulled from the shelves" : "Not heard lately"; title = st.title; by = esc(st.artist) + (st.year ? " &middot; " + st.year : ""); bg = cover(st.art, 1600); href = albumHref(st.album_id);
-    acts = `<button class="btn" data-act="playAlbum" data-v="${st.album_id}">${icon("play")} Spin it</button><a class="btn ghost" href="${href}">The record</a>`;
+    acts = `<button class="btn" data-act="playAlbum" data-v="${st.album_id}">${icon("play")} Spin it</button><a class="btn ghost" href="${href}">${T("The record")}</a>`;
     stamp = `<div class="stamp-record"><span>Record</span><b>of the</b><span>day</span></div>`;
   }
   return `<div class="slide k-${st.kind}${i === 0 ? " on" : ""}" data-i="${i}"><div class="sl-bg"><img src="${esc(R(bg))}" alt=""></div><div class="sl-shade"></div>
@@ -991,8 +1009,8 @@ function drawHero(box, name, kicker) {
     box.innerHTML = `${bg}<div class="hero-shade"></div><div class="hero-text"><div class="kicker">${kicker}</div>
       <h1>${hearted(p.qobuz && p.qobuz.name || name, mk("artist", norm(p.qobuz && p.qobuz.name || name), "heart"), `<a href="${artistHref(name)}">`, "</a>")}</h1><div class="meta">${heroMeta(p)}</div>
       ${text ? `<p class="stand">${esc(standfirst(text, 260))}</p>` : ""}
-      <div class="acts"><a class="btn" href="${artistHref(name)}">Read about them</a>${albums.length ? `<button class="btn ghost" data-act="shuffleArtist" data-v="${esc(name)}">${icon("shuffle")} Shuffle their albums</button>` : ""}
-      ${A.heroPick ? `<button class="btn ghost" data-act="heroBack">Back to the cover story</button>` : ""}</div></div>`;
+      <div class="acts"><a class="btn" href="${artistHref(name)}">${T("Read about them")}</a>${albums.length ? `<button class="btn ghost" data-act="shuffleArtist" data-v="${esc(name)}">${icon("shuffle")} Shuffle their albums</button>` : ""}
+      ${A.heroPick ? `<button class="btn ghost" data-act="heroBack">${T("Back to the cover story")}</button>` : ""}</div></div>`;
     const img = $(".hero-img", box); if (img) tint(img, box);
   }).catch(() => { box.className = "hero empty"; });
 }
@@ -1004,12 +1022,12 @@ function drawAlbumHero(box, id) {
     if (box.dataset.name !== "album:" + id) return;
     box.className = "hero with-cover";
     box.innerHTML = `<img class="hero-img blur" src="${cover(a[4], 300)}" alt=""><div class="hero-shade"></div><img class="hero-cover" src="${cover(a[4], 800)}" alt="">
-      <div class="hero-text"><div class="kicker">Picked at random from your shelves</div>
+      <div class="hero-text"><div class="kicker">${T("Picked at random from your shelves")}</div>
       <h1>${hearted(a[1], mk("album", albumKey(a), "heart"), `<a href="${albumHref(a[0])}">`, "</a>")}</h1>
       <div class="meta"><a href="${artistHref(a[2])}">${esc(a[2])}</a>${a[3] ? " &middot; " + esc(a[3]) : ""}${(a[8] || []).length ? " &middot; " + a[8].map(esc).join(", ") : ""}</div>
       ${review ? `<p class="stand">${esc(standfirst(review, 260))}</p>` : ""}
-      <div class="acts"><button class="btn" data-act="playAlbum" data-v="${a[0]}">${icon("play")} Spin it</button><a class="btn ghost" href="${albumHref(a[0])}">The record</a>
-      <button class="btn ghost" data-act="surprise">${icon("dice")} Another</button><button class="btn ghost" data-act="heroBack">Back to the cover story</button></div></div>`;
+      <div class="acts"><button class="btn" data-act="playAlbum" data-v="${a[0]}">${icon("play")} Spin it</button><a class="btn ghost" href="${albumHref(a[0])}">${T("The record")}</a>
+      <button class="btn ghost" data-act="surprise">${icon("dice")} Another</button><button class="btn ghost" data-act="heroBack">${T("Back to the cover story")}</button></div></div>`;
     const img = $(".hero-img", box); if (img) tint(img, box);
   };
   paint("");
@@ -1025,7 +1043,7 @@ function becauseHtml(p) {
 function spotlightHtml(p) {
   const name = (p.qobuz && p.qobuz.name) || p.name, text = (p.wiki && p.wiki.extract) || (p.qobuz && p.qobuz.bio) || "";
   return `<section class="sec spot"><a class="spot-pic" href="${artistHref(name)}">${p.hero ? `<img loading="lazy" src="${esc(pic(p.hero, 1600))}" data-focus="${esc(p.hero)}" alt="">` : ""}</a>
-    <div class="spot-text"><div class="kicker">Artist of the day</div><h2><a href="${artistHref(name)}">${esc(name)}</a></h2><div class="meta">${heroMeta(p)}</div>
+    <div class="spot-text"><div class="kicker">${T("Artist of the day")}</div><h2><a href="${artistHref(name)}">${esc(name)}</a></h2><div class="meta">${heroMeta(p)}</div>
     ${dropcap(paras(standfirst(text, 700)).slice(0, 2))}<div class="mini">${albumsBy(name).slice(0, 6).map(a => `<a href="${albumHref(a[0])}"><img loading="lazy" src="${cover(a[4], 150)}" alt=""></a>`).join("")}</div></div></section>`;
 }
 const REL = { "member of band": ["member of", "members include"], collaboration: ["collaborated in", "a collaboration with"], "is person": ["also performs as", "the person behind"],
@@ -1063,7 +1081,7 @@ function linkCard(c) {
       <ul>${c.on.map(o => `<li>${line(o)}</li>`).join("")}</ul>
       <div class="pc-foot"><button class="pill" data-act="playConnection" data-v="${esc(JSON.stringify(songs))}">${icon("play")}<span class="pl">${songs.length > 1 ? `Play these ${songs.length}` : "Play it"}</span></button>
       ${c.more ? `<a class="pc-more" href="${personHref(c)}">and ${c.more} more of your artists</a>` : ""}</div>
-      ${(c.beyond || []).length ? `<div class="pc-beyond"><div class="kicker">Beyond your shelves</div>${c.beyond.map(w => `<a class="pc-work" href="${awayHref(w.artist, w.title, w.cover)}">
+      ${(c.beyond || []).length ? `<div class="pc-beyond"><div class="kicker">${T("Beyond your shelves")}</div>${c.beyond.map(w => `<a class="pc-work" href="${awayHref(w.artist, w.title, w.cover)}">
         <span class="pc-art">${w.cover ? `<img loading="lazy" src="${esc(pic(w.cover, 120))}" alt="" onerror="this.remove()">` : ""}</span><span><b>${esc(roleWords(w.roles).replace(/ on$/, ""))}</b><i>${esc(w.title)}</i><em>${esc(w.artist)}${w.date ? " &middot; " + w.date.slice(0, 4) : ""}</em></span></a>`).join("")}</div>` : ""}</div>`;
   }
   return `<div class="link">${face(c.a, "", "", "sm")}<div class="rel"><span>${esc(relWords(c.type, c.dir))}</span>${c.attrs && c.attrs.length ? `<em>${esc(c.attrs.join(", "))}</em>` : ""}</div>${face(c.b, "", "", "sm")}</div>`;
@@ -1076,24 +1094,24 @@ function linkCard(c) {
 VIEWS.away = function (el, arg) {
   let x; try { x = JSON.parse(arg); } catch (e) { x = ["", arg, ""]; }
   const artist = x[0] || "", title = x[1] || "", mag = magOn(), more = artist ? albumsBy(artist).filter(a => !a.archive) : [];
-  const art = c => c ? `<img src="${esc(pic(c, 800))}" alt="">` : `<div class="noart big sq" title="No cover found yet">${icon("squatch")}</div>`;
+  const art = c => c ? `<img src="${esc(pic(c, 800))}" alt="">` : `<div class="noart big sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`;
   const acts = big => (big ? `<button class="btn" data-act="awayAct" data-v="play">${icon("play")} Spin it</button>` : `<button class="al-spin" data-act="awayAct" data-v="play">${icon("play")} Spin it</button>`) + addToBtn({ k: "away" }, big) + banBtn({ k: "away" }, big);
-  const wait = gathering("small", "The squatch is quietly gathering the details"); // while the service (the tracks) and Wikipedia (the story) are asked
+  const wait = gathering("small", T("The squatch is quietly gathering the details")); // while the service (the tracks) and Wikipedia (the story) are asked
   const rows = `<div class="tracks loading-rows">${wait}</div>`;
-  const storyWait = mag ? `<div class="aw-story mag-body mag-review"><div class="mag-dept">The story</div>${wait}</div>` : `<div class="aw-story sec review"><div class="kicker">About the record</div>${wait}</div>`;
+  const storyWait = mag ? `<div class="aw-story mag-body mag-review"><div class="mag-dept">${T("The story")}</div>${wait}</div>` : `<div class="aw-story sec review"><div class="kicker">${T("About the record")}</div>${wait}</div>`;
   const by = artist ? `<a href="${artistHref(artist)}">${esc(artist)}</a>` : "";
   el.innerHTML = mag ? `<article class="mag mag-al">${magRun("The Records")}
     <div class="al-open"><figure class="mag-cover"><div class="album-art">${art(x[2])}</div></figure>
-      <div class="al-head"><div class="mag-dept">Not on your shelves</div><h1 class="mag-head mag-head-album">${esc(title)}</h1>
+      <div class="al-head"><div class="mag-dept">${T("Not on your shelves")}</div><h1 class="mag-head mag-head-album">${esc(title)}</h1>
         <p class="mag-deck mag-album-deck">${by ? "By " + by : ""}<span class="aw-year"></span>.</p><div class="mag-by aw-facts"></div>
         <div class="al-acts aw-acts">${acts(false)}</div></div></div>
-    <div class="al-body"><div class="al-main"><div class="mag-dept">The tracks</div>${rows}${storyWait}</div>
-    <aside class="al-aside">${more.length ? `<div class="mag-recs"><div class="ff-h">On your shelves</div>${more.map(a => `<a class="mr" href="${albumHref(a[0])}"><img loading="lazy" src="${cover(a[4], 150)}" alt=""><span class="y">${a[3] || "&mdash;"}</span><b>${esc(a[1])}</b></a>`).join("")}</div>` : ""}</aside></div></article>`
+    <div class="al-body"><div class="al-main"><div class="mag-dept">${T("The tracks")}</div>${rows}${storyWait}</div>
+    <aside class="al-aside">${more.length ? `<div class="mag-recs"><div class="ff-h">${T("On your shelves")}</div>${more.map(a => `<a class="mr" href="${albumHref(a[0])}"><img loading="lazy" src="${cover(a[4], 150)}" alt=""><span class="y">${a[3] || "&mdash;"}</span><b>${esc(a[1])}</b></a>`).join("")}</div>` : ""}</aside></div></article>`
     : `${pageBar(esc(title || "Album"), ["Not on your shelves", esc(artist)], "", true)}<div class="album-bg">${x[2] ? `<img src="${esc(pic(x[2], 150))}" alt="">` : ""}</div><div class="album">
     <div class="album-art">${art(x[2])}</div>
-    <div class="album-head"><div class="kicker al-kick aw-facts">Not on your shelves</div><h1 class="al-title">${esc(title)}</h1><div class="byline">${by.replace("<a ", `<a class="by al-by" `)}</div>
+    <div class="album-head"><div class="kicker al-kick aw-facts">${T("Not on your shelves")}</div><h1 class="al-title">${esc(title)}</h1><div class="byline">${by.replace("<a ", `<a class="by al-by" `)}</div>
       <div class="acts aw-acts">${acts(true)}</div>${rows}</div></div>
-    ${storyWait}${more.length ? section("Already on your shelves", "More by " + esc(artist), shelf(more.map(a => albumCard(a)))) : ""}`;
+    ${storyWait}${more.length ? section(T("Already on your shelves"), T("More by ") + esc(artist), shelf(more.map(a => albumCard(a)))) : ""}`;
   const img = $(".album-art img", el); if (img) tint(img, el);
   api("/api/away?" + new URLSearchParams({ artist: artist, album: title, cover: x[2] || "", player: A.room || "" })).then(r => {
     if (!el.isConnected) return;
@@ -1104,10 +1122,10 @@ VIEWS.away = function (el, arg) {
     if (!r.error && !r.tracks.length && r.qid) { // Qobuz plays it by its id, but no search lists this edition's songs
       if (t) t.outerHTML = `<p class="dim">${SVC()} doesn't list this edition's songs here. Spin it plays the whole record.</p>`;
     } else if (r.error || !r.tracks.length) {
-      if (t) t.outerHTML = `<p class="dim">${r.error === "no Qobuz" ? (isMA() ? `Not on your shelves, and Music Assistant has no streaming service to find it on.` : `Not on your shelves, and Lyrion has no ${SVC()} plugin to find it on.`) : r.error === "failed" ? `${SVC()} didn't answer. The squatch knocked twice.` : `${SVC()} doesn't have this one.`} <a href="#/search" data-act="findWork" data-v="${esc(artist + " " + title)}">Search for it</a></p>`;
+      if (t) t.outerHTML = `<p class="dim">${r.error === "no Qobuz" ? (isMA() ? `Not on your shelves, and Music Assistant has no streaming service to find it on.` : `Not on your shelves, and Lyrion has no ${SVC()} plugin to find it on.`) : r.error === "failed" ? `${SVC()} didn't answer. The squatch knocked twice.` : `${SVC()} doesn't have this one.`} <a href="#/search" data-act="findWork" data-v="${esc(artist + " " + title)}">${T("Search for it")}</a></p>`;
       $(".aw-acts", el).hidden = true;
     } else {
-      t.outerHTML = `<div class="tracks${mag ? " mag-tracks" : ""}">${r.tracks.map((s, i) => `<div class="trk" data-act="awayTrack" data-v="${s.k}"><span class="n">${s.n}</span><span class="tt">${esc(s.title)}</span><button class="trk-more" data-act="awayTrackMenu" data-v="${i}" aria-label="More">${icon("more")}</button></div>`).join("")}</div>`;
+      t.outerHTML = `<div class="tracks${mag ? " mag-tracks" : ""}">${r.tracks.map((s, i) => `<div class="trk" data-act="awayTrack" data-v="${s.k}"><span class="n">${s.n}</span><span class="tt">${esc(s.title)}</span><button class="trk-more" data-act="awayTrackMenu" data-v="${i}" aria-label="${T("More")}">${icon("more")}</button></div>`).join("")}</div>`;
       const d = r.details, facts = [d.type && d.type !== "Album" ? d.type : "", r.year, d.label, d.genre, d.length ? d.length.replace(/^0:/, "") : ""].filter(Boolean);
       const fact = v => v === d.label ? labelLinks(v) : esc(v); // its label, a way in to what else the label put out
       const f = $(".aw-facts", el); if (f) f.innerHTML = mag ? facts.filter(v => v !== r.year).map(fact).join(" &middot; ") + ` &middot; On ${SVC()}` : [esc("Not on your shelves")].concat(facts.map(fact)).join(" &middot; ");
@@ -1119,8 +1137,8 @@ VIEWS.away = function (el, arg) {
     const box = $(".aw-story", el); if (!box || !el.isConnected) return;
     const review = paras((rv && rv.review) || "");
     if (!review.length) return box.remove(); // nothing written about it: the place it held goes
-    box.outerHTML = mag ? `<div class="mag-body mag-review"><div class="mag-dept">The story</div>${folded(review, 3, artist)}<div class="credit">From Wikipedia</div></div>`
-      : `<section class="sec review"><div class="kicker">About the record</div>${folded(review, 3, artist)}<div class="credit">From Wikipedia</div></section>`;
+    box.outerHTML = mag ? `<div class="mag-body mag-review"><div class="mag-dept">${T("The story")}</div>${folded(review, 3, artist)}<div class="credit">${T("From Wikipedia")}</div></div>`
+      : `<section class="sec review"><div class="kicker">${T("About the record")}</div>${folded(review, 3, artist)}<div class="credit">${T("From Wikipedia")}</div></section>`;
   }).catch(() => { const t = $(".tracks.loading-rows", el), b = $(".aw-story", el); if (t) t.outerHTML = `<p class="dim">${SVC()} didn't answer. The squatch knocked twice.</p>`; if (b) b.remove(); });
 };
 /* ───────────────────────── an artist ───────────────────────── */
@@ -1141,28 +1159,28 @@ VIEWS.artist = function (el, name) {
     const rels = {};
     ((p.mb && p.mb.rels) || []).forEach(r => { const w = relWords(r.type, r.dir); (rels[w] = rels[w] || []).some(x => x.name === r.name) || rels[w].push(r); });
     const heard = p.heard || {};
-    const log = heard.plays ? `<span class="mast-stat"><b>${heard.plays}</b> ${heard.plays === 1 ? "play" : "plays"}${heard.last ? " &middot; last " + new Date(heard.last * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""}</span>` : "";
-    el.innerHTML = `${pageBar(esc(realName), ["Artist", mine.length ? `${mine.length} ${mine.length === 1 ? "album" : "albums"} on your shelves` : "Not on your shelves yet"], log, true)}<div class="hero tall">${bg}<div class="hero-shade"></div><button class="pic-edit" data-act="artistPic" aria-label="Change their picture">${icon("edit")}</button><div class="hero-text"><div class="kicker">${heroMeta(p) || "Artist"}</div>
-        <h1>${hearted(realName, mk("artist", norm(realName), "heart"))}</h1>${allTags.length ? `<div class="genres">${genres.map(g => `<span>${esc(g)}</span>`).join("")}<button class="g-edit" data-act="artistTags" aria-label="Choose their tags">${icon("edit")}</button></div>` : ""}
+    const log = heard.plays ? `<span class="mast-stat"><b>${heard.plays}</b> ${heard.plays === 1 ? "play" : "plays"}${heard.last ? " &middot; last " + new Date(heard.last * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }) : ""}</span>` : "";
+    el.innerHTML = `${pageBar(esc(realName), ["Artist", mine.length ? `${mine.length} ${mine.length === 1 ? "album" : "albums"} on your shelves` : "Not on your shelves yet"], log, true)}<div class="hero tall">${bg}<div class="hero-shade"></div><button class="pic-edit" data-act="artistPic" aria-label="${T("Change their picture")}">${icon("edit")}</button><div class="hero-text"><div class="kicker">${heroMeta(p) || "Artist"}</div>
+        <h1>${hearted(realName, mk("artist", norm(realName), "heart"))}</h1>${allTags.length ? `<div class="genres">${genres.map(g => `<span>${esc(g)}</span>`).join("")}<button class="g-edit" data-act="artistTags" aria-label="${T("Choose their tags")}">${icon("edit")}</button></div>` : ""}
         <div class="acts">${mine.length ? `<button class="btn" data-act="shuffleArtist" data-v="${esc(name)}">${icon("shuffle")} Shuffle</button>` : ""}
         ${mine.length ? `<button class="btn ghost" data-act="artistRadio" data-v="${esc(name)}">${icon("radio")} Artist radio</button>` : ""}
         ${mine.length ? `<button class="btn ghost" data-act="playAlbum" data-v="${mine[mine.length - 1][0]}">${icon("play")} Latest on the shelves</button>` : ""}
         ${banBtn({ k: "artist", artist: realName }, true)}
-        ${on("features", "stations") ? `<button class="btn ghost seed-btn ${isSeed(realName) ? "on" : ""}" data-act="seedSheet" data-v="${esc(realName)}" aria-label="Add to a station">${icon("radio_plus")}</button>` : ""}</div></div></div>
-      <div class="cols"><article class="story">${text ? folded(paras(text), 2, realName) : p.partial && tries < 40 ? gathering("small", "The squatch is quietly gathering their story") : hidden("no one seems to have written their story yet.", name)}
-        ${(p.qobuz || p.wiki) && has("mai") ? `<button class="more-story" data-act="story" data-v="${esc(realName)}">Wikipedia's full story</button><div class="full-story"></div>` : ""}
+        ${on("features", "stations") ? `<button class="btn ghost seed-btn ${isSeed(realName) ? "on" : ""}" data-act="seedSheet" data-v="${esc(realName)}" aria-label="${T("Add to a station")}">${icon("radio_plus")}</button>` : ""}</div></div></div>
+      <div class="cols"><article class="story">${text ? folded(paras(text), 2, realName) : p.partial && tries < 40 ? gathering("small", T("The squatch is quietly gathering their story")) : hidden("no one seems to have written their story yet.", name)}
+        ${(p.qobuz || p.wiki) && has("mai") ? `<button class="more-story" data-act="story" data-v="${esc(realName)}">${T("Wikipedia's full story")}</button><div class="full-story"></div>` : ""}
         ${p.wiki && p.wiki.url ? `<div class="credit">Sources: ${p.qobuz && p.qobuz.name ? (p.qobuz.service === "tidal" ? "TIDAL, " : "Qobuz, ") : ""}Wikipedia${p.mb && p.mb.mbid ? ", MusicBrainz" : ""}</div>` : ""}
         ${mbx() ? `<button class="who-edit" data-act="artistWho">${p.lock ? "Chosen by you &middot; choose again" : "Not them? Choose who this is"}</button>` : ""}</article>
-      <aside class="side">${topSongs(realName, false)}${heard.plays ? `<div class="box"><div class="kicker">The listening log</div><div class="stat"><b>${heard.plays}</b> plays, <b>${heard.finished}</b> heard through${heard.skipped ? `, <b>${heard.skipped}</b> skipped early` : ""}</div>${heard.last ? `<div class="dim">last ${new Date(heard.last * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</div>` : ""}</div>` : ""}
+      <aside class="side">${topSongs(realName, false)}${heard.plays ? `<div class="box"><div class="kicker">${T("The listening log")}</div><div class="stat"><b>${heard.plays}</b> plays, <b>${heard.finished}</b> heard through${heard.skipped ? `, <b>${heard.skipped}</b> skipped early` : ""}</div>${heard.last ? `<div class="dim">last ${new Date(heard.last * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" })}</div>` : ""}</div>` : ""}
         ${Object.keys(rels).map(w => `<div class="box"><div class="kicker">${esc(w.charAt(0).toUpperCase() + w.slice(1))}</div>${rels[w].slice(0, 12).map(r => `<a class="rel-name ${onShelves(r.name) ? "own" : ""}" href="${relHref(r)}">${esc(r.name)}${r.begin ? ` <span>${r.begin}${r.end ? "–" + r.end : ""}</span>` : ""}</a>`).join("")}</div>`).join("")}
-        ${p.mb && p.mb.homepage ? `<div class="box"><div class="kicker">Elsewhere</div><div class="dim">${esc(p.mb.homepage.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</div></div>` : ""}</aside></div>
-      ${discography(mine, shows, p, realName) || (mine.length || shows.length ? "" : p.partial && tries < 40 ? gathering("small", "The squatch is digging through the crates") : hidden(`${SVC()} doesn't seem to have their records.`, name))}
-      ${appearsOn(realName).length ? section("On other people's records", "Appears on", shelf(appearsOn(realName).map(a => albumCard(a)))) : ""}
+        ${p.mb && p.mb.homepage ? `<div class="box"><div class="kicker">${T("Elsewhere")}</div><div class="dim">${esc(p.mb.homepage.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</div></div>` : ""}</aside></div>
+      ${discography(mine, shows, p, realName) || (mine.length || shows.length ? "" : p.partial && tries < 40 ? gathering("small", T("The squatch is digging through the crates")) : hidden(`${SVC()} doesn't seem to have their records.`, name))}
+      ${appearsOn(realName).length ? section(T("On other people's records"), T("Appears on"), shelf(appearsOn(realName).map(a => albumCard(a)))) : ""}
       <div id="ar-arch">${archShelf(archArtistCache.get(norm(realName)) && archArtistCache.get(norm(realName)).done)}</div>
-      ${(p.kexp || []).length ? section("Live on KEXP", "In the studio", shelf(p.kexp.map(kexpCard))) : ""}
+      ${(p.kexp || []).length ? section(T("Live on KEXP"), T("In the studio"), shelf(p.kexp.map(kexpCard))) : ""}
       ${p.qobuz && p.qobuz.similar && p.qobuz.similar.length ? section("If you like " + esc(realName), "Similar artists", shelf(p.qobuz.similar.filter(s => !onShelves(s.name)).map(s => face(s.name, s.image, "new to you", "new")).concat(p.qobuz.similar.filter(s => onShelves(s.name)).map(s => face(s.name, s.image, "on your shelves"))))) : ""}
-      ${p.photos && p.photos.length > 1 ? section("Pictures", "In the frame", `<div class="photos">${p.photos.map(x => `<img loading="lazy" decoding="async" src="${esc(pic(x.url, 640))}" alt="">`).join("")}</div>`) : ""}
-      ${p.partial ? `<p class="dim center">More is on its way from MusicBrainz and Wikipedia&hellip;</p>` : ""}`;
+      ${p.photos && p.photos.length > 1 ? section(T("Pictures"), T("In the frame"), `<div class="photos">${p.photos.map(x => `<img loading="lazy" decoding="async" src="${esc(pic(x.url, 640))}" alt="">`).join("")}</div>`) : ""}
+      ${p.partial ? `<p class="dim center">${T("More is on its way from MusicBrainz and Wikipedia&hellip;")}</p>` : ""}`;
     el.dataset.artist = realName;
     const ap = archiveOf(realName); // their shows, once the plugin has looked (cached; the first look takes seconds)
     ap.then(shows => { ap.done = shows; const box = $("#ar-arch", el); if (box && el.isConnected) box.innerHTML = archShelf(shows); });
@@ -1177,7 +1195,7 @@ VIEWS.artist = function (el, name) {
     if (!el.isConnected) return;
     if (drawn || !p.partial || p.qobuz || p.wiki || p.hero || tries > 8) draw(p); // a profile with nothing in it yet keeps the disc turning, a while
     if (p.partial && tries++ < 40) setTimeout(load, tries < 10 ? 1200 : 4000);
-  }).catch(() => { if (!drawn) el.innerHTML = `${pageBar(esc(name), ["Artist"], "", true)}<div class="empty-state"><h1>${esc(name)}</h1><p>Couldn't reach the artist desk.</p></div>`; });
+  }).catch(() => { if (!drawn) el.innerHTML = `${pageBar(esc(name), ["Artist"], "", true)}<div class="empty-state"><h1>${esc(name)}</h1><p>${T("Couldn't reach the artist desk.")}</p></div>`; });
   load();
 };
 // the house's 1001 Albums project: today's album, large, with how far the project has come; on the shelves it's
@@ -1193,11 +1211,11 @@ function topSongs(name, mag) {
       .catch(() => { topKept.set(k, []); fillTop(k); });
   }
   if (got && !got.length) return "";
-  return `<div class="top-songs ${mag ? "mag-recs" : "box"}" data-k="${esc(k)}" data-name="${esc(name)}">${mag ? `<div class="ff-h">Best known</div>` : `<div class="kicker">Best known</div>`}${got ? topRows(k, got) : gathering("small", "The squatch is humming the hits")}</div>`;
+  return `<div class="top-songs ${mag ? "mag-recs" : "box"}" data-k="${esc(k)}" data-name="${esc(name)}">${mag ? `<div class="ff-h">${T("Best known")}</div>` : `<div class="kicker">${T("Best known")}</div>`}${got ? topRows(k, got) : gathering("small", T("The squatch is humming the hits"))}</div>`;
 }
 const topArt = t => { const a = t.mine && A.byId.get(t.album_id); return a ? cover(a[4], 150) : t.cover ? pic(t.cover, 160) : ""; }; // the shelves' cover for the house's own copy
 const topRows = (k, songs) => songs.map((t, i) => `<div class="ts" data-act="topPlay" data-v="${esc(k)}:${i}">${topArt(t) ? `<img loading="lazy" src="${esc(topArt(t))}" alt="">` : `<span class="noart"></span>`}
-  <span class="ts-w"><b>${esc(t.title)}</b><em>${esc(t.album)}${t.mine ? " &middot; on your shelves" : ""}</em></span><button class="trk-more" data-act="topMenu" data-v="${esc(k)}:${i}" aria-label="More">${icon("more")}</button></div>`).join("");
+  <span class="ts-w"><b>${esc(t.title)}</b><em>${esc(t.album)}${t.mine ? " &middot; on your shelves" : ""}</em></span><button class="trk-more" data-act="topMenu" data-v="${esc(k)}:${i}" aria-label="${T("More")}">${icon("more")}</button></div>`).join("");
 function fillTop(k) {
   const songs = topKept.get(k) || [];
   document.querySelectorAll(".top-songs").forEach(box => {
@@ -1211,15 +1229,15 @@ function card1001(x) {
   const open = x.album_id ? albumHref(x.album_id) : awayHref(x.artist, x.album, x.image);
   const spin = x.album_id ? `<button class="btn" data-act="playAlbum" data-v="${x.album_id}">${icon("play")} Spin it</button>`
     : `<button class="btn" data-act="awayChip" data-v="${esc(JSON.stringify([x.artist, x.album]))}">${icon("play")} Spin it</button>`;
-  return `<div class="a1001"><a class="a1001-art" href="${open}">${x.image ? `<img loading="lazy" src="${esc(pic(x.image, 640))}" alt="">` : `<div class="noart sq" title="No cover found yet">${icon("squatch")}</div>`}</a>
+  return `<div class="a1001"><a class="a1001-art" href="${open}">${x.image ? `<img loading="lazy" src="${esc(pic(x.image, 640))}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}</a>
     <div class="a1001-text"><div class="kicker">No. ${x.day} of 1001${x.album_id ? " &middot; on your shelves" : ""}</div><h3><a href="${open}">${esc(x.album)}</a></h3>
       <div class="a1001-by"><a href="${artistHref(x.artist)}">${esc(x.artist)}</a>${x.year ? ", " + esc(x.year) : ""}</div>
       ${(x.genres || []).length ? `<div class="genres">${x.genres.map(g => `<span>${esc(g)}</span>`).join("")}</div>` : ""}
-      <div class="acts">${spin}<a class="btn ghost" href="${esc(x.page)}" target="_blank" rel="noopener">Your project</a></div></div></div>`;
+      <div class="acts">${spin}<a class="btn ghost" href="${esc(x.page)}" target="_blank" rel="noopener">${T("Your project")}</a></div></div></div>`;
 }
 // a Live on KEXP session: its picture, who, when and how long; it opens to its setlist, to play or put next
 function kexpCard(x) {
-  const art = x.image ? `<img loading="lazy" decoding="async" src="${esc(pic(x.image, 320))}" alt="">` : `<div class="noart sq" title="No cover found yet">${icon("squatch")}</div>`;
+  const art = x.image ? `<img loading="lazy" decoding="async" src="${esc(pic(x.image, 320))}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`;
   return `<div class="card q kx" role="button" tabindex="0" data-act="kexpOpen" data-v="${esc(JSON.stringify(x))}"><div class="art">${art}<span class="badge">KEXP</span></div><div class="t">${esc(x.artist)}</div><div class="s">${esc(x.date)}${x.mins ? ` &middot; ${x.mins} min` : ""}</div></div>`;
 }
 function archShelf(shows) {
@@ -1230,7 +1248,7 @@ const exploredCard = x => x.kind === "artist" ? face(x.name, x.cover, "explored"
 // a page off the shelves opened: noted for Recently explored (the server leaves out what the shelves have)
 const noteExplored = x => api("/api/explored", x).catch(() => {});
 function qCard(r) {
-  const art = r.cover ? `<img loading="lazy" decoding="async" src="${esc(pic(r.cover, 320))}" alt="">` : `<div class="noart sq" title="No cover found yet">${icon("squatch")}</div>`;
+  const art = r.cover ? `<img loading="lazy" decoding="async" src="${esc(pic(r.cover, 320))}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`;
   return `<a class="card q" href="${awayHref(r.artist, r.album, r.cover)}"><div class="art">${art}<span class="badge">${SVC()}</span>${awayChip(r.artist, r.album, r.cover)}</div><div class="t">${esc(r.album)}</div><div class="s">${esc(r.artist)}</div></a>`;
 }
 
@@ -1243,8 +1261,8 @@ const magOn = () => (/[?&]look=magazine/.test(location.search) || device.get("lo
 const MAG = {};
 function magRun(section) {
   const issue = Math.floor((Date.now() - new Date("2026-01-01").getTime()) / 86400000) + 1;
-  const when = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
-  return `<header class="mag-run"><button class="backbtn" data-act="back" aria-label="Back">${icon("back")}</button><span>Soundsquatch</span><span>${section}</span><span>No. ${issue} &middot; ${edition()} &middot; ${esc(when)}</span><button class="mast-search" data-act="searchOpen" aria-label="Search">${icon("search")}</button></header>`;
+  const when = new Date().toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" });
+  return `<header class="mag-run"><button class="backbtn" data-act="back" aria-label="${T("Back")}">${icon("back")}</button><span>Soundsquatch</span><span>${section}</span><span>No. ${issue} &middot; ${edition()} &middot; ${esc(when)}</span><button class="mast-search" data-act="searchOpen" aria-label="${T("Search")}">${icon("search")}</button></header>`;
 }
 VIEWS.mag = function (el, name) {
   el.innerHTML = `<div class="mag">${gathering()}</div>`;
@@ -1290,7 +1308,7 @@ VIEWS.mag = function (el, name) {
     const fact = (k, v) => v ? `<div class="ff-row"><dt>${k}</dt><dd>${v}</dd></div>` : "";
     el.innerHTML = `<article class="mag">
       ${magRun("The Artists")}
-      <div class="mag-dept">Profile</div>
+      <div class="mag-dept">${T("Profile")}</div>
       <h1 class="mag-head">${esc(realName)}</h1>
       ${deck ? `<p class="mag-deck">${esc(deck)}</p>` : ""}
       <div class="mag-by">Words <b>${writer ? esc(writer) + "</b> for <b>AllMusic" : p.qobuz && p.qobuz.bio ? "Qobuz" : "Wikipedia"}</b>${credit ? ` &middot; Photograph <b>${credit}</b>` : ""} &middot; Shelved <b>${mine.length} ${mine.length === 1 ? "record" : "records"}</b>${mbx() ? ` &middot; <button class="who-edit" data-act="artistWho">${p.lock ? "Chosen by you" : "Not them?"}</button>` : ""}</div>
@@ -1300,33 +1318,33 @@ VIEWS.mag = function (el, name) {
           ${on("features", "stations") ? `<button class="seed-btn ${isSeed(realName) ? "on" : ""}" data-act="seedSheet" data-v="${esc(realName)}">${icon("radio_plus")} Add to a station</button>` : ""}<button data-act="banMenu" data-v="${ctxAttr({ k: "artist", artist: realName })}">${icon("ban")} Never play</button>
           ${p.hero ? "" : `<button data-act="artistPic">${icon("person")} Choose a picture</button>`}</div></nav>
       <div class="mag-page" data-tab="story" ${tab === "story" || (tab === "live" && !liveCount) ? "" : "hidden"}>
-      ${p.hero ? `<figure class="mag-fig"><button class="pic-edit" data-act="artistPic" aria-label="Change their picture">${icon("edit")}</button><img src="${esc(pic(p.hero, 1600))}" data-focus="${esc(p.hero)}" alt=""><figcaption>${esc(realName)}${mb.area ? ", of " + esc(mb.area) : ""}${mb.begin ? `, ${mb.begin}${mb.end ? "–" + mb.end : " to the present"}` : ""}.</figcaption></figure>` : ""}
+      ${p.hero ? `<figure class="mag-fig"><button class="pic-edit" data-act="artistPic" aria-label="${T("Change their picture")}">${icon("edit")}</button><img src="${esc(pic(p.hero, 1600))}" data-focus="${esc(p.hero)}" alt=""><figcaption>${esc(realName)}${mb.area ? ", of " + esc(mb.area) : ""}${mb.begin ? `, ${mb.begin}${mb.end ? "–" + mb.end : " to the present"}` : ""}.</figcaption></figure>` : ""}
       <div class="mag-cols">
-        <div class="mag-body">${body || (going ? gathering("small", "The squatch is quietly gathering their story") : hidden("no one seems to have written their story yet.", name))}</div>
-        <aside class="mag-side"><div class="ff"><div class="ff-h">Fact file</div><dl>
+        <div class="mag-body">${body || (going ? gathering("small", T("The squatch is quietly gathering their story")) : hidden("no one seems to have written their story yet.", name))}</div>
+        <aside class="mag-side"><div class="ff"><div class="ff-h">${T("Fact file")}</div><dl>
           ${fact(mb.type === "Person" ? "Born" : "Formed", mb.begin ? esc(mb.begin) + (mb.area ? ", " + esc(mb.area) : "") : "")}
           ${fact(mb.end ? (mb.type === "Person" ? "Died" : "Disbanded") : "", mb.end ? esc(mb.end) : "")}
           ${fact("Members", members.length ? members.slice(0, 6).join(", ") + (members.length > 6 ? "…" : "") : "")}
-          ${(mb.genres || []).length ? fact("Sounds like", tags.map(esc).join(", ") + ` <button class="g-edit ff-edit" data-act="artistTags" aria-label="Choose their tags">${icon("edit")}</button>`) : ""}
-          ${fact("In the house", heard.plays ? `${heard.plays} plays, ${heard.finished} heard through${heard.last ? ", last " + new Date(heard.last * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : ""}` : "Not played yet")}
+          ${(mb.genres || []).length ? fact("Sounds like", tags.map(esc).join(", ") + ` <button class="g-edit ff-edit" data-act="artistTags" aria-label="${T("Choose their tags")}">${icon("edit")}</button>`) : ""}
+          ${fact("In the house", heard.plays ? `${heard.plays} plays, ${heard.finished} heard through${heard.last ? ", last " + new Date(heard.last * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }) : ""}` : "Not played yet")}
         </dl></div>${topSongs(realName, true)}
-        ${studio.length ? `<div class="mag-recs"><div class="ff-h">The records</div>${studio.map(k => `<div class="mr-k">${k[1]}</div>${byYear(kinds[k[0]]).map(a =>
+        ${studio.length ? `<div class="mag-recs"><div class="ff-h">${T("The records")}</div>${studio.map(k => `<div class="mr-k">${k[1]}</div>${byYear(kinds[k[0]]).map(a =>
           `<a class="mr" href="${albumHref(a[0])}"><img loading="lazy" src="${cover(a[4], 150)}" alt=""><span class="y">${yearOf(a) || "&mdash;"}</span><b>${esc(a[1])}</b></a>`).join("")}`).join("")}</div>` : ""}
         ${vinylOnly.length ? `<div class="mag-recs"><div class="ff-h">Only on ${A.physWord}</div>${vinylOnly.map(r =>
           `<a class="mr" href="#/record/${r[0]}">${r[4] ? `<img loading="lazy" src="${esc(pic(r[4], 150))}" alt="">` : `<i class="mr-blank"></i>`}<span class="y">${r[3] || "&mdash;"}</span><b>${esc(r[1])}<em>${esc(r[5] || "")}</em></b></a>`).join("")}</div>` : ""}</aside>
       </div></div>
       <div class="mag-page" data-tab="records" ${tab === "records" ? "" : "hidden"}>
-      ${recKinds.length ? `<section class="mag-guide disc" data-f="${f}"><div class="mag-dept">Buyer's guide</div>${bar}${recKinds.map(k => guideK(k[0], k[1])).join("")}</section>` : going ? gathering("small", "The squatch is digging through the crates") : hidden(`${SVC()} doesn't seem to have their records.`, name)}
-      ${appearsOn(realName).length ? `<section class="mag-guide"><div class="mag-dept">Appears on</div><ol class="mag-appears">${appearsOn(realName).map(a => `<li class="d-own"><a href="${albumHref(a[0])}"><img loading="lazy" src="${cover(a[4], 300)}" alt=""><span class="y">${a[3] || "&mdash;"}</span><b>${esc(a[1])}</b><em>${esc(a[2])}</em></a></li>`).join("")}</ol></section>` : ""}</div>
-      ${liveCount ? `<div class="mag-page" data-tab="live" ${tab === "live" ? "" : "hidden"}><section class="mag-guide"><div class="mag-dept">On stage</div>
+      ${recKinds.length ? `<section class="mag-guide disc" data-f="${f}"><div class="mag-dept">${T("Buyer's guide")}</div>${bar}${recKinds.map(k => guideK(k[0], k[1])).join("")}</section>` : going ? gathering("small", T("The squatch is digging through the crates")) : hidden(`${SVC()} doesn't seem to have their records.`, name)}
+      ${appearsOn(realName).length ? `<section class="mag-guide"><div class="mag-dept">${T("Appears on")}</div><ol class="mag-appears">${appearsOn(realName).map(a => `<li class="d-own"><a href="${albumHref(a[0])}"><img loading="lazy" src="${cover(a[4], 300)}" alt=""><span class="y">${a[3] || "&mdash;"}</span><b>${esc(a[1])}</b><em>${esc(a[2])}</em></a></li>`).join("")}</ol></section>` : ""}</div>
+      ${liveCount ? `<div class="mag-page" data-tab="live" ${tab === "live" ? "" : "hidden"}><section class="mag-guide"><div class="mag-dept">${T("On stage")}</div>
         ${items.live.length ? `<div class="disc" data-f="${f}">${items.live.some(x => x.q) ? bar : ""}${guideK("live", "Live records")}</div>` : ""}
-        ${shows.length ? `<h2>From the Internet Archive <span>${shows.length}</span></h2><div class="grid">${shows.map(x => archCard(x)).join("")}</div>` : ""}
+        ${shows.length ? `<h2>${T("From the Internet Archive")} <span>${shows.length}</span></h2><div class="grid">${shows.map(x => archCard(x)).join("")}</div>` : ""}
         ${kx.length ? `<h2>Live on KEXP <span>${kx.length}</span></h2><div class="grid">${kx.map(kexpCard).join("")}</div>` : ""}</section></div>` : ""}
       ${like.length ? `<section class="mag-like"><div class="mag-dept">If you like ${esc(realName)}</div><h2>Kindred spirits <span>${like.filter(x => !onShelves(x.name)).length} new to you</span></h2>
         <div class="faces">${like.map(x => `<div>${onShelves(x.name) ? face(x.name, x.image, "on your shelves") : face(x.name, x.image, "new to you", "new")}</div>`).join("")}</div></section>` : ""}
     </article>`;
     if (p.partial && tries++ < 40) setTimeout(load, tries < 10 ? 1200 : 4000);
-  }).catch(() => { el.innerHTML = `<div class="mag"><p class="dim">The presses jammed.</p></div>`; });
+  }).catch(() => { el.innerHTML = `<div class="mag"><p class="dim">${T("The presses jammed.")}</p></div>`; });
   load();
 };
 
@@ -1353,7 +1371,7 @@ function fillLead(el, lead) {
       if (box.querySelectorAll("p").length > 1 && bottom(l) > bottom(also) + 120) { p.remove(); break; } // not far past it either
     }
     if (!box.querySelector("p")) box.remove();
-    else box.insertAdjacentHTML("beforeend", `<a class="more" href="${artistHref(lead.member ? lead.artist : name)}">Their page</a>`);
+    else box.insertAdjacentHTML("beforeend", `<a class="more" href="${artistHref(lead.member ? lead.artist : name)}">${T("Their page")}</a>`);
   }).catch(() => {});
 }
 
@@ -1364,12 +1382,12 @@ MAG.discover = el => { A.homeAt = Date.now(); VIEWS.front(el); };
    the house is playing, new records, round numbers, records not heard lately; the artist of the day at the foot. */
 VIEWS.front = function (el) {
   if (emptyShelves(el)) return;
-  el.innerHTML = `<div class="mag"><p class="dim">Going to press&hellip;</p></div>`;
+  el.innerHTML = `<div class="mag"><p class="dim">${T("Going to press&hellip;")}</p></div>`;
   Promise.all([api("/api/home"), api("/api/cover").catch(() => ({ stories: [] })), A.stations ? Promise.resolve(A.stations) : loadStations().catch(() => null), api("/api/explored").then(x => { A.explored = x.explored || []; }).catch(() => {})]).then(r => {
     if (!el.isConnected) return;
     const h = r[0], stories = (r[1].stories || []).filter(st => st.kind !== "night" || on("features", "archive")), st = (A.stations && A.stations.stations) || [];
     const issue = Math.floor((Date.now() - new Date("2026-01-01").getTime()) / 86400000) + 1;
-    const date = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const date = new Date().toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     const story = (x, big) => {
       const years = x.years ? cap(inWords(x.years)) + (x.years === 1 ? " year" : " years") : "";
       const k = { day: ["On this day", `${years} ago today`, x.title, x.artist, albumHref(x.album_id), cover(x.art, big ? 1600 : 600)],
@@ -1424,28 +1442,28 @@ VIEWS.front = function (el) {
     const sec = (dept, title, body, cls) => `<section class="fp-sec ${cls || ""}"><div class="mag-dept">${dept}</div><h3>${title}</h3>${body}</section>`;
     // the sections in the house's order (Settings, Discover), each only while it's on and has something to show
     const P = {}, D = k => on("discover", k);
-    if (D("fresh") && newArrivals(1).length) P.fresh = sec("Just in", `Recently added <a class="fp-all" href="#/albums" data-act="recentAll">All of them</a>`, shelf(newArrivals(20).map(arrivalCard)));
-    if (D("found") && foundAlbums().length) P.found = sec("Found by the squatch", `Lately found <a class="fp-all" href="#/found">All of them</a>`, shelf(foundAlbums().slice(0, 20).map(x => albumCard(x[0]))));
+    if (D("fresh") && newArrivals(1).length) P.fresh = sec("Just in", `Recently added <a class="fp-all" href="#/albums" data-act="recentAll">${T("All of them")}</a>`, shelf(newArrivals(20).map(arrivalCard)));
+    if (D("found") && foundAlbums().length) P.found = sec("Found by the squatch", `Lately found <a class="fp-all" href="#/found">${T("All of them")}</a>`, shelf(foundAlbums().slice(0, 20).map(x => albumCard(x[0]))));
     const top = shuffled(A.albums.filter(a => albumRating(a) >= 5), seeded(h.date || ""));
-    if (D("loved") && top.length) P.loved = sec("Rated the highest", `${squatches() ? "Five squatches" : "Five stars"} <a class="fp-all" href="#/albums" data-act="tagFilter" data-v="@top">All of them</a>`, shelf(top.slice(0, 20).map(a => albumCard(a))));
-    if (D("vinyl") && physicalShelf()) P.vinyl = sec("Let's get physical", `From the record shelf <a class="fp-all" href="#/vinyl">All of them</a>`, physicalShelf());
-    if (D("a1001") && h.a1001 && h.a1001.album) P.a1001 = sec("1001 Albums You Must Hear Before You Die", "Today's album", card1001(h.a1001));
+    if (D("loved") && top.length) P.loved = sec("Rated the highest", `${squatches() ? "Five squatches" : "Five stars"} <a class="fp-all" href="#/albums" data-act="tagFilter" data-v="@top">${T("All of them")}</a>`, shelf(top.slice(0, 20).map(a => albumCard(a))));
+    if (D("vinyl") && physicalShelf()) P.vinyl = sec("Let's get physical", `From the record shelf <a class="fp-all" href="#/vinyl">${T("All of them")}</a>`, physicalShelf());
+    if (D("a1001") && h.a1001 && h.a1001.album) P.a1001 = sec(T("1001 Albums You Must Hear Before You Die"), T("Today's album"), card1001(h.a1001));
     const sounds = (h.sounds && h.sounds.albums || []).map(id => A.byId.get(id)).filter(Boolean);
-    if (D("sounds") && sounds.length) P.sounds = sec("By ear", "Sounds like what you've been playing", shelf(sounds.map(a => albumCard(a))));
-    if (D("explored") && (A.explored || []).length) P.explored = sec("Where you've been", "Recently explored", shelf(A.explored.map(exploredCard)));
-    if (D("kexp") && (h.kexp || []).length) P.kexp = sec("Live on KEXP", "Your artists in the studio", shelf(h.kexp.map(kexpCard)));
-    if (D("stations") && st.length) P.stations = sec("On the radio", "Stations", shelf(st.map(stationCard)));
-    else if (D("stations") && on("features", "stations") && A.settling && !A.settling.settled) P.stations = sec("On the radio", "Stations", `<p class="dim squatch-note">Stations come once the squatch has sniffed out your biggest genres.</p>`);
-    if (D("spotlight") && h.spotlight) P.spotlight = `<section class="fp-artist" id="fp-artist"><div class="mag-dept">Artist of the day</div></section>`;
-    if (D("rotation") && (h.rotation || []).length) P.rotation = sec("What the house is playing", "On rotation", `<div class="fp-faces">${h.rotation.slice(0, 8).map(n => face(n, "", albumsBy(n).length + " on the shelves")).join("")}</div>`);
-    if (D("new") && (h["new"] || []).length) P["new"] = sec("New records", "Out lately", `<div class="fp-covers">${h["new"].slice(0, 6).map(newCard).join("")}</div>`);
-    if (D("back") && (h.back || []).length) P.back = sec("Pick up where you left off", "Back to it", shelf(cards(h.back).map(a => albumCard(a))));
+    if (D("sounds") && sounds.length) P.sounds = sec(T("By ear"), T("Sounds like what you've been playing"), shelf(sounds.map(a => albumCard(a))));
+    if (D("explored") && (A.explored || []).length) P.explored = sec(T("Where you've been"), T("Recently explored"), shelf(A.explored.map(exploredCard)));
+    if (D("kexp") && (h.kexp || []).length) P.kexp = sec(T("Live on KEXP"), T("Your artists in the studio"), shelf(h.kexp.map(kexpCard)));
+    if (D("stations") && st.length) P.stations = sec(T("On the radio"), T("Stations"), shelf(st.map(stationCard)));
+    else if (D("stations") && on("features", "stations") && A.settling && !A.settling.settled) P.stations = sec(T("On the radio"), T("Stations"), `<p class="dim squatch-note">${T("Stations come once the squatch has sniffed out your biggest genres.")}</p>`);
+    if (D("spotlight") && h.spotlight) P.spotlight = `<section class="fp-artist" id="fp-artist"><div class="mag-dept">${T("Artist of the day")}</div></section>`;
+    if (D("rotation") && (h.rotation || []).length) P.rotation = sec(T("What the house is playing"), T("On rotation"), `<div class="fp-faces">${h.rotation.slice(0, 8).map(n => face(n, "", albumsBy(n).length + " on the shelves")).join("")}</div>`);
+    if (D("new") && (h["new"] || []).length) P["new"] = sec(T("New records"), T("Out lately"), `<div class="fp-covers">${h["new"].slice(0, 6).map(newCard).join("")}</div>`);
+    if (D("back") && (h.back || []).length) P.back = sec(T("Pick up where you left off"), T("Back to it"), shelf(cards(h.back).map(a => albumCard(a))));
     PLUG_SHELVES.forEach(p => { if (D(p.k) && A.cfg && A.cfg.have && A.cfg.have[p.have]) P[p.k] = `<div id="fp-${p.k}"></div>`; });
-    if (D("round") && round.length) P.round = sec("Round numbers", "This month's anniversaries", shelf(round.map(x => `<div class="rn"><span class="rn-age">${x[0]}</span>${albumCard(x[1])}</div>`)));
+    if (D("round") && round.length) P.round = sec(T("Round numbers"), T("This month's anniversaries"), shelf(round.map(x => `<div class="rn"><span class="rn-age">${x[0]}</span>${albumCard(x[1])}</div>`)));
     if (D("because")) P.because = `<div id="fp-because"></div>`;
-    if (D("archive") && A.archive.length && on("features", "archive")) P.archive = sec("From the Internet Archive", "Live on your shelves", shelf(A.archive.map(x => archCard(x))));
-    if (D("rediscover") && (h.rediscover || []).length) P.rediscover = sec("Not heard lately", "Rediscover", `<div class="mosaic">${cards(h.rediscover.slice(0, 5)).map((a, i) => albumCard(a, i === 0 ? "big" : "")).join("")}</div>`);
-    if (D("connections") && (h.connections || []).length) P.connections = sec("Who played with whom", "Connections", `<div class="links">${h.connections.slice(0, 6).map(linkCard).join("")}</div>`);
+    if (D("archive") && A.archive.length && on("features", "archive")) P.archive = sec(T("From the Internet Archive"), T("Live on your shelves"), shelf(A.archive.map(x => archCard(x))));
+    if (D("rediscover") && (h.rediscover || []).length) P.rediscover = sec(T("Not heard lately"), T("Rediscover"), `<div class="mosaic">${cards(h.rediscover.slice(0, 5)).map((a, i) => albumCard(a, i === 0 ? "big" : "")).join("")}</div>`);
+    if (D("connections") && (h.connections || []).length) P.connections = sec(T("Who played with whom"), T("Connections"), `<div class="links">${h.connections.slice(0, 6).map(linkCard).join("")}</div>`);
     if (D("decade") && (h.decade_albums || []).length) P.decade = sec("A decade, drawn at random", `The ${h.decade}s`, shelf(cards(h.decade_albums).map(a => albumCard(a))));
     if (D("genre") && h.genre) P.genre = sec("Genre of the day", `<a href="#/genre/${encodeURIComponent(h.genre)}">${esc(h.genre)}</a>`, shelf(shuffled(A.albums.filter(a => a[4] && (a[8] || []).indexOf(h.genre) >= 0), seeded(h.date || "")).slice(0, 16).map(a => albumCard(a))));
     // On rotation and Out lately side by side whenever one follows the other
@@ -1457,10 +1475,10 @@ VIEWS.front = function (el) {
     const frontBody = body.join("\n");
     el.innerHTML = `<article class="mag fp">
       <header class="fp-plate"><div class="fp-line"><span>Vol. 1 &middot; No. ${issue} &middot; ${edition()}</span><span>${esc(date)}</span><span>${nn(A.albums.length, "record")} on the shelves</span></div>
-        <h1>Sound<em>squatch</em></h1><div class="fp-line fp-tag"><a class="fp-gear" href="#/settings" aria-label="Settings">${icon("gear")}</a><span>Your music, connected.</span><button class="mast-search" data-act="searchOpen" aria-label="Search">${icon("search")}</button></div></header>
-      <div class="fp-top">${lead ? story(lead, true) : `<p class="dim">No stories today.</p>`}<div class="fp-also">${rest.map(x => story(x, false)).join("")}
+        <h1>Sound<em>squatch</em></h1><div class="fp-line fp-tag"><a class="fp-gear" href="#/settings" aria-label="${T("Settings")}">${icon("gear")}</a><span>Your music, connected.</span><button class="mast-search" data-act="searchOpen" aria-label="${T("Search")}">${icon("search")}</button></div></header>
+      <div class="fp-top">${lead ? story(lead, true) : `<p class="dim">${T("No stories today.")}</p>`}<div class="fp-also">${rest.map(x => story(x, false)).join("")}
         <div class="fp-lucky"><button data-act="surprise">${icon("dice")} A record at random</button><button data-act="pickArtist">${icon("person")} An artist at random</button></div></div></div>
-      ${picked || A.heroPick ? `<div class="fp-back"><button data-act="heroBack">Back to today's paper</button></div>` : ""}
+      ${picked || A.heroPick ? `<div class="fp-back"><button data-act="heroBack">${T("Back to today's paper")}</button></div>` : ""}
       ${frontBody}
     </article>`;
     if (lead) fillLead(el, lead);
@@ -1477,24 +1495,24 @@ VIEWS.front = function (el) {
     }).catch(() => {});
     leadWords(el, lead);
     settlingStrip(el);
-  }).catch(() => { el.innerHTML = `<div class="mag"><p class="dim">The presses jammed.</p></div>`; });
+  }).catch(() => { el.innerHTML = `<div class="mag"><p class="dim">${T("The presses jammed.")}</p></div>`; });
 };
 // a record on the shelf, as fully as an album's page: its cover and pressing, then tabs for its tracks (by side, with
 // their credits and those the turntable has heard), its story, the credits, the pressing's particulars (labels, barcodes,
 // the run-out groove), its videos and its plays; more by the artist at the foot. A back arrow to where you came from.
 VIEWS.record = function (el, id) {
   const r = (A.physical || []).find(x => String(x[0]) === String(id));
-  if (!r) { el.innerHTML = `${pageBar("Records", [], "", true)}<p class="dim center">That record isn't in the collection any more.</p>`; return; }
+  if (!r) { el.innerHTML = `${pageBar("Records", [], "", true)}<p class="dim center">${T("That record isn't in the collection any more.")}</p>`; return; }
   const d = pressDetails(r), title = r[1].trim(), alb = r[8] && A.byId.get(r[8]), tab = store.get("sq-rec-tab", "tracks");
   const more = A.physical.filter(x => norm(x[2]) === norm(r[2]) && x[0] !== r[0]), digital = albumsBy(r[2]).filter(a => a[0] !== r[8] && !A.physical.some(x => x[8] === a[0]));
   const pane = (k, html) => `<div class="rec-pane" data-tab="${k}" ${tab === k ? "" : "hidden"}>${html}</div>`;
-  el.innerHTML = `${pageBar(esc(title), [esc(r[2]), esc(shortFormat(r))], `<a class="pill" href="https://www.discogs.com/release/${r[0]}" target="_blank" rel="noopener">Discogs</a>`, true)}
+  el.innerHTML = `${pageBar(esc(title), [esc(r[2]), esc(shortFormat(r))], `<a class="pill" href="https://www.discogs.com/release/${r[0]}" target="_blank" rel="noopener">${T("Discogs")}</a>`, true)}
     <div class="record-page">
-    <div class="record-art">${r[4] ? `<img src="${esc(pic(r[4], 1200))}" alt="">` : `<div class="noart sq" title="No cover found yet">${icon("squatch")}</div>`}</div>
-    <div class="record-text"><div class="kicker">${icon("disc")} ${alb ? `On ${esc(formatWord(r).toLowerCase())}, and <a href="${albumHref(alb[0])}">among the digital albums</a>` : `On ${esc(formatWord(r).toLowerCase())} only`}</div>
+    <div class="record-art">${r[4] ? `<img src="${esc(pic(r[4], 1200))}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}</div>
+    <div class="record-text"><div class="kicker">${icon("disc")} ${alb ? `On ${esc(formatWord(r).toLowerCase())}, and <a href="${albumHref(alb[0])}">${T("among the digital albums")}</a>` : `On ${esc(formatWord(r).toLowerCase())} only`}</div>
       <h1>${esc(title)}</h1><a class="record-by" href="${artistHref(r[2])}">${esc(r[2])}</a>
       <dl class="rec-facts">${[["Year", recordYear(r) && recordYear(r) !== r[3] ? recordYear(r) + " (this pressing " + r[3] + ")" : r[3] || ""], ["Format", r[5] + (d.t ? ", " + Array.from(new Set(d.t.split(/,\s*/))).join(", ") : "")], ["Label", r[6]],
-        ["Genre", (d.s || d.g || []).join(", ")], ["Added", r[7] ? new Date(r[7] + "T12:00:00").toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }) : ""]]
+        ["Genre", (d.s || d.g || []).join(", ")], ["Added", r[7] ? new Date(r[7] + "T12:00:00").toLocaleDateString(LOCALE, { month: "long", day: "numeric", year: "numeric" }) : ""]]
         .filter(x => x[1]).map(x => `<dt>${x[0]}</dt><dd>${esc(String(x[1]))}</dd>`).join("")}<dt class="rec-more-dt" hidden></dt></dl>
       <div class="acts">${alb ? `<button class="btn" data-act="playAlbum" data-v="${alb[0]}">${icon("play")} Spin the digital one</button>` : streams() ? `<a class="btn" href="${awayHref(r[2], title, r[4])}">${icon("play")} The digital one, on ${SVC()}</a>` : ""}
         ${A.tt && A.tt.record && A.tt.record.id === r[0] ? `<button class="btn ghost" data-act="openNp">${icon("disc")} On the turntable now</button>` : ""}</div>
@@ -1502,7 +1520,7 @@ VIEWS.record = function (el, id) {
     <nav class="mag-tabs rec-tabs">${[["tracks", "The tracks"], ["story", "The story"], ["credits", "Credits"], ["pressing", "The pressing"], ["videos", "Videos"], ["plays", "Plays"]].map(t =>
       `<button class="${t[0] === tab ? "on" : ""}" data-act="recTab" data-v="${t[0]}">${t[1]}</button>`).join("")}</nav>
     ${["tracks", "story", "credits", "pressing", "videos", "plays"].map(k => pane(k, gathering("small"))).join("")}
-    ${more.length || digital.length ? `<section class="sec rec-shelf"><div class="kicker">Also on the shelves</div><h2>More by ${esc(r[2])}</h2>${shelf(more.map(x => vinylCard(x)).concat(digital.map(a => albumCard(a))))}</section>` : ""}`;
+    ${more.length || digital.length ? `<section class="sec rec-shelf"><div class="kicker">${T("Also on the shelves")}</div><h2>More by ${esc(r[2])}</h2>${shelf(more.map(x => vinylCard(x)).concat(digital.map(a => albumCard(a))))}</section>` : ""}`;
   const img = $(".record-art img", el); if (img) tint(img, el);
   api("/api/record?id=" + r[0]).then(x => {
     if (!el.isConnected) return;
@@ -1515,17 +1533,17 @@ VIEWS.record = function (el, id) {
       if (t.type !== "track") return `<div class="disc">${esc(t.title)}</div>`;
       const s = (/^[A-Za-z]+/.exec(t.pos) || [""])[0].toUpperCase(), head = s && s !== side ? `<div class="disc">Side ${esc(s)}</div>` : ""; side = s || side;
       return `${head}<div class="trk"><span class="n">${esc(t.pos)}</span><span class="tt">${esc(t.title)}${t.artists ? `<em>${esc(t.artists)}</em>` : ""}${t.credits.length ? `<em>${esc(t.credits.map(c => c[1] + ": " + c[0]).join("; "))}</em>` : ""}</span>
-        ${heard[t.pos] ? `<span class="heard" title="Heard on the turntable">${icon("disc")} ${heard[t.pos]}</span>` : ""}<span class="d">${esc(t.dur || "")}</span>${streams() ? `<button class="trk-more" data-act="findWork" data-v="${esc(r[2] + " " + t.title)}" aria-label="Find it to play">${icon("search")}</button>` : ""}</div>`;
-    }).join("")}</div>` : `<p class="dim">Discogs has no tracklist for it.</p>`);
-    set("story", x.review || x.notes ? `<div class="mag-body">${x.review ? prose(paras(x.review), r[2]) : ""}${x.notes ? `<h4 class="sub">From Discogs</h4>${prose(paras(x.notes), r[2])}` : ""}</div>` : `<p class="dim">The world hide-and-seek champion squatch is still searching for something written about it&hellip;</p>`);
+        ${heard[t.pos] ? `<span class="heard" title="${T("Heard on the turntable")}">${icon("disc")} ${heard[t.pos]}</span>` : ""}<span class="d">${esc(t.dur || "")}</span>${streams() ? `<button class="trk-more" data-act="findWork" data-v="${esc(r[2] + " " + t.title)}" aria-label="${T("Find it to play")}">${icon("search")}</button>` : ""}</div>`;
+    }).join("")}</div>` : `<p class="dim">${T("Discogs has no tracklist for it.")}</p>`);
+    set("story", x.review || x.notes ? `<div class="mag-body">${x.review ? prose(paras(x.review), r[2]) : ""}${x.notes ? `<h4 class="sub">${T("From Discogs")}</h4>${prose(paras(x.notes), r[2])}` : ""}</div>` : `<p class="dim">${T("The world hide-and-seek champion squatch is still searching for something written about it&hellip;")}</p>`);
     const roles = {}; (x.credits || []).forEach(c => { (roles[c[1]] = roles[c[1]] || []).push(c[0] + (c[2] ? " (" + c[2] + ")" : "")); });
-    set("credits", Object.keys(roles).length ? `<dl class="rec-credits">${Object.keys(roles).map(k => `<dt>${esc(k)}</dt><dd>${roles[k].map(n => `<a href="${artistHref(n.replace(/ \(.*$/, ""))}">${esc(n)}</a>`).join(", ")}</dd>`).join("")}</dl>` : `<p class="dim">No credits on Discogs.</p>`);
+    set("credits", Object.keys(roles).length ? `<dl class="rec-credits">${Object.keys(roles).map(k => `<dt>${esc(k)}</dt><dd>${roles[k].map(n => `<a href="${artistHref(n.replace(/ \(.*$/, ""))}">${esc(n)}</a>`).join(", ")}</dd>`).join("")}</dl>` : `<p class="dim">${T("No credits on Discogs.")}</p>`);
     set("pressing", `<dl class="rec-credits">${[["Released", x.released], ["Country", x.country], ["Labels", (x.labels || []).map(l => l.join(" ")).join("; ")],
       ["Made by", (x.companies || []).map(c => c[1] + ": " + c[0]).join("; ")], ["Pressing", (d.d || []).join(", ")]].filter(v => v[1]).map(v => `<dt>${v[0]}</dt><dd>${esc(v[1])}</dd>`).join("")}
       ${(x.ids || []).map(i => `<dt>${esc(i[0])}</dt><dd>${esc(i[1])}${i[2] ? ` <span class="dim">${esc(i[2])}</span>` : ""}</dd>`).join("")}</dl>`);
-    set("videos", (x.videos || []).length ? `<div class="rec-videos">${x.videos.map(v => `<a href="${esc(v[0])}" target="_blank" rel="noopener">${icon("play")}<span>${esc(v[1])}</span>${v[2] ? `<i>${mmss(v[2])}</i>` : ""}</a>`).join("")}</div>` : `<p class="dim">No videos on Discogs.</p>`);
-    set("plays", (x.spins || []).length ? `<ol class="rec-plays">${x.spins.slice().reverse().map(sp => `<li><b>${new Date(sp.start * 1000).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</b>
-      <span>${sp.songs.map(s => esc((s[1] ? s[1] + " " : "") + s[0])).join(" &middot; ")}</span></li>`).join("")}</ol>` : `<p class="dim">The turntable hasn't heard it yet.</p>`);
+    set("videos", (x.videos || []).length ? `<div class="rec-videos">${x.videos.map(v => `<a href="${esc(v[0])}" target="_blank" rel="noopener">${icon("play")}<span>${esc(v[1])}</span>${v[2] ? `<i>${mmss(v[2])}</i>` : ""}</a>`).join("")}</div>` : `<p class="dim">${T("No videos on Discogs.")}</p>`);
+    set("plays", (x.spins || []).length ? `<ol class="rec-plays">${x.spins.slice().reverse().map(sp => `<li><b>${new Date(sp.start * 1000).toLocaleString(LOCALE, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</b>
+      <span>${sp.songs.map(s => esc((s[1] ? s[1] + " " : "") + s[0])).join(" &middot; ")}</span></li>`).join("")}</ol>` : `<p class="dim">${T("The turntable hasn't heard it yet.")}</p>`);
   }).catch(() => {});
 };
 MAG.album = function (el, id) {
@@ -1537,23 +1555,23 @@ MAG.album = function (el, id) {
   // one row of buttons (Spin it first) and the house's marks
   el.innerHTML = `<article class="mag mag-al">${magRun("The Records")}
     <div class="al-open">
-      <figure class="mag-cover"><div class="album-art">${a[4] ? `<img src="${cover(a[4], 800)}" alt="">` : `<div class="noart big sq" title="No cover found yet">${icon("squatch")}</div>`}${title ? capSticker(a) : ""}${title && on("features", "write_files") ? `<button class="art-edit" data-act="artEdit" data-v="${a[0]}" aria-label="Change the cover">${icon("edit")}</button>` : ""}</div></figure>
-      <div class="al-head"><div class="mag-dept mag-kind">The record</div>
+      <figure class="mag-cover"><div class="album-art">${a[4] ? `<img src="${cover(a[4], 800)}" alt="">` : `<div class="noart big sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}${title ? capSticker(a) : ""}${title && on("features", "write_files") ? `<button class="art-edit" data-act="artEdit" data-v="${a[0]}" aria-label="${T("Change the cover")}">${icon("edit")}</button>` : ""}</div></figure>
+      <div class="al-head"><div class="mag-dept mag-kind">${T("The record")}</div>
         <h1 class="mag-head mag-head-album">${title ? hearted(title, mk("album", albumKey(a), "heart")) : "&hellip;"}</h1>
         <p class="mag-deck mag-album-deck">${artist ? `By <a href="${artistHref(artist)}">${esc(artist)}</a>${alsoBy(a)}` : ""}${a[3] ? `, ${a[3]}` : ""}.</p>
         <div class="mag-by">${[a[6] && a[9] !== "vinyl" ? `<b>${esc(a[6])}</b>` : "", `<span class="mag-len"></span>`, vers.length > 1 ? `<button class="ver-chip" data-act="versions" data-v="${a[0]}">${versionWords(a, vers.length)}</button>` : cap(sourceWords(a[9])), vinylChip(a), foundChip(a)].filter(Boolean).join(" &middot; ")}</div>
         <div class="al-heard"></div>
         <div class="al-acts"><button class="al-spin" data-act="playAlbum" data-v="${a[0]}">${icon("play")} Spin it</button>${title ? addToBtn({ k: "album", id: a[0] }) + moreOfBtn({ k: "album", id: a[0] }) + banBtn({ k: "album", id: a[0] }) : ""}</div>
-        <dl class="al-marks"><div><dt>Genres</dt><dd class="genres">${(a[8] || []).map(g => `<a href="#/genre/${encodeURIComponent(g)}">${esc(g)}</a>`).join("") || `<span class="dim">None yet</span>`}</dd></div>
-          ${title ? `<div><dt>Your rating</dt><dd class="al-marks-in">${albumStars(a)}</dd></div>` : ""}</dl></div>
+        <dl class="al-marks"><div><dt>${T("Genres")}</dt><dd class="genres">${(a[8] || []).map(g => `<a href="#/genre/${encodeURIComponent(g)}">${esc(g)}</a>`).join("") || `<span class="dim">None yet</span>`}</dd></div>
+          ${title ? `<div><dt>${T("Your rating")}</dt><dd class="al-marks-in">${albumStars(a)}</dd></div>` : ""}</dl></div>
     </div>
     <div class="al-body"><div class="al-main">
     <nav class="mag-tabs">${[["tracks", "The tracks"], ["story", "The story"], ["credits", "Credits"], ["plays", "Plays"]].filter(t => (t[0] !== "credits" || on("features", "credits")) && (t[0] !== "plays" || (title && on("features", "history")))).map(t =>
       `<button class="${t[0] === tab ? "on" : ""}" data-act="magTab" data-v="${t[0]}" data-store="sq-mag-album-tab">${t[1]}</button>`).join("")}</nav>
     ${pane("tracks", `<div class="tracks mag-tracks loading-rows">${"<div class='trk ph'></div>".repeat(8)}</div>`)}
-    ${pane("story", `<div class="mag-body mag-review"><p class="dim">Looking for its story&hellip;</p></div>`)}
-    ${pane("credits", `<div class="mag-credits"><p class="dim">Asking after the credits&hellip;</p></div>`)}
-    ${pane("plays", `<div class="al-plays-box"><p class="dim">Reading the listening log&hellip;</p></div>`)}
+    ${pane("story", `<div class="mag-body mag-review"><p class="dim">${T("Looking for its story&hellip;")}</p></div>`)}
+    ${pane("credits", `<div class="mag-credits"><p class="dim">${T("Asking after the credits&hellip;")}</p></div>`)}
+    ${pane("plays", `<div class="al-plays-box"><p class="dim">${T("Reading the listening log&hellip;")}</p></div>`)}
     </div>
     <aside class="al-aside">${more.length ? `<div class="mag-recs"><div class="ff-h">More by ${esc(artist)}</div>${more.slice().sort((x, y) => (x[3] || 9999) - (y[3] || 9999)).map(x =>
       `<a class="mr" href="${albumHref(x[0])}"><img loading="lazy" src="${cover(x[4], 150)}" alt=""><span class="y">${x[3] || "&mdash;"}</span><b>${esc(x[1])}</b></a>`).join("")}</div>` : ""}</aside></div>
@@ -1575,7 +1593,7 @@ MAG.album = function (el, id) {
     const total = d.tracks.reduce((s, t) => s + t.duration, 0);
     const head = trackHeads(d.tracks, multi, n => `Side ${esc(a[9] === "vinyl" && +n ? String.fromCharCode(64 + +n) : n)}`); // a captured record's sides by their letters
     $(".mag-tracks", el).outerHTML = `<div class="tracks mag-tracks">${d.tracks.map((t, i) => {
-      return `${head(t, i)}<div class="trk" data-act="playTrack" data-v="${d.id}:${i}"><span class="n">${esc(t.n || i + 1)}</span><span class="tt">${esc(t.title)}${various && t.artist ? `<em>${esc(t.artist)}</em>` : ""}</span>${mk("track", trackKey(t), "loved")}<span class="d">${mmss(t.duration)}</span><button class="trk-more" data-act="trackMenu" data-v="${d.id}:${i}" aria-label="More">${icon("more")}</button></div>`;
+      return `${head(t, i)}<div class="trk" data-act="playTrack" data-v="${d.id}:${i}"><span class="n">${esc(t.n || i + 1)}</span><span class="tt">${esc(t.title)}${various && t.artist ? `<em>${esc(t.artist)}</em>` : ""}</span>${mk("track", trackKey(t), "loved")}<span class="d">${mmss(t.duration)}</span><button class="trk-more" data-act="trackMenu" data-v="${d.id}:${i}" aria-label="${T("More")}">${icon("more")}</button></div>`;
     }).join("")}</div>`;
     const len = $(".mag-len", el); if (len) len.textContent = `${nn(d.tracks.length, "track")}, ${Math.round(total / 60)} minutes`;
     if (!title) { $(".mag-head", el).textContent = d.album; }
@@ -1587,16 +1605,16 @@ MAG.album = function (el, id) {
       const q = (/(?:^|[\s:(])["\u201c]([^"\u201c\u201d]{70,190})["\u201d](?=[\s.,;:)]|$)/.exec(words.slice(1).join(" ")) || [])[1];
       let at = Math.max(1, Math.floor(list.length / 2));
       while (at > 1 && String(list[at - 1]).indexOf("\u00a7 ") === 0) at--;
-      box.innerHTML = words.length ? dropcap(list.slice(0, at), artist) + (q ? `<blockquote class="pull">&ldquo;${esc(q.replace(/[,]$/, ""))}&rdquo;</blockquote>` : "") + prose(list.slice(at), artist) + `<p class="mag-src">From Wikipedia</p>` : missingNote(r.why, "review", id);
+      box.innerHTML = words.length ? dropcap(list.slice(0, at), artist) + (q ? `<blockquote class="pull">&ldquo;${esc(q.replace(/[,]$/, ""))}&rdquo;</blockquote>` : "") + prose(list.slice(at), artist) + `<p class="mag-src">${T("From Wikipedia")}</p>` : missingNote(r.why, "review", id);
       const deck = $(".mag-album-deck", el); if (deck && words.length) deck.insertAdjacentHTML("beforeend", ` ${esc(standfirst(words[0], 160))}`);
     };
     el.paintReview = story;
     if (d.review != null) story(d); else api("/api/review?id=" + encodeURIComponent(id)).then(r => { if (el.isConnected) story(r); }).catch(() => story({ review: "", why: "failed" }));
-    if (on("features", "credits")) creditsFor(a[0]).then(c => { const box = $(".mag-credits", el); if (box && el.isConnected) box.innerHTML = creditsHtml(c) || `<p class="dim">No credits known for it.</p>`; }).catch(() => {});
+    if (on("features", "credits")) creditsFor(a[0]).then(c => { const box = $(".mag-credits", el); if (box && el.isConnected) box.innerHTML = creditsHtml(c) || `<p class="dim">${T("No credits known for it.")}</p>`; }).catch(() => {});
     trackCredits(el, a[0], d, ".mag-tracks");
     if (title) albumPlays(el, a[0], d, ".mag-tracks");
     if (title) soundsLike(el, a[0], true);
-  }).catch(() => { const t = $(".mag-tracks", el); if (t) t.outerHTML = `<p class="dim">Couldn't load the tracks.</p>`; });
+  }).catch(() => { const t = $(".mag-tracks", el); if (t) t.outerHTML = `<p class="dim">${T("Couldn't load the tracks.")}</p>`; });
 };
 
 /* ───────────────────────── an album ───────────────────────── */
@@ -1604,8 +1622,8 @@ VIEWS.album = function (el, id) {
   // the page is drawn at once from the library's own row; the tracks, the review and kindred artists arrive into it
   const a = A.byId.get(+id) || [+id, "", "", 0, "", 0, "", 0, []];
   const title = a[1], artist = a[2], more = albumsBy(artist).filter(x => x[0] !== a[0]);
-  el.innerHTML = `${pageBar(esc(title || "Album"), ["Album", esc(artist)], `<button class="pill" data-act="playAlbum" data-v="${a[0]}" aria-label="Spin it">${icon("play")}<span class="pl">Spin it</span></button>`, true)}<div class="album-bg">${a[4] ? `<img src="${cover(a[4], 150)}" alt="">` : ""}</div><div class="album">
-    <div class="album-art">${a[4] ? `<img src="${cover(a[4], 800)}" alt="">` : `<div class="noart big sq" title="No cover found yet">${icon("squatch")}</div>`}${title ? capSticker(a) : ""}${title && on("features", "write_files") ? `<button class="art-edit" data-act="artEdit" data-v="${a[0]}" aria-label="Change the cover">${icon("edit")}</button>` : ""}</div>
+  el.innerHTML = `${pageBar(esc(title || "Album"), ["Album", esc(artist)], `<button class="pill" data-act="playAlbum" data-v="${a[0]}" aria-label="${T("Spin it")}">${icon("play")}<span class="pl">Spin it</span></button>`, true)}<div class="album-bg">${a[4] ? `<img src="${cover(a[4], 150)}" alt="">` : ""}</div><div class="album">
+    <div class="album-art">${a[4] ? `<img src="${cover(a[4], 800)}" alt="">` : `<div class="noart big sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}${title ? capSticker(a) : ""}${title && on("features", "write_files") ? `<button class="art-edit" data-act="artEdit" data-v="${a[0]}" aria-label="${T("Change the cover")}">${icon("edit")}</button>` : ""}</div>
     <div class="album-head"><div class="kicker al-kick">${[a[3] || "", a[6] ? `<span class="q">${esc(a[6])}</span>` : "", versionsOf(a).length > 1 ? `<button class="ver-chip" data-act="versions" data-v="${a[0]}">${versionWords(a, versionsOf(a).length)}</button>` : "", vinylChip(a), foundChip(a)].filter(Boolean).join(" &middot; ")}</div>
       <h1 class="al-title">${title ? hearted(title, mk("album", albumKey(a), "heart")) : ""}</h1><div class="byline">${artist ? hearted(artist, mk("artist", norm(artist), "heart"), `<a class="by al-by" href="${artistHref(artist)}">`, "</a>") : `<a class="by al-by" href="#/"></a>`}${title ? alsoBy(a, "by al-by") : ""}</div>
       <div class="al-heard"></div>
@@ -1613,13 +1631,13 @@ VIEWS.album = function (el, id) {
       ${title ? `<div class="al-marks">${albumStars(a)}</div>` : ""}
       <div class="acts"><button class="btn" data-act="playAlbum" data-v="${a[0]}">${icon("play")} Spin it</button>${title ? addToBtn({ k: "album", id: a[0] }, true) + moreOfBtn({ k: "album", id: a[0] }, true) + banBtn({ k: "album", id: a[0] }, true) : ""}</div>
       <div class="tracks loading-rows">${"<div class='trk ph'></div>".repeat(8)}</div></div></div>
-    <section class="sec review" id="al-review"><div class="kicker">About the record</div>${gathering("small", "The squatch is quietly gathering the details")}</section><div id="al-credits"></div><div id="al-plays"></div><div id="al-sounds"></div>
-    ${more.length ? section("Also on your shelves", "More by " + esc(artist), shelf(more.map(x => albumCard(x)))) : ""}<div id="al-sim"></div>`;
+    <section class="sec review" id="al-review"><div class="kicker">${T("About the record")}</div>${gathering("small", T("The squatch is quietly gathering the details"))}</section><div id="al-credits"></div><div id="al-plays"></div><div id="al-sounds"></div>
+    ${more.length ? section(T("Also on your shelves"), T("More by ") + esc(artist), shelf(more.map(x => albumCard(x)))) : ""}<div id="al-sim"></div>`;
   const img = $(".album-art img", el); if (img) tint(img, el);
   if (title) lrFill(el, a[0]);
   const showReview = r => {
     const review = paras(r.review || ""), box = $("#al-review", el); if (!box) return;
-    box.outerHTML = `<section class="sec review" id="al-review"><div class="kicker">About the record</div>${review.length ? folded(review, 3, artist) + `<div class="credit">From Wikipedia</div>` : missingNote(r.why, "review", id)}</section>`;
+    box.outerHTML = `<section class="sec review" id="al-review"><div class="kicker">${T("About the record")}</div>${review.length ? folded(review, 3, artist) + `<div class="credit">${T("From Wikipedia")}</div>` : missingNote(r.why, "review", id)}</section>`;
   };
   el.paintReview = showReview;
   albumData(id).then(d => {
@@ -1629,7 +1647,7 @@ VIEWS.album = function (el, id) {
     const total = d.tracks.reduce((s, t) => s + t.duration, 0);
     const head = trackHeads(d.tracks, multi, n => `Disc ${esc(n)}`);
     $(".tracks", el).outerHTML = `<div class="tracks">${d.tracks.map((t, i) => {
-      return `${head(t, i)}<div class="trk" data-act="playTrack" data-v="${d.id}:${i}"><span class="n">${esc(t.n || i + 1)}</span><span class="tt">${esc(t.title)}${variousArtists && t.artist ? `<em>${esc(t.artist)}</em>` : ""}</span>${mk("track", trackKey(t), "loved")}<span class="d">${mmss(t.duration)}</span><button class="trk-more" data-act="trackMenu" data-v="${d.id}:${i}" aria-label="More">${icon("more")}</button></div>`;
+      return `${head(t, i)}<div class="trk" data-act="playTrack" data-v="${d.id}:${i}"><span class="n">${esc(t.n || i + 1)}</span><span class="tt">${esc(t.title)}${variousArtists && t.artist ? `<em>${esc(t.artist)}</em>` : ""}</span>${mk("track", trackKey(t), "loved")}<span class="d">${mmss(t.duration)}</span><button class="trk-more" data-act="trackMenu" data-v="${d.id}:${i}" aria-label="${T("More")}">${icon("more")}</button></div>`;
     }).join("")}</div>`;
     $(".al-kick", el).insertAdjacentHTML("beforeend", (a[3] || a[6] ? " &middot; " : "") + d.tracks.length + " tracks &middot; " + Math.round(total / 60) + " min");
     if (!title) { $(".al-title", el).textContent = d.album; $(".al-by", el).textContent = by; $(".al-by", el).setAttribute("href", artistHref(by)); }
@@ -1641,9 +1659,9 @@ VIEWS.album = function (el, id) {
     else api("/api/review?id=" + encodeURIComponent(id)).then(r => { if (el.isConnected) showReview(r); }).catch(() => showReview({ review: "", why: "failed" }));
     profile(by).then(p => {
       const box = $("#al-sim", el), sim = (p.qobuz && p.qobuz.similar) || [];
-      if (box && sim.length) box.outerHTML = section("If you like this", "Kindred spirits", shelf(sim.map(s => face(s.name, s.image, onShelves(s.name) ? "on your shelves" : ""))));
+      if (box && sim.length) box.outerHTML = section(T("If you like this"), T("Kindred spirits"), shelf(sim.map(s => face(s.name, s.image, onShelves(s.name) ? "on your shelves" : ""))));
     }).catch(() => {});
-  }).catch(() => { const t = $(".tracks", el); if (t) t.outerHTML = `<p class="dim">Couldn't load the tracks.</p>`; });
+  }).catch(() => { const t = $(".tracks", el); if (t) t.outerHTML = `<p class="dim">${T("Couldn't load the tracks.")}</p>`; });
 };
 // an album's tracks, kept for the session (and asked for as the finger lands on a cover)
 const albumCache = new Map();
@@ -1689,9 +1707,9 @@ const shelfWhen = r => (r[8] ? "On " : "Only on ") + shortFormat(r);
 const shelfText = x => (x.kind === "home" ? `${x.others ? `One of ${nn(x.others + 1, "record")}` : "It"} came into the collection on this date in ${x.rec[7].slice(0, 4)}. ` : "") + pressLine(x.rec) + ".";
 const recordHref = r => r[8] ? albumHref(r[8]) : "#/record/" + r[0];
 function vinylCard(r, cls) {
-  const img = r[4] ? `<img loading="lazy" decoding="async" src="${esc(pic(r[4], 300))}" alt="">` : `<div class="noart sq" title="No cover found yet">${icon("squatch")}</div>`;
+  const img = r[4] ? `<img loading="lazy" decoding="async" src="${esc(pic(r[4], 300))}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`;
   const fmt = shortFormat(r);
-  return `<a class="card q ${cls || ""}" href="${recordHref(r)}"><div class="art">${img}<span class="badge">${esc(fmt)}</span>${r[8] ? `<button class="chip" data-act="playAlbum" data-v="${r[8]}" aria-label="Spin it">${icon("play")}</button>` : ""}</div>
+  return `<a class="card q ${cls || ""}" href="${recordHref(r)}"><div class="art">${img}<span class="badge">${esc(fmt)}</span>${r[8] ? `<button class="chip" data-act="playAlbum" data-v="${r[8]}" aria-label="${T("Spin it")}">${icon("play")}</button>` : ""}</div>
     <div class="t">${esc(r[1])}</div><div class="s">${esc(r[2])}${r[3] ? " &middot; " + r[3] : ""}</div></a>`;
 }
 // the physical collection as a tab of its own: every record, newest first (or by artist or year); those also among the
@@ -1731,9 +1749,9 @@ const recordYear = r => (r[8] && A.byId.get(r[8]) && A.byId.get(r[8])[3]) || r[3
 VIEWS.vinyl = function (el) {
   if (!A.physical.length) { // not connected yet (or an empty collection): how to bring it in, here
     el.innerHTML = `${pageBar("Let's get physical", ["The collection", "not connected yet"])}<div class="vinyl-empty">${icon("disc")}
-      <h2>Your records, beside the digital ones</h2>
-      <p>Soundsquatch reads your collection from Discogs: the albums you have on vinyl say so, and the records you have only on vinyl are kept here with the rest. On discogs.com, go to Settings, Developers, and press Generate new token; paste it here.</p>
-      <div class="seed-add"><input data-discogs type="password" placeholder="your Discogs token" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="btn" data-act="discogsSave">Read the collection</button></div>
+      <h2>${T("Your records, beside the digital ones")}</h2>
+      <p>${T("Soundsquatch reads your collection from Discogs: the albums you have on vinyl say so, and the records you have only on vinyl are kept here with the rest. On discogs.com, go to Settings, Developers, and press Generate new token; paste it here.")}</p>
+      <div class="seed-add"><input data-discogs type="password" placeholder="${T("your Discogs token")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="btn" data-act="discogsSave">${T("Read the collection")}</button></div>
       ${(A.cfg && A.cfg.discogs && A.cfg.discogs.error) ? `<p class="check bad">${esc(A.cfg.discogs.error)}</p>` : ""}</div>`;
     return;
   }
@@ -1749,8 +1767,8 @@ VIEWS.vinyl = function (el) {
       `<div class="seg">${Object.keys(SORTS).map(k => `<button class="${k === sort ? "on" : ""}" data-act="vinylSort" data-v="${k}">${SORTS[k][0]}</button>`).join("")}</div>`)}
     <div class="vfacets">${facets.map(f => `<div class="vfacet"><span class="vf-h">${f[1]}</span><div class="chips">${f[2].map(o =>
       `<button class="${pick[f[0]] === o[0] ? "on" : ""}" data-act="vinylPick" data-v="${esc(f[0] + "|" + o[0])}">${esc(o[1])}</button>`).join("")}</div></div>`).join("")}
-      ${picked ? `<button class="vf-clear" data-act="vinylPick" data-v="">Clear the filters</button>` : ""}</div>
-    ${ttOn() ? ttPanel() : ""}${rows.length ? `${ttOn() ? "" : vinylPull()}<div class="grid">${rows.map(x => capture ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-${captureRank(x.vinyl)}">${captureWords(x.vinyl)}</div><div class="t">`) : vinylCard(x.vinyl)).join("")}</div>` : `<p class="dim center">None of the records are all of those.</p>`}
+      ${picked ? `<button class="vf-clear" data-act="vinylPick" data-v="">${T("Clear the filters")}</button>` : ""}</div>
+    ${ttOn() ? ttPanel() : ""}${rows.length ? `${ttOn() ? "" : vinylPull()}<div class="grid">${rows.map(x => capture ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-${captureRank(x.vinyl)}">${captureWords(x.vinyl)}</div><div class="t">`) : vinylCard(x.vinyl)).join("")}</div>` : `<p class="dim center">${T("None of the records are all of those.")}</p>`}
     <section class="sec tt-signal" id="tt-signal"></section>`;
   signalCheck(el);
   setTimeout(ttAlertSheet, 400);
@@ -1763,12 +1781,12 @@ function signalCheck(el) {
     const box = $("#tt-signal", el); if (!box || !(d.sides || []).length) return;
     const fresh = (d.alerts || []).filter(a => Date.now() / 1000 - a.at < 30 * 86400).reverse();
     const v = (x, unit, dp) => x == null ? "&mdash;" : (x > 0 && unit === " dB" && dp == null ? "+" : "") + (+x).toFixed(dp == null ? 1 : dp) + unit;
-    const when = t => new Date(t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    box.innerHTML = `<div class="kicker">${icon("disc")} The signal check</div><h2>How the turntable sounds</h2>
-      ${fresh.length ? fresh.map(a => `<div class="tt-alert"><b>${esc(a.title)}</b><p>${esc(a.text)}</p><i>${when(a.at)}</i></div>`).join("") : `<p class="dim">Nothing to look into: balance, hum, speed and levels are where they should be.</p>`}
+    const when = t => new Date(t * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" });
+    box.innerHTML = `<div class="kicker">${icon("disc")} The signal check</div><h2>${T("How the turntable sounds")}</h2>
+      ${fresh.length ? fresh.map(a => `<div class="tt-alert"><b>${esc(a.title)}</b><p>${esc(a.text)}</p><i>${when(a.at)}</i></div>`).join("") : `<p class="dim">${T("Nothing to look into: balance, hum, speed and levels are where they should be.")}</p>`}
       <div class="tt-sides"><div class="tt-row h"><span>Side</span><span>Balance</span><span>Surface</span><span>Hum</span><span>Clicks</span><span>Speed</span><span>Peak</span></div>${d.sides.slice().reverse().slice(0, 12).map(x =>
         `<div class="tt-row"><span><b>${esc(x.title || "A side")}</b>${x.side ? " &middot; " + esc(x.side) : ""}<i>${when(x.at)}</i></span><span>${v(x.balance, " dB")}</span><span>${v(x.noise, " dB", 0)}</span><span>${v(x.hum, " dB", 0)}</span><span>${x.clicks == null ? "&mdash;" : Math.round(x.clicks) + "/min"}</span><span>${x.speed ? ((x.speed - 1) * 100 >= 0 ? "+" : "") + ((x.speed - 1) * 100).toFixed(2) + "%" : "&mdash;"}</span><span class="${x.clipped > 50 ? "bad" : ""}">${v(x.peak, " dB", 1)}</span></div>`).join("")}</div>
-      <p class="plan-note">Balance is left over right (+ means the right is quieter); surface is the noise between songs; hum is 60 Hz above that noise; speed is against the house's own copies of the songs. One odd side is the pressing; the same thing side after side is the chain.</p>`;
+      <p class="plan-note">${T("Balance is left over right (+ means the right is quieter); surface is the noise between songs; hum is 60 Hz above that noise; speed is against the house's own copies of the songs. One odd side is the pressing; the same thing side after side is the chain.")}</p>`;
   }).catch(() => {});
 }
 // the record on the turntable now, at the head of the Vinyl page
@@ -1780,7 +1798,7 @@ function ttPanel() {
       <p>${song ? `${song.pos ? esc(song.pos) + " &middot; " : ""}&ldquo;${esc(song.title)}&rdquo;` : ""}${r.plays ? ` <span class="dim">played ${r.plays} ${r.plays === 1 ? "time" : "times"}</span>` : ""}</p>
       </div>
     <div class="tt-more"><canvas class="tt-vis" width="600" height="60"></canvas>${ttAsk(t)}${ttTracklist(t, true)}
-      <div class="acts"><button class="btn" data-act="openNp">Now playing</button><button class="btn ghost" data-act="ttRooms">${icon("speaker")} Hear it in a room</button><button class="btn ghost" data-act="ttNew">${icon("disc")} New record</button></div>
+      <div class="acts"><button class="btn" data-act="openNp">${T("Now playing")}</button><button class="btn ghost" data-act="ttRooms">${icon("speaker")} Hear it in a room</button><button class="btn ghost" data-act="ttNew">${icon("disc")} New record</button></div>
       ${ttSuggest(t)}</div></section>`;
 }
 // a record pulled from the shelf at random (from those the filters show), larger than the rest; Another pulls again
@@ -1789,7 +1807,7 @@ function vinylPull() {
   let r; do r = rs[Math.floor(Math.random() * rs.length)]; while (rs.length > 1 && r === A.vinylPulled);
   A.vinylPulled = r;
   const d = pressDetails(r), what = (d.s || d.g || []).slice(0, 3).join(", ");
-  return `<section class="vpull"><a class="vpull-art" href="${recordHref(r)}">${r[4] ? `<img src="${esc(pic(r[4], 800))}" alt="">` : `<div class="noart sq" title="No cover found yet">${icon("squatch")}</div>`}</a>
+  return `<section class="vpull"><a class="vpull-art" href="${recordHref(r)}">${r[4] ? `<img src="${esc(pic(r[4], 800))}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}</a>
     <div class="vpull-text"><div class="kicker">${icon("disc")} Pulled from the shelf</div><h2><a href="${recordHref(r)}">${esc(r[1].trim())}</a></h2>
       <a class="vpull-by" href="${artistHref(r[2])}">${esc(r[2])}</a><p>${[recordYear(r) || "", what].filter(Boolean).map(esc).join(" &middot; ")}</p><p class="dim">${esc(pressLine(r))}</p>
       <div class="acts">${r[8] ? `<button class="btn" data-act="playAlbum" data-v="${r[8]}">${icon("play")} Spin it</button>` : streams() ? `<button class="btn" data-act="findWork" data-v="${esc(r[2] + " " + r[1])}">${icon("search")} Find it to play</button>` : ""}
@@ -1813,7 +1831,7 @@ function versionRow(x, i, open) {
   const vinyl = x[5] === "vinyl", main = A.byId.get(x[0]) || [];
   const rec = vinyl ? ((A.vinylOf && A.vinylOf.get(main[12] || x[0])) || [])[0] : null;
   const at = main[11] ? new Date(main[11] * 1000) : null;
-  const added = at ? at.toLocaleDateString(undefined, at.getFullYear() === new Date().getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" }) : "";
+  const added = at ? at.toLocaleDateString(LOCALE, at.getFullYear() === new Date().getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" }) : "";
   const label = rec ? ((rec[9] || {}).ln || "").replace(/ \(\d+\)$/, "") : "";
   const bits = vinyl ? [rec && rec[3] ? rec[3] + " pressing" : "", esc(label), added ? "captured " + added : ""]
     : [x[3] || "", x[2] ? esc(x[2]) : ""];
@@ -1828,7 +1846,7 @@ function vinylChip(a) {
 }
 A.shows = {}; // every show a card has been drawn for, by its archive.org identifier: what its page starts from
 function archCard(x, cls) {
-  const img = x.image ? `<img loading="lazy" decoding="async" src="${esc(R(x.image))}" alt="">` : `<div class="noart sq" title="No cover found yet">${icon("squatch")}</div>`;
+  const img = x.image ? `<img loading="lazy" decoding="async" src="${esc(R(x.image))}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`;
   if (x.id) A.shows[x.id] = x;
   const open = x.id ? `href="#/show/${encodeURIComponent(x.id)}"` : `data-act="archShow" data-v="${esc(JSON.stringify(x))}"`;
   return `<a class="card q ${cls || ""}" ${open}><div class="art">${img}<span class="badge">Archive</span></div>
@@ -1843,12 +1861,12 @@ VIEWS.show = function (el, id) {
   const fav = () => A.archive.some(f => f.id === id);
   const draw = () => {
     const name = x.venue ? "Live at " + x.venue : (x.title || "A show");
-    el.innerHTML = `${pageBar(esc(name), ["Archive", esc(x.artist)], `<button class="pill" data-act="archDo" data-v="play" aria-label="Spin it">${icon("play")}<span class="pl">Spin it</span></button>`, true)}
+    el.innerHTML = `${pageBar(esc(name), ["Archive", esc(x.artist)], `<button class="pill" data-act="archDo" data-v="play" aria-label="${T("Spin it")}">${icon("play")}<span class="pl">Spin it</span></button>`, true)}
       <div class="album-bg">${x.image ? `<img src="${esc(R(x.image))}" alt="">` : ""}</div><div class="album" data-show="${esc(JSON.stringify(x))}">
-      <div class="album-art">${x.image ? `<img src="${esc(R(x.image))}" alt="">` : `<div class="noart big sq" title="No cover found yet">${icon("squatch")}</div>`}</div>
+      <div class="album-art">${x.image ? `<img src="${esc(R(x.image))}" alt="">` : `<div class="noart big sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}</div>
       <div class="album-head"><div class="kicker al-kick">${[(x.date || "").slice(0, 4), `<span class="q">Archive</span>`].filter(Boolean).join(" &middot; ")}</div>
         <h1 class="al-title">${esc(name)}</h1>${x.artist ? `<div class="byline">${hearted(x.artist, mk("artist", norm(x.artist), "heart"), `<a class="by al-by" href="${artistHref(x.artist)}">`, "</a>")}</div>` : ""}
-        <div class="genres sh-when">${x.date ? `<span>${esc(new Date(x.date + "T12:00").toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" }))}</span>` : ""}</div>
+        <div class="genres sh-when">${x.date ? `<span>${esc(new Date(x.date + "T12:00").toLocaleDateString(LOCALE, { weekday: "long", year: "numeric", month: "long", day: "numeric" }))}</span>` : ""}</div>
         <div class="acts"><button class="btn" data-act="archDo" data-v="play">${icon("play")} Spin it</button><button class="btn ghost" data-act="archDo" data-v="queue">${icon("queue")} Queue</button>
           <button class="btn ghost arch-fav" data-act="archDo" data-v="${fav() ? "unfav" : "fav"}" aria-label="${fav() ? "On your shelves" : "Add to your shelves"}">${icon(fav() ? "check" : "plus")}</button>
           ${shareBtn(x.artist + (x.venue ? " live at " + x.venue : "") + (x.date ? ", " + x.date : ""), archiveLink(x.image) || "https://archive.org/details/" + id)}</div>
@@ -1872,7 +1890,7 @@ VIEWS.show = function (el, id) {
       const fromNotes = d.setlist && d.setlist.length === names.length && names.filter(generic).length >= names.length / 2;
       if (fromNotes) names = d.setlist;
       box.outerHTML = `<div class="tracks">${names.map((n, i) => { const len = lengths[n.toLowerCase()] || (names.length === d.tracks.length ? d.tracks[i].length : 0);
-        return `<div class="trk" data-act="archDo" data-v="track" data-i="${i}"><span class="n">${i + 1}</span><span class="tt">${esc(n)}</span><span class="d">${len ? mmss(len) : ""}</span></div>`; }).join("")}</div>${fromNotes ? `<div class="credit tracks-note">Titles from the show's notes</div>` : ""}`;
+        return `<div class="trk" data-act="archDo" data-v="track" data-i="${i}"><span class="n">${i + 1}</span><span class="tt">${esc(n)}</span><span class="d">${len ? mmss(len) : ""}</span></div>`; }).join("")}</div>${fromNotes ? `<div class="credit tracks-note">${T("Titles from the show's notes")}</div>` : ""}`;
     };
     const withCtx = ctx => { x.ctx = ctx; const h = $("[data-show]", el); if (h) h.dataset.show = JSON.stringify(x);
       api("/api/archive/show", { ctx: ctx, player: A.room }).then(r => setlist(r.tracks.length ? r.tracks : d.tracks.map(t => t.title))).catch(() => setlist(d.tracks.map(t => t.title))); };
@@ -1881,12 +1899,12 @@ VIEWS.show = function (el, id) {
     // archive.org's notes, unless they are only the setlist again
     const notes = paras(d.notes), titles = {}; d.tracks.forEach(t => { titles[t.title.toLowerCase()] = 1; });
     const repeats = notes.filter(l => titles[l.replace(/^(d\d+)?t?\d+[\s.):-]*/i, "").trim().toLowerCase()]).length;
-    if (notes.length && repeats < notes.length * 0.6) $("#sh-notes", el).outerHTML = `<section class="sec review"><div class="kicker">About the show</div>${folded(notes, 3)}<div class="credit">From archive.org</div></section>`;
+    if (notes.length && repeats < notes.length * 0.6) $("#sh-notes", el).outerHTML = `<section class="sec review"><div class="kicker">${T("About the show")}</div>${folded(notes, 3)}<div class="credit">${T("From archive.org")}</div></section>`;
     const rec = [["Source", d.source], ["Lineage", d.lineage], ["Taper", d.taper], ["Transfer", d.transferer], ["Running time", d.runtime]].filter(r => r[1] && r[1] !== "None");
-    if (rec.length) $("#sh-rec", el).outerHTML = section("How it was taped", "The recording", `<dl class="credits">${rec.map(r => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join("")}</dl><div class="credit"><a href="${esc(d.url)}" target="_blank" rel="noopener">archive.org/details/${esc(id)}</a></div>`, "", "credits-sec");
+    if (rec.length) $("#sh-rec", el).outerHTML = section(T("How it was taped"), T("The recording"), `<dl class="credits">${rec.map(r => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join("")}</dl><div class="credit"><a href="${esc(d.url)}" target="_blank" rel="noopener">archive.org/details/${esc(id)}</a></div>`, "", "credits-sec");
     archiveOf(d.creator).then(shows => { const box = $("#sh-more", el), more = shows.filter(s => s.id !== id); if (box && more.length) box.outerHTML = section("From the Internet Archive", `More ${esc(d.creator)} live <span class="count-inline">${more.length}</span>`, shelf(more.slice(0, 40).map(s => archCard(s)))); });
-    const mine = albumsBy(d.creator); if (mine.length) $("#sh-albums", el).outerHTML = section("Also on your shelves", "Albums by " + esc(d.creator), shelf(mine.map(a => albumCard(a))));
-  }).catch(() => { const t = $(".tracks", el); if (t) t.outerHTML = `<p class="dim">The Archive isn't answering.</p>`; });
+    const mine = albumsBy(d.creator); if (mine.length) $("#sh-albums", el).outerHTML = section(T("Also on your shelves"), T("Albums by ") + esc(d.creator), shelf(mine.map(a => albumCard(a))));
+  }).catch(() => { const t = $(".tracks", el); if (t) t.outerHTML = `<p class="dim">${T("The Archive isn't answering.")}</p>`; });
 };
 const archArtistCache = new Map();
 function archiveOf(name) {
@@ -1896,15 +1914,15 @@ function archiveOf(name) {
 }
 function openArchive(x) {
   const fav = A.archive.some(f => f.title === x.title);
-  openSheet(`<div class="qs arch" data-show="${esc(JSON.stringify(x))}">${x.image ? `<img src="${esc(R(x.image))}" alt="">` : ""}<div><div class="kicker">The Internet Archive</div>
-    <h3>${esc(x.venue ? "Live at " + x.venue : x.title)}</h3><a class="dim" href="${artistHref(x.artist)}" data-act="closeSheet">${esc(x.artist)}</a>${x.date ? `<div class="dim">${esc(new Date(x.date + "T12:00").toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }))}</div>` : ""}
+  openSheet(`<div class="qs arch" data-show="${esc(JSON.stringify(x))}">${x.image ? `<img src="${esc(R(x.image))}" alt="">` : ""}<div><div class="kicker">${T("The Internet Archive")}</div>
+    <h3>${esc(x.venue ? "Live at " + x.venue : x.title)}</h3><a class="dim" href="${artistHref(x.artist)}" data-act="closeSheet">${esc(x.artist)}</a>${x.date ? `<div class="dim">${esc(new Date(x.date + "T12:00").toLocaleDateString(LOCALE, { year: "numeric", month: "long", day: "numeric" }))}</div>` : ""}
     <div class="acts col"><button class="btn" data-act="archDo" data-v="play">${icon("play")} Spin it in ${esc(roomName(A.room))}</button><button class="btn ghost" data-act="archDo" data-v="queue">${icon("queue")} Queue it</button>
     <button class="btn ghost arch-fav" data-act="archDo" data-v="${fav ? "unfav" : "fav"}">${icon(fav ? "check" : "plus")} ${fav ? "On your shelves" : "Add to your shelves"}</button>${shareBtn(x.artist + (x.venue ? " live at " + x.venue : "") + (x.date ? ", " + x.date : ""), archiveLink(x.image), "wide")}</div></div></div>
-    <div class="kicker setlist-h">Setlist</div><div class="setlist"><p class="dim">Asking the Archive&hellip;</p></div>`);
+    <div class="kicker setlist-h">${T("Setlist")}</div><div class="setlist"><p class="dim">${T("Asking the Archive&hellip;")}</p></div>`);
   api("/api/archive/show", { ctx: x.ctx, player: A.room }).then(r => {
     const box = $("#sheet .setlist"); if (!box) return;
-    box.innerHTML = r.tracks.length ? r.tracks.map((t, i) => `<button class="trk" data-act="archDo" data-v="track" data-i="${i}"><span class="n">${i + 1}</span><span class="tt">${esc(t)}</span></button>`).join("") : `<p class="dim">No tracks listed.</p>`;
-  }).catch(() => { const box = $("#sheet .setlist"); if (box) box.innerHTML = `<p class="dim">The Archive isn't answering.</p>`; });
+    box.innerHTML = r.tracks.length ? r.tracks.map((t, i) => `<button class="trk" data-act="archDo" data-v="track" data-i="${i}"><span class="n">${i + 1}</span><span class="tt">${esc(t)}</span></button>`).join("") : `<p class="dim">${T("No tracks listed.")}</p>`;
+  }).catch(() => { const box = $("#sheet .setlist"); if (box) box.innerHTML = `<p class="dim">${T("The Archive isn't answering.")}</p>`; });
 }
 
 /* ───────────────────────── sharing: a Qobuz album's or an Archive show's public address ─────────────────────────
@@ -1912,13 +1930,13 @@ function openArchive(x) {
    the link, Copy, Messages, Mail. */
 function qobuzLink(cover) { const m = decodeURIComponent(cover || "").match(/\/images\/covers\/[^\/]+\/[^\/]+\/([A-Za-z0-9]+)_\d+\.jpg/); return m ? "https://open.qobuz.com/album/" + m[1] : ""; }
 function archiveLink(image) { const m = decodeURIComponent(image || "").match(/archive\.org\/services\/img\/([^\/?#]+)/); return m ? "https://archive.org/details/" + m[1] : ""; }
-const shareBtn = (title, url, cls) => url ? `<button class="btn ghost share ${cls || ""}" data-act="share" data-v="${esc(JSON.stringify({ title: title, url: url }))}" aria-label="Share">${icon("share")}</button>` : "";
+const shareBtn = (title, url, cls) => url ? `<button class="btn ghost share ${cls || ""}" data-act="share" data-v="${esc(JSON.stringify({ title: title, url: url }))}" aria-label="${T("Share")}">${icon("share")}</button>` : "";
 function shareIt(x) {
   if (navigator.share && window.isSecureContext) { navigator.share({ title: x.title, url: x.url }).catch(() => {}); return; }
   const body = encodeURIComponent(x.title + " " + x.url);
-  openSheet(`<div class="kicker">Share</div><h3>${esc(x.title)}</h3><input class="share-url" readonly value="${esc(x.url)}">
-    <div class="acts col"><button class="btn" data-act="copyLink">Copy link</button><a class="btn ghost" href="sms:&body=${body}">Messages</a>
-    <a class="btn ghost" href="mailto:?subject=${encodeURIComponent(x.title)}&body=${encodeURIComponent(x.url)}">Mail</a><button class="btn ghost" data-act="closeSheet">Done</button></div>`);
+  openSheet(`<div class="kicker">${T("Share")}</div><h3>${esc(x.title)}</h3><input class="share-url" readonly value="${esc(x.url)}">
+    <div class="acts col"><button class="btn" data-act="copyLink">${T("Copy link")}</button><a class="btn ghost" href="sms:&body=${body}">${T("Messages")}</a>
+    <a class="btn ghost" href="mailto:?subject=${encodeURIComponent(x.title)}&body=${encodeURIComponent(x.url)}">${T("Mail")}</a><button class="btn ghost" data-act="closeSheet">${T("Done")}</button></div>`);
 }
 
 /* ───────────────────────── stations: the chill mix's way, for every bin ───────────────────────── */
@@ -1930,31 +1948,31 @@ function stationCard(st) {
 }
 function openStation(k) {
   const st = (A.stations && A.stations.stations || []).find(x => x.key === k); if (!st) return;
-  openSheet(`<div data-station="${esc(st.key)}"><div class="kicker">Station</div><h3>${esc(st.name)}</h3>${st.blurb ? `<div class="dim">${esc(st.blurb)}</div>` : ""}
-    <p class="plan-note">Three of its seed artists, nine of their tracks, then the radio carries on with music like them.</p>
-    <div class="acts col">${st.seeds.length ? `<button class="btn" data-act="stationGo" data-v="${esc(st.key)}">${icon("radio")} Spin it in ${esc(roomName(A.room))}</button>` : `<p class="dim">Add a seed artist or two to play it.</p>`}</div>
+  openSheet(`<div data-station="${esc(st.key)}"><div class="kicker">${T("Station")}</div><h3>${esc(st.name)}</h3>${st.blurb ? `<div class="dim">${esc(st.blurb)}</div>` : ""}
+    <p class="plan-note">${T("Three of its seed artists, nine of their tracks, then the radio carries on with music like them.")}</p>
+    <div class="acts col">${st.seeds.length ? `<button class="btn" data-act="stationGo" data-v="${esc(st.key)}">${icon("radio")} Spin it in ${esc(roomName(A.room))}</button>` : `<p class="dim">${T("Add a seed artist or two to play it.")}</p>`}</div>
     <div class="kicker seeds-h">Seed artists <span class="count-inline">${st.seeds.length}</span></div>
     <div class="seeds">${st.seeds.map(n => `<span class="seed"><a href="${artistHref(n)}" data-act="closeSheet">${esc(n)}</a><button data-act="seedRemove" data-v="${esc(n)}" aria-label="Take ${esc(n)} off">${icon("close")}</button></span>`).join("")}</div>
-    <div class="seed-add"><input id="seed-in" list="seed-list" placeholder="Add an artist from your shelves" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-      <datalist id="seed-list">${A.artists.map(a => `<option value="${esc(a[0])}">`).join("")}</datalist><button class="pill" data-act="seedAdd">Add</button></div>
-    <div class="station-foot"><button class="pill" data-act="stationRename">Rename</button><button class="pill danger" data-act="stationDelete">Delete the station</button></div></div>`);
+    <div class="seed-add"><input id="seed-in" list="seed-list" placeholder="${T("Add an artist from your shelves")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+      <datalist id="seed-list">${A.artists.map(a => `<option value="${esc(a[0])}">`).join("")}</datalist><button class="pill" data-act="seedAdd">${T("Add")}</button></div>
+    <div class="station-foot"><button class="pill" data-act="stationRename">${T("Rename")}</button><button class="pill danger" data-act="stationDelete">${T("Delete the station")}</button></div></div>`);
   const input = $("#seed-in"); if (input) input.addEventListener("keydown", e => { if (e.key === "Enter") ACT.seedAdd(); });
 }
 // an artist among a station's seeds, anywhere: the + is lit
 const isSeed = name => !!(A.stations && name && A.stations.stations.some(st => st.seeds.some(x => norm(x) === norm(name))));
 function seedSheet(name) {
   const list = (A.stations && A.stations.stations) || [];
-  openSheet(`<div class="kicker">Seed of a station</div><h3>${esc(name)}</h3>
+  openSheet(`<div class="kicker">${T("Seed of a station")}</div><h3>${esc(name)}</h3>
     <div class="gpicks" data-artist="${esc(name)}">${list.map(st => `<button class="gpick ${st.seeds.some(x => norm(x) === norm(name)) ? "on" : ""}" data-act="seedToggle" data-v="${esc(st.key)}">${esc(st.name)}</button>`).join("")}</div>
-    <div class="seed-add"><input id="st-new" type="text" maxlength="60" placeholder="New station" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn ghost" data-act="seedNewStation" data-v="${esc(name)}">Add</button></div>
-    <p class="plan-note">Lit: they seed it. Tap to add them or take them off. A new station starts with them as its seed.</p><div class="acts col"><button class="btn ghost" data-act="closeSheet">Done</button></div>`);
+    <div class="seed-add"><input id="st-new" type="text" maxlength="60" placeholder="${T("New station")}" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn ghost" data-act="seedNewStation" data-v="${esc(name)}">${T("Add")}</button></div>
+    <p class="plan-note">${T("Lit: they seed it. Tap to add them or take them off. A new station starts with them as its seed.")}</p><div class="acts col"><button class="btn ghost" data-act="closeSheet">${T("Done")}</button></div>`);
   $("#st-new").addEventListener("keydown", e => { if (e.key === "Enter") ACT.seedNewStation(name); });
 }
 function stationEdit(body, words) {
   return api("/api/station-edit", body).then(r => { if (r.error) { toast(r.error); return r; } return loadStations().then(() => { if (words) toast(words); redrawDiscover(); return r; }); });
 }
 function redrawDiscover() { const v = A.views.get("#/"); if (v && v === current) drawDiscover(v.el); else if (v) { v.el.remove(); A.views.delete("#/"); } }
-const newStationCard = () => `<div class="card q station new-station" data-act="stationNew"><div class="art"><div class="st-plus">+</div><div class="st-name">New station</div></div><div class="s">Seeded from artists you choose</div></div>`;
+const newStationCard = () => `<div class="card q station new-station" data-act="stationNew"><div class="art"><div class="st-plus">+</div><div class="st-name">${T("New station")}</div></div><div class="s">${T("Seeded from artists you choose")}</div></div>`;
 
 /* ───────────────────────── albums, artists, genres ───────────────────────── */
 // by when each joined the shelves (albums and Archive shows alike), by artist, title or year
@@ -1975,7 +1993,7 @@ function loadView() {
   }).catch(() => { A.view = null; });
 }
 const inView = a => !A.view || A.view.ids.has(+a[0]) || (a[10] || []).some(v => A.view.ids.has(+v[0]));
-const viewChip = () => A.view ? `<span class="view-chip" title="Chosen for this room in Lyrion">${icon("list")} A library view: ${nn(A.view.ids.size, "album")}</span>` : "";
+const viewChip = () => A.view ? `<span class="view-chip" title="${T("Chosen for this room in Lyrion")}">${icon("list")} A library view: ${nn(A.view.ids.size, "album")}</span>` : "";
 VIEWS.albums = function (el) {
   loadMissing(); // what the service dropped, asked again each visit (the link fills in when it answers)
   const sort = store.get("sq-sort", "added"), genre = store.get("sq-genre", "");
@@ -1992,7 +2010,7 @@ VIEWS.albums = function (el) {
     : `${list.length.toLocaleString()} ${label}album${list.length === 1 ? "" : "s"}`) + (focusOn() ? " in the dig" : "") + (A.view ? " &middot; " + viewChip() : "");
   el.innerHTML = `${pageBar("Albums", ["The library", countText],
       `<button class="pill focus-btn ${focusOn() ? "on" : ""}" data-act="focusOpen">${icon("tag")}<span class="pl">Dig${focusOn() ? ` &middot; ${focusOn()}` : ""}</span></button><div class="seg">${Object.keys(SORTS).map(k => `<button class="${k === sort ? "on" : ""}" data-act="sortAlbums" data-v="${k}">${SORTS[k][0]}</button>`).join("")}</div>`, false, "segs grow albums-acts")}
-    <div class="toolbar"><div class="chips"><button class="${genre ? "" : "on"}" data-act="genreAlbums" data-v="">Every album</button>${filters.map(f => `<button class="${f[0] === genre ? "on" : ""}" data-act="genreAlbums" data-v="${esc(f[0])}">${f[1]}</button>`).join("")}${focusSaved().map((f, i) => `<button class="saved-focus" data-act="focusUse" data-v="${i}">${icon("tag")} ${esc(f.name)}</button>`).join("")}<a class="chip-link" href="#/removed">Recently removed</a><span class="gone-link">${goneLink()}</span><span class="chip-gap"></span>${A.genres.map(g => `<button class="${g[0] === genre ? "on" : ""}" data-act="genreAlbums" data-v="${esc(g[0])}">${esc(g[0])}</button>`).join("")}</div></div>
+    <div class="toolbar"><div class="chips"><button class="${genre ? "" : "on"}" data-act="genreAlbums" data-v="">${T("Every album")}</button>${filters.map(f => `<button class="${f[0] === genre ? "on" : ""}" data-act="genreAlbums" data-v="${esc(f[0])}">${f[1]}</button>`).join("")}${focusSaved().map((f, i) => `<button class="saved-focus" data-act="focusUse" data-v="${i}">${icon("tag")} ${esc(f.name)}</button>`).join("")}<a class="chip-link" href="#/removed">${T("Recently removed")}</a><span class="gone-link">${goneLink()}</span><span class="chip-gap"></span>${A.genres.map(g => `<button class="${g[0] === genre ? "on" : ""}" data-act="genreAlbums" data-v="${esc(g[0])}">${esc(g[0])}</button>`).join("")}</div></div>
     <div class="grid">${list.map(a => albumCard(a)).join("")}</div>`;
 };
 /* ───────────────────────── Focus: the Albums page's filters, combined ─────────────────────────
@@ -2025,16 +2043,16 @@ function loadFocuses() {
     if (mine.length) { const have = A.focusesSaved.map(f => norm(f.name)); keepFocuses(A.focusesSaved.concat(mine.filter(f => have.indexOf(norm(f.name)) < 0))); store.set("sq-focus-saved", []); }
   }).catch(() => { A.focusesSaved = store.get("sq-focus-saved", []); });
 }
-function keepFocuses(list) { A.focusesSaved = list; return api("/api/focuses", { list }).catch(() => toast("The server didn't keep that")); }
+function keepFocuses(list) { A.focusesSaved = list; return api("/api/focuses", { list }).catch(() => toast(T("The server didn't keep that"))); }
 function loadHeard() { return api("/api/heard-albums").then(h => { A.heard = h; }).catch(() => { A.heard = {}; }); }
 function focusList() { return A.albums.filter(focusMatch).concat(A.archive.map(archRow).filter(focusMatch)); }
 function openFocus() {
   const n = focusList().length, saved = focusSaved();
-  openSheet(`<div class="focus"><div class="kicker">Dig through the shelves</div><h3>${n.toLocaleString()} ${n === 1 ? "album" : "albums"}</h3>
+  openSheet(`<div class="focus"><div class="kicker">${T("Dig through the shelves")}</div><h3>${n.toLocaleString()} ${n === 1 ? "album" : "albums"}</h3>
     ${FACETS.map(f => `<div class="facet"><div class="kicker">${f[1]}</div><div class="gpicks">${f[2]().map(o => `<button class="gpick ${(A.focus[f[0]] || []).indexOf(o[0]) >= 0 ? "on" : ""}" data-act="focusPick" data-f="${f[0]}" data-v="${esc(o[0])}">${esc(o[1])}</button>`).join("")}</div></div>`).join("")}
-    <div class="acts col"><button class="btn" data-act="focusShow">Show them</button><button class="btn ghost" data-act="focusPlay" ${n ? "" : "disabled"}>${icon("shuffle")} Spin a mix</button>${focusOn() ? `<button class="btn ghost" data-act="focusClear">Clear the dig</button>` : ""}</div>
-    ${focusOn() ? `<div class="seed-add"><input id="focus-name" type="text" maxlength="40" placeholder="Name this dig to keep it" autocomplete="off" spellcheck="false"><button class="btn ghost" data-act="focusSave">Keep</button></div>` : ""}
-    ${saved.length ? `<div class="kicker facet">Kept digs</div><div class="seeds">${saved.map((f, i) => `<span class="seed"><a href="#/albums" data-act="focusUse" data-v="${i}">${esc(f.name)}</a><button data-act="focusForget" data-v="${i}" aria-label="Forget ${esc(f.name)}">${icon("close")}</button></span>`).join("")}</div>` : ""}</div>`);
+    <div class="acts col"><button class="btn" data-act="focusShow">${T("Show them")}</button><button class="btn ghost" data-act="focusPlay" ${n ? "" : "disabled"}>${icon("shuffle")} Spin a mix</button>${focusOn() ? `<button class="btn ghost" data-act="focusClear">${T("Clear the dig")}</button>` : ""}</div>
+    ${focusOn() ? `<div class="seed-add"><input id="focus-name" type="text" maxlength="40" placeholder="${T("Name this dig to keep it")}" autocomplete="off" spellcheck="false"><button class="btn ghost" data-act="focusSave">${T("Keep")}</button></div>` : ""}
+    ${saved.length ? `<div class="kicker facet">${T("Kept digs")}</div><div class="seeds">${saved.map((f, i) => `<span class="seed"><a href="#/albums" data-act="focusUse" data-v="${i}">${esc(f.name)}</a><button data-act="focusForget" data-v="${i}" aria-label="Forget ${esc(f.name)}">${icon("close")}</button></span>`).join("")}</div>` : ""}</div>`);
   const box = $("#focus-name"); if (box) box.addEventListener("keydown", e => { if (e.key === "Enter") ACT.focusSave(); });
 }
 function focusChanged() {
@@ -2102,15 +2120,15 @@ VIEWS.genre = function (el, g) {
   if (g.charAt(0) === "@") g = g.slice(1);
   const counts = {}; list.forEach(a => { counts[a[2]] = (counts[a[2]] || 0) + 1; });
   const top = Object.keys(counts).filter(n => onShelves(n)).sort((a, b) => counts[b] - counts[a]).slice(0, 24);
-  el.innerHTML = `${pageBar(esc(g), ["Genre", `${nn(list.length, "album")} &middot; ${nn(Object.keys(counts).length, "artist")}`], `<button class="pill" data-act="shuffleGenre" data-v="${esc(g)}" aria-label="Spin one at random">${icon("dice")}<span class="pl">Spin one at random</span></button>`, true)}
-    ${section("Who's in the bin", "Artists", shelf(top.map(n => face(n, "", counts[n] + (counts[n] === 1 ? " album" : " albums")))))}
-    ${section("Newest first", "Albums", `<div class="grid">${list.map(a => albumCard(a)).join("")}</div>`)}
-    <div class="g-beyond">${section("Beyond the shelves", "More in " + esc(g), gathering("small", "The squatch is sniffing out the rest of the scene"))}</div>`;
+  el.innerHTML = `${pageBar(esc(g), ["Genre", `${nn(list.length, "album")} &middot; ${nn(Object.keys(counts).length, "artist")}`], `<button class="pill" data-act="shuffleGenre" data-v="${esc(g)}" aria-label="${T("Spin one at random")}">${icon("dice")}<span class="pl">${T("Spin one at random")}</span></button>`, true)}
+    ${section(T("Who's in the bin"), T("Artists"), shelf(top.map(n => face(n, "", counts[n] + (counts[n] === 1 ? " album" : " albums")))))}
+    ${section(T("Newest first"), T("Albums"), `<div class="grid">${list.map(a => albumCard(a)).join("")}</div>`)}
+    <div class="g-beyond">${section(T("Beyond the shelves"), T("More in ") + esc(g), gathering("small", T("The squatch is sniffing out the rest of the scene")))}</div>`;
   // the genre beyond the shelves: who the house's own in it point to most, and aren't on the shelves
   api("/api/genre-beyond", { artists: Object.keys(counts).filter(n => onShelves(n)).sort((a, b) => counts[b] - counts[a]).slice(0, 60) }).then(r => {
     const box = $(".g-beyond", el); if (!box || !el.isConnected) return;
     const xs = r.artists || [];
-    box.innerHTML = xs.length ? section("Beyond the shelves", "More in " + esc(g), shelf(xs.map(x => face(x.name, x.image, "like " + esc(x.because.join(", ")), "new")))) : "";
+    box.innerHTML = xs.length ? section(T("Beyond the shelves"), T("More in ") + esc(g), shelf(xs.map(x => face(x.name, x.image, "like " + esc(x.because.join(", ")), "new")))) : "";
   }).catch(() => { const box = $(".g-beyond", el); if (box) box.innerHTML = ""; });
 };
 
@@ -2142,20 +2160,20 @@ VIEWS.label = function (el, arg) {
   el.innerHTML = `${pageBar(esc(name), ["Label", "&nbsp;"], "", true)}<div class="hist">${gathering("", "The squatch is flipping through the label's catalogue")}</div>`;
   api("/api/label?name=" + encodeURIComponent(name)).then(L => {
     if (!el.isConnected) return;
-    if (L.error) { $(".hist", el).innerHTML = L.error === "busy" || L.error === "failed" ? `<p class="dim center">MusicBrainz isn't answering. The squatch knocked twice.</p>` : `<p class="dim center">MusicBrainz doesn't know that label. The squatch checked twice.</p>`; return; }
+    if (L.error) { $(".hist", el).innerHTML = L.error === "busy" || L.error === "failed" ? `<p class="dim center">${T("MusicBrainz isn't answering. The squatch knocked twice.")}</p>` : `<p class="dim center">${T("MusicBrainz doesn't know that label. The squatch checked twice.")}</p>`; return; }
     const mine = L.releases.filter(w => w.album_id && A.byId.get(w.album_id)).map(w => A.byId.get(w.album_id)), rest = L.releases.filter(w => !(w.album_id && A.byId.get(w.album_id)));
     const meta = [L.type, L.area, L.begin ? L.begin + (L.end ? "–" + L.end : "") : ""].filter(Boolean).map(esc).join(" &middot; ");
     el.innerHTML = `${pageBar(esc(L.name), [meta || "Label", `${mine.length} on your shelves &middot; ${L.releases.length} releases`], "", true)}
-      ${mine.length ? section("In the library", "On your shelves", `<div class="grid">${mine.map(a => albumCard(a)).join("")}</div>`) : ""}
-      ${rest.length ? section("Beyond the shelves", "From the label", `<div class="grid">${rest.map(w => workCard(Object.assign({ roles: [w.type].filter(Boolean) }, w))).join("")}</div>`) : `<p class="dim center">Nothing more from them on MusicBrainz.</p>`}`;
-  }).catch(() => { const h = $(".hist", el); if (h) h.innerHTML = `<p class="dim center">MusicBrainz isn't answering. The squatch knocked twice.</p>`; });
+      ${mine.length ? section(T("In the library"), T("On your shelves"), `<div class="grid">${mine.map(a => albumCard(a)).join("")}</div>`) : ""}
+      ${rest.length ? section(T("Beyond the shelves"), T("From the label"), `<div class="grid">${rest.map(w => workCard(Object.assign({ roles: [w.type].filter(Boolean) }, w))).join("")}</div>`) : `<p class="dim center">${T("Nothing more from them on MusicBrainz.")}</p>`}`;
+  }).catch(() => { const h = $(".hist", el); if (h) h.innerHTML = `<p class="dim center">${T("MusicBrainz isn't answering. The squatch knocked twice.")}</p>`; });
 };
 function creditsHtml(c) {
   if (!c || !c.people || !c.people.length) return "";
   const byRole = {};
   c.people.forEach(p => p.roles.forEach(r => { (byRole[r[0]] = byRole[r[0]] || []).push(personLink(p, trackList(r[1]))); }));
   const roles = Object.keys(byRole).sort((a, b) => roleRank(a) - roleRank(b) || (a < b ? -1 : 1));
-  return section("Who made it", "Credits", `<dl class="credits">${roles.map(r => `<dt>${esc(r.charAt(0).toUpperCase() + r.slice(1))}</dt><dd>${byRole[r].join("<br>")}</dd>`).join("")}</dl>
+  return section(T("Who made it"), T("Credits"), `<dl class="credits">${roles.map(r => `<dt>${esc(r.charAt(0).toUpperCase() + r.slice(1))}</dt><dd>${byRole[r].join("<br>")}</dd>`).join("")}</dl>
     <div class="credit">${[c.label ? labelLinks(c.label) : "", esc((c.date || "").slice(0, 4))].filter(Boolean).join(" &middot; ")}${c.label || c.date ? " &middot; " : ""}From MusicBrainz</div>`, "", "credits-sec");
 }
 VIEWS.person = function (el, arg) {
@@ -2163,26 +2181,26 @@ VIEWS.person = function (el, arg) {
   el.innerHTML = `${pageBar(esc(name), ["Credits", "&nbsp;"], "", true)}<div class="hist">${gathering()}</div>`;
   const ask = local => api(`/api/person?mbid=${encodeURIComponent(mbid)}&name=${encodeURIComponent(name)}${local ? "&local=1" : ""}`);
   // the shelves' part at once from the house's own credits, then the rest from MusicBrainz
-  ask(true).then(p => { draw(p); if (p.pending) ask(false).then(p => { draw(p); bandsFill(p); }).catch(() => {}); else bandsFill(p); }).catch(() => { $(".hist", el).innerHTML = `<p class="dim center">MusicBrainz isn't answering.</p>`; });
+  ask(true).then(p => { draw(p); if (p.pending) ask(false).then(p => { draw(p); bandsFill(p); }).catch(() => {}); else bandsFill(p); }).catch(() => { $(".hist", el).innerHTML = `<p class="dim center">${T("MusicBrainz isn't answering.")}</p>`; });
   // each band they were in as a place to go: its picture, its name, and its records to open (the shelves' own marked)
   function bandsFill(p) {
     const box = $(".person-bands", el); if (!box) return;
     api(`/api/person-bands?mbid=${encodeURIComponent(mbid)}&name=${encodeURIComponent(name)}`).then(r => {
       if (!box.isConnected) return;
       const role = b => { const x = (p.bands || []).find(y => y.mbid === b.mbid) || {}; return [x.begin ? x.begin + (x.end ? "–" + x.end : "") : "", x.role].filter(Boolean).map(esc).join(" &middot; "); };
-      const rec = (b, g) => g.album_id ? albumCard(A.byId.get(g.album_id)) || "" : `<a class="card q" href="${awayHref(b.name, g.title, g.cover)}"><div class="art"><div class="noart sq" title="No cover found yet">${icon("squatch")}</div>
+      const rec = (b, g) => g.album_id ? albumCard(A.byId.get(g.album_id)) || "" : `<a class="card q" href="${awayHref(b.name, g.title, g.cover)}"><div class="art"><div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>
         <img loading="lazy" decoding="async" src="${esc(pic(g.cover, 320))}" alt="" onerror="this.remove()"></div><div class="t">${esc(g.title)}</div><div class="s">${[g.date.slice(0, 4), g.type === "Album" ? "" : g.type].filter(Boolean).join(" &middot; ")}</div></a>`;
       box.innerHTML = (r.bands || []).map(b => `<div class="pband">
         <a class="pband-head" href="${artistHref(b.name)}">${b.photo ? `<img loading="lazy" src="${esc(pic(b.photo, 160))}" alt="">` : `<i class="mono">${esc(b.name.replace(/^the /i, "").slice(0, 1))}</i>`}
           <b>${esc(b.name)}${role(b) ? `<span>${role(b)}</span>` : ""}</b></a>
-        <button class="rel-play" data-act="spinBest" data-v="${esc(b.name)}" aria-label="Spin their best-known song">${icon("play")}</button>
-        ${b.records.length ? shelf(b.records.map(g => rec(b, g))) : `<p class="dim">No records of theirs on MusicBrainz yet.</p>`}</div>`).join("")
-        + (r.busy ? `<p class="dim hidden-from">MusicBrainz is swamped; some of their records are missing. <button class="look-again" data-act="lookAgainHere">Look again</button></p>` : "");
+        <button class="rel-play" data-act="spinBest" data-v="${esc(b.name)}" aria-label="${T("Spin their best-known song")}">${icon("play")}</button>
+        ${b.records.length ? shelf(b.records.map(g => rec(b, g))) : `<p class="dim">${T("No records of theirs on MusicBrainz yet.")}</p>`}</div>`).join("")
+        + (r.busy ? `<p class="dim hidden-from">${T("MusicBrainz is swamped; some of their records are missing.")} <button class="look-again" data-act="lookAgainHere">${T("Look again")}</button></p>` : "");
     }).catch(() => {});
   }
   function draw(p) {
     if (!el.isConnected) return;
-    if (p.error) { $(".hist", el).innerHTML = `<p class="dim center">MusicBrainz doesn't know them.</p>`; return; }
+    if (p.error) { $(".hist", el).innerHTML = `<p class="dim center">${T("MusicBrainz doesn't know them.")}</p>`; return; }
     const meta = [p.type === "Group" ? "Band" : p.type, p.area, p.begin ? p.begin + (p.end ? "–" + p.end : "") : ""].filter(Boolean).map(esc).join(" &middot; ");
     const mine = p.shelves.map(s => [A.byId.get(s.album_id), s.roles]).filter(x => x[0]);
     // and every record Lyrion credits them on: their own, and those they appear on (a drummer's sessions)
@@ -2195,16 +2213,16 @@ VIEWS.person = function (el, arg) {
         ${on("features", "stations") ? `<button class="btn ghost" data-act="trailStation" data-v="${esc(JSON.stringify({ name: p.name, bands: bands.filter(b => b.band).map(b => b.name) }))}">${icon("radio_plus")} Make it a station</button>` : ""}</div>` : ""}
       ${p.photo ? `<div class="person-ph"><img decoding="async" src="${esc(pic(p.photo, 320))}" alt="" onerror="this.parentNode.remove()"></div>` : ""}
       ${p.disambiguation ? `<p class="person-note">${esc(p.disambiguation)}</p>` : ""}
-      ${bands.some(b => b.band) ? section("Bands and groups", "Their bands", `<div class="person-bands">${gathering("small", "The squatch is pulling their records")}</div>`) : ""}
+      ${bands.some(b => b.band) ? section(T("Bands and groups"), T("Their bands"), `<div class="person-bands">${gathering("small", T("The squatch is pulling their records"))}</div>`) : ""}
       ${bands.some(b => !b.band) ? section(p.type === "Group" ? "The band" : "Bands and groups", p.type === "Group" ? "Members" : "Associated with", `<div class="assoc">${bands.filter(b => !b.band).map(b =>
-        `<a class="rel-name ${onShelves(b.name) ? "own" : ""}" href="${b.band ? artistHref(b.name) : relHref(b)}">${b.band ? `<button class="rel-play" data-act="spinBest" data-v="${esc(b.name)}" aria-label="Spin their best-known song">${icon("play")}</button>` : ""}${esc(b.name)}${b.begin || b.role ? ` <span>${[b.begin ? b.begin + (b.end ? "–" + b.end : "") : "", b.role].filter(Boolean).map(esc).join(" &middot; ")}</span>` : ""}${onShelves(b.name) ? ` <em>on your shelves</em>` : ""}</a>`).join("")}</div>`) : ""}
-      ${mine.length ? section("In the library", "On your shelves", `<div class="grid">${mine.map(x => albumCard(x[0]).replace('<div class="s">', `<div class="role">${esc(x[1].join(", "))}</div><div class="s">`)).join("")}</div>`) : ""}
-      ${rest.length ? section("Beyond the shelves", "Also worked on", `<div class="grid">${rest.map(workCard).join("")}</div>`) : ""}
-      ${p.pending ? `<p class="dim center">Asking MusicBrainz what else they worked on&hellip;</p>` : !mine.length && !rest.length ? `<p class="dim center">No other credits on MusicBrainz.</p>` : ""}`;
+        `<a class="rel-name ${onShelves(b.name) ? "own" : ""}" href="${b.band ? artistHref(b.name) : relHref(b)}">${b.band ? `<button class="rel-play" data-act="spinBest" data-v="${esc(b.name)}" aria-label="${T("Spin their best-known song")}">${icon("play")}</button>` : ""}${esc(b.name)}${b.begin || b.role ? ` <span>${[b.begin ? b.begin + (b.end ? "–" + b.end : "") : "", b.role].filter(Boolean).map(esc).join(" &middot; ")}</span>` : ""}${onShelves(b.name) ? ` <em>on your shelves</em>` : ""}</a>`).join("")}</div>`) : ""}
+      ${mine.length ? section(T("In the library"), T("On your shelves"), `<div class="grid">${mine.map(x => albumCard(x[0]).replace('<div class="s">', `<div class="role">${esc(x[1].join(", "))}</div><div class="s">`)).join("")}</div>`) : ""}
+      ${rest.length ? section(T("Beyond the shelves"), T("Also worked on"), `<div class="grid">${rest.map(workCard).join("")}</div>`) : ""}
+      ${p.pending ? `<p class="dim center">${T("Asking MusicBrainz what else they worked on&hellip;")}</p>` : !mine.length && !rest.length ? `<p class="dim center">${T("No other credits on MusicBrainz.")}</p>` : ""}`;
   }
 };
 function workCard(w) {
-  return `<a class="card q" href="${awayHref(w.artist, w.title, w.cover)}"><div class="art"><div class="noart sq" title="No cover found yet">${icon("squatch")}</div>
+  return `<a class="card q" href="${awayHref(w.artist, w.title, w.cover)}"><div class="art"><div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>
     ${w.cover ? `<img loading="lazy" decoding="async" src="${esc(pic(w.cover, 320))}" alt="" onerror="this.remove()">` : ""}</div>
     <div class="role">${esc(w.roles.join(", "))}</div><div class="t">${esc(w.title)}</div><div class="s">${esc(w.artist || "")}${w.date ? (w.artist ? " &middot; " : "") + w.date.slice(0, 4) : ""}</div></a>`;
 }
@@ -2225,7 +2243,7 @@ function trackCredits(el, id, d, sel) {
     const rows = el.querySelectorAll(sel + " .trk");
     d.tracks.forEach((t, i) => {
       const who = trackPeople(c, t, i), row = rows[i], at = row && $(".d", row); // before the length: the lengths stay in line
-      if (who.length && at) at.insertAdjacentHTML("beforebegin", `<button class="trk-who" data-act="trackWho" data-v="${esc(JSON.stringify(who))}" aria-label="Who's on it">${icon("person")}</button>`);
+      if (who.length && at) at.insertAdjacentHTML("beforebegin", `<button class="trk-who" data-act="trackWho" data-v="${esc(JSON.stringify(who))}" aria-label="${T("Who's on it")}">${icon("person")}</button>`);
     });
   }).catch(() => {});
 }
@@ -2235,8 +2253,8 @@ function soundsLike(el, id, mag) {
   api("/api/sounds-like?id=" + id).then(r => {
     const list = (r.albums || []).map(x => A.byId.get(x)).filter(Boolean), box = $(mag ? ".al-sounds" : "#al-sounds", el);
     if (!box || !el.isConnected || !list.length) return;
-    box.outerHTML = mag ? `<section class="mag-like al-sounds-sec"><div class="mag-dept">By ear</div><h2>Sounds like this</h2>${shelf(list.map(a => albumCard(a)))}</section>`
-      : section("By ear", "Sounds like this", shelf(list.map(a => albumCard(a))));
+    box.outerHTML = mag ? `<section class="mag-like al-sounds-sec"><div class="mag-dept">${T("By ear")}</div><h2>${T("Sounds like this")}</h2>${shelf(list.map(a => albumCard(a)))}</section>`
+      : section(T("By ear"), T("Sounds like this"), shelf(list.map(a => albumCard(a))));
   }).catch(() => {});
 }
 // an album's listening, from the log: how often and when (under the title), each listen (the Plays tab, or a section on
@@ -2246,58 +2264,58 @@ function albumPlays(el, id, d, sel) {
   api("/api/album-plays?id=" + id).then(r => {
     if (!el.isConnected || r.error) return;
     const len = d.tracks.length, whole = r.listens.filter(x => x.n >= len).length;
-    const day = t => new Date(t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: new Date(t * 1000).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+    const day = t => new Date(t * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric", year: new Date(t * 1000).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
     const line = !r.plays ? "Not played yet" : [`Played ${r.plays === 1 ? "once" : r.plays + " times"}`, "last " + day(r.last), whole ? `${whole === 1 ? "once" : whole === 2 ? "twice" : whole + " times"} the whole way through` : ""].filter(Boolean).join(" &middot; ");
     el.querySelectorAll(".al-heard").forEach(h => { h.innerHTML = line; });
     const rows = el.querySelectorAll(sel + " .trk");
     d.tracks.forEach((t, i) => { const n = r.tracks[trackWord(t.title)], row = rows[i], at = row && $(".trk-who", row) || (row && $(".d", row)); if (n && at && !$(".trk-n", row)) at.insertAdjacentHTML("beforebegin", `<span class="trk-n" title="Heard ${n} ${n === 1 ? "time" : "times"}">${n}&times;</span>`); });
-    const list = r.listens.length ? `<ol class="al-plays">${r.listens.map(x => `<li><b>${new Date(x.t * 1000).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", year: new Date(x.t * 1000).getFullYear() === new Date().getFullYear() ? undefined : "numeric", hour: "numeric", minute: "2-digit" })}</b>
-      <span>${esc(roomByName(x.room))}${x.who && x.who !== "household" ? " &middot; " + esc(x.who) : ""}</span><em class="${x.n >= len ? "whole" : ""}">${x.n >= len ? "The whole album" : `${x.n} of ${nn(len, "track")}`}</em></li>`).join("")}</ol>` : `<p class="dim">The listening log hasn't heard it yet.</p>`;
+    const list = r.listens.length ? `<ol class="al-plays">${r.listens.map(x => `<li><b>${new Date(x.t * 1000).toLocaleString(LOCALE, { weekday: "short", month: "short", day: "numeric", year: new Date(x.t * 1000).getFullYear() === new Date().getFullYear() ? undefined : "numeric", hour: "numeric", minute: "2-digit" })}</b>
+      <span>${esc(roomByName(x.room))}${x.who && x.who !== "household" ? " &middot; " + esc(x.who) : ""}</span><em class="${x.n >= len ? "whole" : ""}">${x.n >= len ? "The whole album" : `${x.n} of ${nn(len, "track")}`}</em></li>`).join("")}</ol>` : `<p class="dim">${T("The listening log hasn't heard it yet.")}</p>`;
     const box = $(".al-plays-box", el); if (box) box.innerHTML = list;
-    const sec = $("#al-plays", el); if (sec && r.listens.length) sec.outerHTML = section("The listening log", "Plays", list, "", "al-plays-sec");
+    const sec = $("#al-plays", el); if (sec && r.listens.length) sec.outerHTML = section(T("The listening log"), T("Plays"), list, "", "al-plays-sec");
   }).catch(() => {});
 }
 // the credits of the song playing, for Now Playing's Credits tab: its own, then the record's
 function npCredits(t) {
   const a = A.albums.find(x => norm(x[1]) === norm(t.album) && norm(x[2]) === norm(t.artist)) || A.albums.find(x => norm(x[1]) === norm(t.album));
-  if (!a) return Promise.resolve(`<p class="dim">Credits come with the records on your shelves.</p>`);
+  if (!a) return Promise.resolve(`<p class="dim">${T("Credits come with the records on your shelves.")}</p>`);
   return creditsFor(a[0]).then(c => {
-    if (!c || !c.people.length) return `<p class="dim">MusicBrainz has no credits for this record.</p>`;
+    if (!c || !c.people.length) return `<p class="dim">${T("MusicBrainz has no credits for this record.")}</p>`;
     const tn = plain(t.title), tr = c.tracks.find(x => plain(x.title) === tn);
     const own = tr ? trackPeople(c, t, -1) : [], whole = [];
     c.people.forEach(p => p.roles.forEach(r => { if (!r[1].length) whole.push([p.name, p.mbid, r[0]]); }));
     const rows = list => list.map(x => `<div class="npc"><span>${esc(x[2])}</span>${personLink({ name: x[0], mbid: x[1] })}</div>`).join("");
-    return (own.length ? `<div class="npc-h">This track</div>${rows(own)}` : "") + (whole.length ? `<div class="npc-h">The record</div>${rows(whole)}` : "") || `<p class="dim">No credits for this track.</p>`;
-  }).catch(() => `<p class="dim">MusicBrainz isn't answering.</p>`);
+    return (own.length ? `<div class="npc-h">${T("This track")}</div>${rows(own)}` : "") + (whole.length ? `<div class="npc-h">${T("The record")}</div>${rows(whole)}` : "") || `<p class="dim">${T("No credits for this track.")}</p>`;
+  }).catch(() => `<p class="dim">${T("MusicBrainz isn't answering.")}</p>`);
 }
 
 /* ───────────────────────── playlists: Lyrion's own ───────────────────────── */
 function playlistsList() { return api("/api/playlists").then(r => { A.playlists = r.playlists; return r.playlists; }); }
 function forgetPlaylists() { Array.from(A.views.keys()).filter(h => h.indexOf("#/playlist") === 0).forEach(h => { const v = A.views.get(h); if (v !== current) { v.el.remove(); A.views.delete(h); } }); }
 VIEWS.playlists = function (el) {
-  el.innerHTML = `${pageBar("Playlists", [SERVER() + "'s playlists", "&nbsp;"], `<button class="pill" data-act="plNew" aria-label="New playlist">${icon("list")}<span class="pl">New playlist</span></button>`)}<div class="gtiles"></div>`;
+  el.innerHTML = `${pageBar("Playlists", [SERVER() + "'s playlists", "&nbsp;"], `<button class="pill" data-act="plNew" aria-label="${T("New playlist")}">${icon("list")}<span class="pl">New playlist</span></button>`)}<div class="gtiles"></div>`;
   playlistsList().then(list => {
     $(".mast-line span:last-child", el).innerHTML = `${list.length} ${list.length === 1 ? "playlist" : "playlists"}`;
     $(".gtiles", el).innerHTML = list.length ? list.map(p => `<a class="gtile" href="#/playlist/${p.id}"><div class="gm">${p.arts.map(u => `<img loading="lazy" src="${esc(pic(u, 300))}" alt="" onerror="this.remove()">`).join("")}</div>
       <div class="gt"><h3>${esc(p.name.replace(/^Qobuz: /, ""))}</h3><span>${nn(p.count, "track")}${p.name.indexOf("Qobuz: ") === 0 ? " &middot; from Qobuz" : ""}</span></div></a>`).join("")
-      : `<p class="dim">No playlists yet. Make one with New playlist, save the queue as one from Now Playing, or add an album to one from its page.</p>`;
+      : `<p class="dim">${T("No playlists yet. Make one with New playlist, save the queue as one from Now Playing, or add an album to one from its page.")}</p>`;
   }).catch(() => {});
   const kept = focusSaved();
   if (kept.length) (A.heard ? Promise.resolve() : loadHeard()).then(() => {
     if (!el.isConnected) return;
     const was = A.focus;
-    el.insertAdjacentHTML("beforeend", section("Albums that fit, kept up to date", "Kept digs", `<div class="gtiles">${kept.map((f, i) => {
+    el.insertAdjacentHTML("beforeend", section(T("Albums that fit, kept up to date"), T("Kept digs"), `<div class="gtiles">${kept.map((f, i) => {
       A.focus = f.f; const list = focusList(); A.focus = was;
       const four = shuffled(list.filter(a => a[4]), seeded(f.name)).slice(0, 4);
       return `<div class="gtile focus-tile"><a href="#/albums" data-act="focusUse" data-v="${i}"><div class="gm">${four.map(a => `<img loading="lazy" src="${cover(a[4], 200)}" alt="">`).join("")}</div>
-        <div class="gt"><h3>${esc(f.name)}</h3><span>${nn(list.length, "album")}</span></div></a><button class="chip" data-act="focusMix" data-v="${i}" aria-label="Spin a mix">${icon("play")}</button></div>`;
+        <div class="gt"><h3>${esc(f.name)}</h3><span>${nn(list.length, "album")}</span></div></a><button class="chip" data-act="focusMix" data-v="${i}" aria-label="${T("Spin a mix")}">${icon("play")}</button></div>`;
     }).join("")}</div>`));
   });
 };
 VIEWS.playlist = function (el, id) {
   const known = (A.playlists || []).find(p => String(p.id) === String(id)), name = known ? known.name : "Playlist";
   el.innerHTML = `${pageBar(esc(name), ["Playlist", "&nbsp;"], `<button class="pill" data-act="playPlaylist" data-v="${id}:0">${icon("play")}<span class="pl">Spin it</span></button>
-    <button class="pill" data-act="playlistMenu" data-v="${id}" aria-label="More">${icon("more")}</button>`, true)}<div class="pltracks" data-drag="playlist:${id}"><div class="trk ph"></div><div class="trk ph"></div></div>`;
+    <button class="pill" data-act="playlistMenu" data-v="${id}" aria-label="${T("More")}">${icon("more")}</button>`, true)}<div class="pltracks" data-drag="playlist:${id}"><div class="trk ph"></div><div class="trk ph"></div></div>`;
   api("/api/playlist?id=" + encodeURIComponent(id)).then(r => {
     if (!el.isConnected) return;
     const total = r.tracks.reduce((s, t) => s + t.duration, 0);
@@ -2305,13 +2323,13 @@ VIEWS.playlist = function (el, id) {
     $(".pltracks", el).innerHTML = r.tracks.length ? r.tracks.map((t, i) => `<div class="nx plrow" data-i="${i}"><span class="grip">${icon("grip")}</span>
       <button class="nx-go" data-act="playPlaylist" data-v="${id}:${i}">${t.art ? `<img loading="lazy" src="${cover(t.art, 150)}" alt="">` : t.remote_art ? `<img loading="lazy" src="${esc(pic(t.remote_art, 160))}" alt="">` : `<span class="noimg"></span>`}
       <span><b>${esc(t.title)}</b><em>${esc(t.artist)}${t.album ? " &middot; " + esc(t.album) : ""}</em></span></button><span class="pd">${mmss(t.duration)}</span>
-      <button class="nx-x" data-act="plRemove" data-v="${id}:${i}" aria-label="Remove">${icon("close")}</button></div>`).join("") : `<p class="dim">This playlist is empty.</p>`;
+      <button class="nx-x" data-act="plRemove" data-v="${id}:${i}" aria-label="${T("Remove")}">${icon("close")}</button></div>`).join("") : `<p class="dim">${T("This playlist is empty.")}</p>`;
   }).catch(() => { $(".pltracks", el).innerHTML = `<p class="dim">${SERVER()} didn't answer.</p>`; });
 };
 function openPlaylistPicker(what) {
   playlistsList().then(list => {
     const own = list.filter(p => p.name.indexOf("Qobuz: ") !== 0);
-    openSheet(`<div data-what="${esc(what)}"><div class="kicker">Add to</div><h3>A playlist</h3><div class="rooms">
+    openSheet(`<div data-what="${esc(what)}"><div class="kicker">${T("Add to")}</div><h3>${T("A playlist")}</h3><div class="rooms">
       <button class="room-go pl-new" data-act="plPick" data-v="">${icon("list")}<span><b>New playlist&hellip;</b><em>name it next</em></span></button>
       ${own.map(p => `<button class="room-go" data-act="plPick" data-v="${p.id}">${icon("list")}<span><b>${esc(p.name)}</b><em>${nn(p.count, "track")}</em></span></button>`).join("")}</div></div>`);
   });
@@ -2328,16 +2346,16 @@ VIEWS.found = function (el) {
   const all = foundAlbums();
   el.innerHTML = `${pageBar("Found by the squatch", [nn(all.length, "album"), "added from what Soundsquatch turned up, newest first"], "", true)}
     ${all.length ? `<div class="grid found-grid">${all.map(x => albumCard(x[0]).replace(/<\/a>$/, `<div class="s fw">${esc(foundWords(x[1]))}</div></a>`)).join("")}</div>`
-      : `<p class="dim center">Nothing yet. Add a record from Discover, an artist's page or the listening log, and it shows here.</p>`}`;
+      : `<p class="dim center">${T("Nothing yet. Add a record from Discover, an artist's page or the listening log, and it shows here.")}</p>`}`;
 };
 VIEWS.missing = function (el) {
   el.innerHTML = `${pageBar("Gone from " + esc(SVC()), ["Wandered off into the woods", "the service stopped streaming them"], "", true)}<div class="hist"><div class="trk ph"></div></div>`;
   loadMissing().then(() => {
     if (!el.isConnected) return;
     $(".hist", el).innerHTML = (A.missing || []).length ? `<p class="plan-note">${esc(SVC())} stopped streaming these, so they left your favourites and the shelves. Often the same record is still there in another edition.</p>` + A.missing.map(x =>
-      `<div class="hrow rm"><span class="ht">${new Date(x.gone * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+      `<div class="hrow rm"><span class="ht">${new Date(x.gone * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" })}</span>
         ${x.art ? `<img loading="lazy" src="${cover(x.art, 150)}" alt="" onerror="this.outerHTML='<span class=noimg></span>'">` : `<span class="noimg"></span>`}<span class="hw"><b>${esc(x.title)}</b><em>${esc(x.artist)}${x.year ? " &middot; " + x.year : ""}</em></span>
-        <span class="gone-acts"><button class="pill" data-act="repairFind" data-v="${esc(x.k)}">Find it</button><button class="pill ghost" data-act="repairDrop" data-v="${esc(x.k)}">Drop it</button></span></div>`).join("") : `<p class="dim center">Nothing has gone missing.</p>`;
+        <span class="gone-acts"><button class="pill" data-act="repairFind" data-v="${esc(x.k)}">${T("Find it")}</button><button class="pill ghost" data-act="repairDrop" data-v="${esc(x.k)}">${T("Drop it")}</button></span></div>`).join("") : `<p class="dim center">${T("Nothing has gone missing.")}</p>`;
   });
 };
 VIEWS.removed = function (el) {
@@ -2346,11 +2364,11 @@ VIEWS.removed = function (el) {
     if (!el.isConnected) return;
     $(".hist", el).innerHTML = r.removals.length ? r.removals.map(x => {
       const what = [x.qobuz ? `${SVC()} favourite` : "", x.files ? `${x.files} ${x.files === 1 ? "file" : "files"} in music-removed` : ""].filter(Boolean).join(" &middot; ");
-      return `<div class="hrow rm"><span class="ht">${new Date(x.at * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+      return `<div class="hrow rm"><span class="ht">${new Date(x.at * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" })}</span>
         ${x.art ? `<img loading="lazy" src="${cover(x.art, 150)}" alt="">` : `<span class="noimg"></span>`}<span class="hw"><b>${esc(x.album)}</b><em>${esc(x.artist)} &middot; ${what || "nothing held"}</em></span>
-        ${x.restored ? `<span class="ho">back on the shelves</span>` : `<button class="pill" data-act="restore" data-v="${x.id}">Put back</button>`}</div>`;
-    }).join("") : `<p class="dim center">Nothing has been removed.</p>`;
-  }).catch(() => { $(".hist", el).innerHTML = `<p class="dim center">The server didn't answer.</p>`; });
+        ${x.restored ? `<span class="ho">${T("back on the shelves")}</span>` : `<button class="pill" data-act="restore" data-v="${x.id}">${T("Put back")}</button>`}</div>`;
+    }).join("") : `<p class="dim center">${T("Nothing has been removed.")}</p>`;
+  }).catch(() => { $(".hist", el).innerHTML = `<p class="dim center">${T("The server didn't answer.")}</p>`; });
 };
 
 /* ───────────────────────── settings ─────────────────────────
@@ -2379,7 +2397,7 @@ const PLUGINS = [["qobuz", "Qobuz", "Qobuz's releases and similar artists on art
   ["lbf", "ListenBrainz Fresh Releases", "fresh releases for you on Discover, your artists first", true],
   ["pfr", "Pitchfork Reviews", "Pitchfork's Best New Music on Discover", true]];
 // a Lyrion that asks for a password: its username and password, under its address (the password is never sent back)
-const loginFields = c => `<div class="conn-login"><input data-conn="lms_user" value="${esc(c.connections.lms_user || "")}" placeholder="Lyrion username" autocomplete="off" autocapitalize="off" spellcheck="false">
+const loginFields = c => `<div class="conn-login"><input data-conn="lms_user" value="${esc(c.connections.lms_user || "")}" placeholder="${T("Lyrion username")}" autocomplete="off" autocapitalize="off" spellcheck="false">
   <input data-conn="lms_password" type="password" value="" placeholder="${c.lms_password_set ? "password (unchanged)" : "password"}" autocomplete="off"></div>`;
 const PLUGIN_FOR = { archive: "ArchiveLMA", stations: "Don't Stop the Music and LastMix" };
 /* Discover's order: each look its own until the house drags one into Settings' list, then both follow it (each skipping
@@ -2399,9 +2417,9 @@ const DISC = [["cover", "Cover stories"], ["stations", "Stations"], ["because", 
 const toggle = (act, v, isOn, label, note) => `<button class="set-row toggle ${isOn ? "on" : ""}" data-act="${act}" data-v="${v}"><span><b>${label}</b>${note ? `<em>${note}</em>` : ""}</span><i class="sw"></i></button>`;
 VIEWS.settings = function (el, arg) {
   if (SET_TABS.some(t => t[0] === arg)) device.set("settab", arg);
-  el.innerHTML = `${pageBar("Settings", ["For the house", "and this device"])}<div class="settings"><p class="dim">Asking the server&hellip;</p></div>`;
+  el.innerHTML = `${pageBar("Settings", ["For the house", "and this device"])}<div class="settings"><p class="dim">${T("Asking the server&hellip;")}</p></div>`;
   // the rooms as Lyrion has them now: a player added since this screen opened is listed too
-  Promise.all([api("/api/settings"), lms("", ["players", 0, 50]).then(r => { A.rooms = (r.players_loop || []).filter(p => p.connected); }).catch(() => {})]).then(r => { A.cfg = r[0]; drawSettings(el); if (arg === "house") { const pl = $("#set-plugins", el); if (pl) pl.scrollIntoView(); } }).catch(() => { $(".settings", el).innerHTML = `<p class="dim">The server isn't answering.</p>`; });
+  Promise.all([api("/api/settings"), lms("", ["players", 0, 50]).then(r => { A.rooms = (r.players_loop || []).filter(p => p.connected); }).catch(() => {})]).then(r => { A.cfg = r[0]; drawSettings(el); if (arg === "house") { const pl = $("#set-plugins", el); if (pl) pl.scrollIntoView(); } }).catch(() => { $(".settings", el).innerHTML = `<p class="dim">${T("The server isn't answering.")}</p>`; });
 };
 // the house's Discogs collection: connected (whose, how many, when read) or how to connect it
 // the turntable's listener: whether it's sending, what it knows of the house's files, where songs are kept; and, on
@@ -2412,31 +2430,31 @@ function ttRow(c) {
   return `<div class="set-field conn" data-k="turntable"><span><b>The turntable</b><em>a listener on the amplifier's record-out (a Pi sending to port ${t.port}; see the README) names what the record player plays: ${t.indexing ? `fingerprinting the house's files, ${t.indexing[0]} of ${t.indexing[1]}` : `${(t.indexed || 0).toLocaleString()} of the house's songs fingerprinted`}, then Shazam.
     ${t.lid ? `The lid: ${esc(t.lid)}.` : "No lid sensor: everything heard is taken for a record."} ${t.room ? `It's in ${esc(roomName(t.room))}.` : ""}
     ${c.features.turntable_capture ? `Each side is kept, cut into tagged songs, in ${esc(t.capture)}.` : ""} ${(t.fields || []).length ? `Plays go to Discogs (${esc(t.fields.join(", "))}).` : "Add Plays and Last played fields to your Discogs collection to have plays written there."}</em></span>
-    <span class="conn-now">${now}<button class="pill" data-act="connEdit">Change</button></span>
-    <input data-tt-lid type="text" value="${esc(t.lid || "")}" placeholder="the lid's sensor in Home Assistant, e.g. binary_sensor.turntable_lid" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-    <select data-tt-room><option value="">The room it's in (where its own speakers are)</option>${(A.rooms || []).filter(p => p.modelname !== "Group").map(p => `<option value="${esc(p.playerid)}" ${p.playerid === t.room ? "selected" : ""}>${esc(roomName(p.playerid))}</option>`).join("")}</select>
-    <p class="plan-note">The lid: a door or contact sensor on the turntable's lid (on while it's open). With none, whatever the amplifier plays is taken for a record. The room: so the room pickers can say the turntable is playing there.</p>
-    <div class="acts"><button class="btn" data-act="ttSave">Save</button></div></div>`;
+    <span class="conn-now">${now}<button class="pill" data-act="connEdit">${T("Change")}</button></span>
+    <input data-tt-lid type="text" value="${esc(t.lid || "")}" placeholder="${T("the lid's sensor in Home Assistant, e.g. binary_sensor.turntable_lid")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <select data-tt-room><option value="">${T("The room it's in (where its own speakers are)")}</option>${(A.rooms || []).filter(p => p.modelname !== "Group").map(p => `<option value="${esc(p.playerid)}" ${p.playerid === t.room ? "selected" : ""}>${esc(roomName(p.playerid))}</option>`).join("")}</select>
+    <p class="plan-note">${T("The lid: a door or contact sensor on the turntable's lid (on while it's open). With none, whatever the amplifier plays is taken for a record. The room: so the room pickers can say the turntable is playing there.")}</p>
+    <div class="acts"><button class="btn" data-act="ttSave">${T("Save")}</button></div></div>`;
 }
 function discogsRow(c) {
   const d = c.discogs || {};
   const now = d.set ? (d.error ? `<span class="check bad">${esc(d.error)}</span>` : d.user ? `<span class="check good">${esc(d.user)}'s collection: ${nn(d.records, "record")}</span>` : `<span class="check">reading the collection&hellip;</span>`) : `<span class="check bad">not connected</span>`;
-  return `<div class="set-field conn" data-k="discogs"><span><b>Discogs</b><em>your vinyl (and CDs) beside the digital albums: each matched to its album here, the rest listed as records you have only on vinyl. Read once a day. When the turntable plays a record, its Plays and Last played fields are written (add custom fields of those names to your collection on Discogs)</em></span>
+  return `<div class="set-field conn" data-k="discogs"><span><b>Discogs</b><em>${T("your vinyl (and CDs) beside the digital albums: each matched to its album here, the rest listed as records you have only on vinyl. Read once a day. When the turntable plays a record, its Plays and Last played fields are written (add custom fields of those names to your collection on Discogs)")}</em></span>
     <span class="conn-now">${now}<button class="pill" data-act="connEdit">${d.set ? "Change" : "Connect"}</button></span>
     <input data-discogs type="password" placeholder="${d.set ? "a new token (leave empty to disconnect)" : "your Discogs token"}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-    <p class="plan-note">On discogs.com: Settings, Developers, then Generate new token. Copy it here.</p>
-    <div class="acts"><button class="btn" data-act="discogsSave">Save and read the collection</button></div></div>`;
+    <p class="plan-note">${T("On discogs.com: Settings, Developers, then Generate new token. Copy it here.")}</p>
+    <div class="acts"><button class="btn" data-act="discogsSave">${T("Save and read the collection")}</button></div></div>`;
 }
 function scrobbleRow(c) {
   const s = c.scrobble || {};
   const ago = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
   const now = s.on ? (s.error ? `<span class="check bad">${esc(s.error)}</span>` : `<span class="check good">${s.sent.toLocaleString()} sent${s.last ? ", the last " + ago(s.last) : ""}</span>`) : `<span class="check bad">not connected</span>`;
-  return `<div class="set-field conn" data-k="scrobble"><span><b>Scrobbles</b><em>each play heard to the end (half the track, or four minutes) sent to a scrobble server, for its charts and history: your own (Maloja, Koito) or ListenBrainz. The first time, everything the listening log already holds goes too</em></span>
+  return `<div class="set-field conn" data-k="scrobble"><span><b>Scrobbles</b><em>${T("each play heard to the end (half the track, or four minutes) sent to a scrobble server, for its charts and history: your own (Maloja, Koito) or ListenBrainz. The first time, everything the listening log already holds goes too")}</em></span>
     <span class="conn-now">${now}<button class="pill" data-act="connEdit">${s.on ? "Change" : "Connect"}</button></span>
-    <input data-scrobble-url type="url" value="${esc(s.url || "")}" placeholder="the server's ListenBrainz address (empty to disconnect)" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <input data-scrobble-url type="url" value="${esc(s.url || "")}" placeholder="${T("the server's ListenBrainz address (empty to disconnect)")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
     <input data-scrobble-token type="password" placeholder="${s.set ? "a new token (leave empty to keep it)" : "its token for Soundsquatch"}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-    <p class="plan-note">Maloja: its address followed by /apis/listenbrainz, and an API key from its admin page. ListenBrainz: https://api.listenbrainz.org and the token on your settings page there.</p>
-    <div class="acts"><button class="btn" data-act="scrobbleSave">Save and send</button></div></div>`;
+    <p class="plan-note">${T("Maloja: its address followed by /apis/listenbrainz, and an API key from its admin page. ListenBrainz: https://api.listenbrainz.org and the token on your settings page there.")}</p>
+    <div class="acts"><button class="btn" data-act="scrobbleSave">${T("Save and send")}</button></div></div>`;
 }
 // Settings in four tabs, the one last used kept on each device; a new version is announced above them all
 const SET_TABS = [["device", "This device"], ["discover", "Discover"], ["house", "House"], ["help", "Help"]];
@@ -2448,80 +2466,80 @@ const DISC_LYRION = ["a1001", "kexp", "sounds", "listenlater", "lbfresh", "pitch
 const discOffered = k => !(isMA() && DISC_LYRION.indexOf(k) >= 0);
 function discList(c) {
   const name = k => (DISC.find(d => d[0] === k) || [k, k])[1];
-  return `<p class="plan-note">Drag a section by its grip to move it; its switch shows or hides it. Both looks, Classic and Magazine, follow this order; the cover stories always open the page.</p>
+  return `<p class="plan-note">${T("Drag a section by its grip to move it; its switch shows or hides it. Both looks, Classic and Magazine, follow this order; the cover stories always open the page.")}</p>
     <div class="disc-list">${toggle("setDisc", "cover", c.discover.cover, name("cover"), "always at the top")}
-    ${discOrder(magOn()).filter(discOffered).map(k => `<div class="dord" data-k="${k}"><span class="dgrip" aria-label="Move">${icon("grip")}</span>${toggle("setDisc", k, c.discover[k], name(k))}</div>`).join("")}</div>
-    ${(c.discover_order || []).length ? `<div class="acts"><button class="pill" data-act="discReset">Back to each look's own order</button></div>` : ""}`;
+    ${discOrder(magOn()).filter(discOffered).map(k => `<div class="dord" data-k="${k}"><span class="dgrip" aria-label="${T("Move")}">${icon("grip")}</span>${toggle("setDisc", k, c.discover[k], name(k))}</div>`).join("")}</div>
+    ${(c.discover_order || []).length ? `<div class="acts"><button class="pill" data-act="discReset">${T("Back to each look's own order")}</button></div>` : ""}`;
 }
 function drawSettings(el) {
   const c = A.cfg, ok = t => /^(Lyrion |Music Assistant |connected|found|a player|made when)/.test(t || "");
   const rooms = A.rooms, start = device.get("room", ""); // a group (Lyrion's Groups plugin) too: some houses play in one most of the time
   $(".settings", el).innerHTML = `
-    ${c.update ? section("A new version", "Soundsquatch " + esc(c.update.version), `<div class="set-row update"><span><b>It's out</b><em>to update, on the machine it runs on, in its folder: <code>docker compose pull &amp;&amp; docker compose up -d</code>. Everything kept in ./data stays.</em></span><a class="pill" href="${esc(c.update.url)}" target="_blank" rel="noopener">What's new</a></div>`) : ""}
+    ${c.update ? section(T("A new version"), T("Soundsquatch ") + esc(c.update.version), `<div class="set-row update"><span><b>It's out</b><em>${T("to update, on the machine it runs on, in its folder:")} <code>${T("docker compose pull &amp;&amp; docker compose up -d")}</code>${T(". Everything kept in ./data stays.")}</em></span><a class="pill" href="${esc(c.update.url)}" target="_blank" rel="noopener">${T("What's new")}</a></div>`) : ""}
     <div class="seg set-tabs">${SET_TABS.map(t => `<button class="${t[0] === setTab() ? "on" : ""}" data-act="setTab" data-v="${t[0]}">${t[1]}</button>`).join("")}</div>
-    ${inTab("house", section("For every screen in the house", "Features", FEATS.filter(f => !(isMA() && MA_NOT.indexOf(f[0]) >= 0)).filter(f => (f[0] !== "prefer_captured" || on("features", "turntable_capture") || A.albums.some(capSticker)) && (f[0] !== "capture_level" || on("features", "turntable_capture"))).map(f => NEEDS[f[0]] && !has(NEEDS[f[0]])
+    ${inTab("house", section(T("For every screen in the house"), T("Features"), FEATS.filter(f => !(isMA() && MA_NOT.indexOf(f[0]) >= 0)).filter(f => (f[0] !== "prefer_captured" || on("features", "turntable_capture") || A.albums.some(capSticker)) && (f[0] !== "capture_level" || on("features", "turntable_capture"))).map(f => NEEDS[f[0]] && !has(NEEDS[f[0]])
       ? `<div class="set-row toggle missing"><span><b>${f[1]}</b><em>needs the ${PLUGIN_FOR[f[0]]} plugin in Lyrion</em></span><i class="sw"></i></div>`
       : toggle("setFeat", f[0], c.features[f[0]], f[1], f[2])).join("")))}
-    ${inTab("house", section("For every screen in the house", "Rooms", rooms.map(p => { const r = c.rooms[p.playerid] || {};
-        return `<div class="set-row"><span><b>${esc(roomName(p.playerid))}</b><em>${r.name ? esc(p.name) + " in " + SERVER() : "as " + SERVER() + " names it"}${r.fixed ? " &middot; volume set on the device" : ""}</em></span><button class="pill" data-act="roomEdit" data-v="${p.playerid}">Change</button></div>`; }).join("") || `<p class="dim">No players are connected to Lyrion.</p>`))}
-    ${inTab("discover", section("For every screen in the house", "Discover", discList(c)))}
+    ${inTab("house", section(T("For every screen in the house"), T("Rooms"), rooms.map(p => { const r = c.rooms[p.playerid] || {};
+        return `<div class="set-row"><span><b>${esc(roomName(p.playerid))}</b><em>${r.name ? esc(p.name) + " in " + SERVER() : "as " + SERVER() + " names it"}${r.fixed ? " &middot; volume set on the device" : ""}</em></span><button class="pill" data-act="roomEdit" data-v="${p.playerid}">${T("Change")}</button></div>`; }).join("") || `<p class="dim">${T("No players are connected to Lyrion.")}</p>`))}
+    ${inTab("discover", section(T("For every screen in the house"), T("Discover"), discList(c)))}
     ${inTab("house", `<div id="set-bans"></div>`)}
-    ${inTab("help", section("For every screen in the house", "Backups", `<p class="plan-note">Each night Soundsquatch keeps a copy of what it can't fetch again (ratings, stations, the never-play list, removals and settings); the last two weeks of them stay on the server.</p>
+    ${inTab("help", section(T("For every screen in the house"), T("Backups"), `<p class="plan-note">${T("Each night Soundsquatch keeps a copy of what it can't fetch again (ratings, stations, the never-play list, removals and settings); the last two weeks of them stay on the server.")}</p>
       <div class="set-row"><span><b>Last copy</b><em id="bk-last">&hellip;</em></span><a class="pill" href="${R("/api/backup")}" download>${icon("share")}<span class="pl">Download one now</span></a></div>
-      <div class="set-row"><span><b>Restore</b><em>from a downloaded copy: what it holds replaces what is here (removals are added to)</em></span><label class="pill bk-restore">Choose a file<input type="file" accept=".json,application/json" hidden></label></div>`))}
-    ${inTab("device", section("This device only", "This device", `
-      <div class="set-row"><span><b>Starts in</b><em>the room this screen controls when it opens</em></span><select id="set-room"><option value="">the last one used</option>${rooms.map(p => `<option value="${p.playerid}" ${p.playerid === start ? "selected" : ""}>${esc(roomName(p.playerid))}</option>`).join("")}</select></div>
-      <div class="set-row"><span><b>Text size</b><em>everything larger or smaller on this screen</em></span><div class="seg">${[[0.9, "Smaller"], [1, "Normal"], [1.1, "Larger"], [1.2, "Largest"]].map(z => `<button class="${z[0] === device.get("zoom", 1) ? "on" : ""}" data-act="setZoom" data-v="${z[0]}">${z[1]}</button>`).join("")}</div></div>
+      <div class="set-row"><span><b>Restore</b><em>${T("from a downloaded copy: what it holds replaces what is here (removals are added to)")}</em></span><label class="pill bk-restore">${T("Choose a file")}<input type="file" accept=".json,application/json" hidden></label></div>`))}
+    ${inTab("device", section(T("This device only"), T("This device"), `
+      <div class="set-row"><span><b>Starts in</b><em>${T("the room this screen controls when it opens")}</em></span><select id="set-room"><option value="">${T("the last one used")}</option>${rooms.map(p => `<option value="${p.playerid}" ${p.playerid === start ? "selected" : ""}>${esc(roomName(p.playerid))}</option>`).join("")}</select></div>
+      <div class="set-row"><span><b>Text size</b><em>${T("everything larger or smaller on this screen")}</em></span><div class="seg">${[[0.9, "Smaller"], [1, "Normal"], [1.1, "Larger"], [1.2, "Largest"]].map(z => `<button class="${z[0] === device.get("zoom", 1) ? "on" : ""}" data-act="setZoom" data-v="${z[0]}">${z[1]}</button>`).join("")}</div></div>
       ${toggle("setDev", "lite", device.get("lite", false), "Lighter drawing", "no frosted glass or big blurs: smoother on a modest machine")}
       ${toggle("setDev", "still", device.get("still", false), "Reduce motion", "no slow zooms or shimmer, and the cover stories don't turn by themselves")}
-      <div class="set-row"><span><b>Look</b><em>Classic, or set like a printed music magazine</em></span><div class="seg">${[["classic", "Classic"], ["magazine", "Magazine"]].map(l => `<button class="${(magOn() ? "magazine" : "classic") === l[0] ? "on" : ""}" data-act="setLook" data-v="${l[0]}">${l[1]}</button>`).join("")}</div></div>
+      <div class="set-row"><span><b>Look</b><em>${T("Classic, or set like a printed music magazine")}</em></span><div class="seg">${[["classic", "Classic"], ["magazine", "Magazine"]].map(l => `<button class="${(magOn() ? "magazine" : "classic") === l[0] ? "on" : ""}" data-act="setLook" data-v="${l[0]}">${l[1]}</button>`).join("")}</div></div>
       ${toggle("setOsk", "", oskOn(), "On-screen keyboard", "for a screen without a keyboard of its own, such as one on a wall")}
       ${document.documentElement.classList.contains("wall") ? toggle("setNpViz", "", npVizOn(), "Now Playing visual", "the record turning, its tonearm crossing the side, and the side as a timeline, in Now Playing's empty space") : ""}`))}
-    ${isMA() ? "" : inTab("house", section("For every screen in the house", "Lyrion's own settings", lyrionLinks()))}
-    ${inTab("house", section("For every screen in the house", "Connections", `${CONN.map(k => { const good = !!c.checks[k[3]];
+    ${isMA() ? "" : inTab("house", section(T("For every screen in the house"), T("Lyrion's own settings"), lyrionLinks()))}
+    ${inTab("house", section(T("For every screen in the house"), T("Connections"), `${CONN.map(k => { const good = !!c.checks[k[3]];
         return `<div class="set-field conn ${good ? "" : "open"}" data-k="${k[0]}"><span><b>${k[1]}</b><em>${k[2]}</em></span>
-        <span class="conn-now"><span class="check ${good ? "good" : "bad"}">${esc(c.checks[k[0]] || "")}</span><button class="pill" data-act="connEdit">Change</button></span>
+        <span class="conn-now"><span class="check ${good ? "good" : "bad"}">${esc(c.checks[k[0]] || "")}</span><button class="pill" data-act="connEdit">${T("Change")}</button></span>
         <input data-conn="${k[0]}" value="${esc(c.connections[k[0]] || "")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
         ${k[0] === "lms_url" && (c.checks.lms_auth || c.connections.lms_user) ? loginFields(c) : ""}
         ${k[0] === "ma_url" ? `<input data-ma-token type="password" placeholder="${c.ma_token_set ? "its token (unchanged)" : "its long-lived token"}" autocomplete="off">` : ""}
         </div>`; }).join("")}
       ${isMA() ? "" : `<div class="set-field found"><span><b>Found by itself</b><em>nothing to set</em></span><span class="set-value">Music in ${esc(c.checks.music_dirs || "")} (Lyrion's own folders); removed albums go to ${esc(c.checks.removed_dir || "")}.${c.have && c.have.language && c.have.language !== "EN" ? ` Lyrion speaks ${esc(c.have.language)}: keeping and removing Qobuz albums need it set to English.` : ""}</span></div>`}
-      <div class="acts conn-save"><button class="btn" data-act="saveConn">Save and check</button></div>`))}
-    ${inTab("house", section("For every screen in the house", "Your records", discogsRow(c) + ttRow(c) + scrobbleRow(c)))}
-    ${isMA() ? "" : inTab("house", section("What Lyrion adds", "Lyrion's plugins <span id=\"set-plugins\"></span>", `<p class="plan-note">Soundsquatch needs only Lyrion. Each of these plugins adds to it, and is found by itself; what one would add is left out while it isn't there. Install them from Lyrion's own Settings, under Manage Plugins.</p>
+      <div class="acts conn-save"><button class="btn" data-act="saveConn">${T("Save and check")}</button></div>`))}
+    ${inTab("house", section(T("For every screen in the house"), T("Your records"), discogsRow(c) + ttRow(c) + scrobbleRow(c)))}
+    ${isMA() ? "" : inTab("house", section(T("What Lyrion adds"), T("Lyrion's plugins <span id=\"set-plugins\"></span>"), `<p class="plan-note">${T("Soundsquatch needs only Lyrion. Each of these plugins adds to it, and is found by itself; what one would add is left out while it isn't there. Install them from Lyrion's own Settings, under Manage Plugins.")}</p>
       ${PLUGINS.map(x => `<div class="set-row plugin ${has(x[0]) ? "" : "absent"}"><span><b>${esc(x[1])}</b><em>${x[2]}</em></span><span class="check ${has(x[0]) ? "good" : "bad"}">${has(x[0]) ? "installed" : "not installed"}</span></div>`).join("")}`))}
-    ${inTab("house", section("For every screen in the house", "PIN", `<div class="set-row"><span><b>${c.pin ? "A PIN is set" : "No PIN"}</b><em>${c.pin ? "settings and changes to music files ask for it, once on each device" : "anyone on the network can change settings and music files"}</em></span><button class="pill" data-act="pinEdit">${c.pin ? "Change" : "Set one"}</button></div>`))}
-    ${inTab("help", section("When something's wrong", "Diagnostics", `<div class="set-row"><span><b>A report for the forum thread</b><em>versions, what was found, the last errors; no names, addresses or listening</em></span><button class="pill" data-act="diagnostics">Show it</button></div>
-      <div class="set-row"><span><b>MusicBrainz use</b><em>how often this house asks MusicBrainz, day by day, and what for</em></span><button class="pill" data-act="mbStats">Show it</button></div>`))}
+    ${inTab("house", section(T("For every screen in the house"), T("PIN"), `<div class="set-row"><span><b>${c.pin ? "A PIN is set" : "No PIN"}</b><em>${c.pin ? "settings and changes to music files ask for it, once on each device" : "anyone on the network can change settings and music files"}</em></span><button class="pill" data-act="pinEdit">${c.pin ? "Change" : "Set one"}</button></div>`))}
+    ${inTab("help", section(T("When something's wrong"), T("Diagnostics"), `<div class="set-row"><span><b>${T("A report for the forum thread")}</b><em>${T("versions, what was found, the last errors; no names, addresses or listening")}</em></span><button class="pill" data-act="diagnostics">${T("Show it")}</button></div>
+      <div class="set-row"><span><b>MusicBrainz use</b><em>${T("how often this house asks MusicBrainz, day by day, and what for")}</em></span><button class="pill" data-act="mbStats">${T("Show it")}</button></div>`))}
     <p class="dim center set-foot">Soundsquatch ${esc(c.version || "")} &middot; settings for the house are saved on the server; this device's are saved in this browser.</p>
-    <p class="dim center set-foot"><a href="https://www.buymeacoffee.com/mryeti" target="_blank" rel="noopener">Buy the sasquatch a beer</a></p>
-    <p class="dim center set-foot">Artists' and albums' stories, credits and labels come largely from MusicBrainz, run by the non-profit MetaBrainz Foundation: <a href="https://metabrainz.org/donate" target="_blank" rel="noopener">donate to MetaBrainz</a></p>`;
+    <p class="dim center set-foot"><a href="https://www.buymeacoffee.com/mryeti" target="_blank" rel="noopener">${T("Buy the sasquatch a beer")}</a></p>
+    <p class="dim center set-foot">${T("Artists' and albums' stories, credits and labels come largely from MusicBrainz, run by the non-profit MetaBrainz Foundation:")} <a href="https://metabrainz.org/donate" target="_blank" rel="noopener">${T("donate to MetaBrainz")}</a></p>`;
   $(".settings", el).classList.toggle("editing", !!el.querySelector(".conn.open"));
   $(".settings", el).setAttribute("data-on", setTab());
-  api("/api/backups").then(b => { const e = $("#bk-last", el); if (e) e.textContent = b.last ? new Date(b.last * 1000).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + ` · ${b.files.length} kept` : "none yet (the first is made tonight)"; }).catch(() => {});
+  api("/api/backups").then(b => { const e = $("#bk-last", el); if (e) e.textContent = b.last ? new Date(b.last * 1000).toLocaleString(LOCALE, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + ` · ${b.files.length} kept` : "none yet (the first is made tonight)"; }).catch(() => {});
   const file = $(".bk-restore input", el);
   if (file) file.addEventListener("change", () => {
     const f = file.files[0]; if (!f) return;
     if (!confirm(`Restore from ${f.name}? What it holds replaces what is here now.`)) { file.value = ""; return; }
     const rd = new FileReader();
-    rd.onload = () => { let data; try { data = JSON.parse(rd.result); } catch (e) { return toast("That isn't a Soundsquatch backup"); }
-      api("/api/import", data).then(r => { if (r.error) return toast(r.error); toast(`Restored: ${r.marks} marks, ${r.stations} stations, ${r.bans} never-plays`); loadMarks(); loadStations().catch(() => {}); VIEWS.settings(current.el); }).catch(() => toast("The server didn't take it")); };
+    rd.onload = () => { let data; try { data = JSON.parse(rd.result); } catch (e) { return toast(T("That isn't a Soundsquatch backup")); }
+      api("/api/import", data).then(r => { if (r.error) return toast(r.error); toast(`Restored: ${r.marks} marks, ${r.stations} stations, ${r.bans} never-plays`); loadMarks(); loadStations().catch(() => {}); VIEWS.settings(current.el); }).catch(() => toast(T("The server didn't take it"))); };
     rd.readAsText(f);
   });
   api("/api/bans").then(r => {
     const box = $("#set-bans", el); if (!box) return;
-    const row = b => `<span class="ban"><span>${icon("ban")} ${esc(b.label)}</span><button data-act="banLift" data-v="${esc(b.key)}" data-kind="${b.kind}" aria-label="Lift">${icon("close")}</button></span>`;
+    const row = b => `<span class="ban"><span>${icon("ban")} ${esc(b.label)}</span><button data-act="banLift" data-v="${esc(b.key)}" data-kind="${b.kind}" aria-label="${T("Lift")}">${icon("close")}</button></span>`;
     const arts = r.bans.filter(b => b.kind === "artist"), tracks = r.bans.filter(b => b.kind === "track");
     box.outerHTML = section("For every screen in the house", `Never play <span class="count-inline">${r.bans.length}</span>`,
-      `<p class="plan-note">Kept out of whatever the radio and the stations bring; music you put on yourself plays whole. Ban from Now Playing or a track's menu; lift here.</p>
-      ${arts.length ? `<div class="kicker ban-h">Artists</div><div class="bans">${arts.map(row).join("")}</div>` : ""}${tracks.length ? `<div class="kicker ban-h">Tracks</div><div class="bans">${tracks.map(row).join("")}</div>` : ""}`);
+      `<p class="plan-note">${T("Kept out of whatever the radio and the stations bring; music you put on yourself plays whole. Ban from Now Playing or a track's menu; lift here.")}</p>
+      ${arts.length ? `<div class="kicker ban-h">${T("Artists")}</div><div class="bans">${arts.map(row).join("")}</div>` : ""}${tracks.length ? `<div class="kicker ban-h">${T("Tracks")}</div><div class="bans">${tracks.map(row).join("")}</div>` : ""}`);
   }).catch(() => {});
   $("#set-room", el).addEventListener("change", e => { device.set("room", e.target.value); toast(e.target.value ? `This screen starts in ${roomName(e.target.value)}` : "This screen starts in the last room used"); });
 }
 function saveSettings(change, words) {
   return api("/api/settings", change).then(r => { A.cfg = r; if (current && current.kind === "settings") drawSettings(current.el); toast(words || "Saved");
     Array.from(A.views.keys()).forEach(h => { const v = A.views.get(h); if (v !== current) { v.el.remove(); A.views.delete(h); } }); applyHouse(); })
-    .catch(() => toast("The server didn't save it"));
+    .catch(() => toast(T("The server didn't save it")));
 }
 // what the house's settings change outside the pages that ask: the History tab, the Archive's shelf
 function applyHouse() {
@@ -2551,12 +2569,12 @@ VIEWS.history = function (el) {
     const through = plays.filter(x => x.outcome === "finished").length;
     $(".mast-acts", el).insertAdjacentHTML("afterbegin", plays.length ? `<span class="mast-stat"><b>${plays.length}</b> plays &middot; ${Math.round(through / plays.length * 100)}% heard through</span>` : "");
     if (plays.length) $(".hist", el).insertAdjacentHTML("beforebegin", histStats(plays));
-    const time = t => new Date(t * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    const time = t => new Date(t * 1000).toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" });
     const row = x => {
       const early = x.outcome === "skipped" && x.played < 45, href = x.album_id ? albumHref(x.album_id) : artistHref(splitArtist(x.artist));
       return `<a class="hrow ${early ? "skip" : ""}" href="${href}"><span class="ht">${time(x.t)}</span>
         ${x.art ? `<img loading="lazy" src="${cover(x.art, 150)}" alt="">` : `<span class="noimg"></span>`}<span class="hw"><b>${esc(x.title)}</b><em>${esc(x.artist)}${x.album ? " &middot; " + esc(x.album) : ""}</em></span>
-        ${x.url ? `<button class="pill keep-log" data-act="keepLog" data-v="${esc(x.url)}" data-cover="${esc(/^https?:/.test(x.art || "") ? x.art : "")}" data-k="${esc(norm(x.artist + "|" + x.album))}" aria-label="Add to the library">${icon("plus")}<span class="pl">Add to library</span></button>` : ""}
+        ${x.url ? `<button class="pill keep-log" data-act="keepLog" data-v="${esc(x.url)}" data-cover="${esc(/^https?:/.test(x.art || "") ? x.art : "")}" data-k="${esc(norm(x.artist + "|" + x.album))}" aria-label="${T("Add to the library")}">${icon("plus")}<span class="pl">Add to library</span></button>` : ""}
         <span class="hr">${esc(roomByName(x.room))}${x.who && x.who !== "household" ? " &middot; " + esc(x.who) : ""}</span><span class="ho">${early ? "skipped at " + mmss(x.played) : x.library || x.album_id ? "" : "beyond the shelves"}</span></a>`;
     };
     // an album listened to: four or more of its tracks one after another in the same room is one row (opened, its tracks)
@@ -2572,7 +2590,7 @@ VIEWS.history = function (el) {
       return `<div class="hgrp" data-album="${x.album_id || ""}" data-n="${count}"><a class="hrow halb" href="${href}"><span class="ht">${time(first.t)}</span>
         ${x.art ? `<img loading="lazy" src="${cover(x.art, 150)}" alt="">` : `<span class="noimg"></span>`}<span class="hw"><b>${esc(x.album)}</b><em>${esc(x.artist)}</em></span>
         <span class="hr">${esc(roomByName(x.room))}${x.who && x.who !== "household" ? " &middot; " + esc(x.who) : ""}</span><span class="ho hg-n">${nn(count, "track")}</span></a>
-        <button class="hg-open" data-act="histOpen" aria-label="Its tracks">${icon("more")}</button><div class="hg-list" hidden>${g.list.map(row).join("")}</div></div>`;
+        <button class="hg-open" data-act="histOpen" aria-label="${T("Its tracks")}">${icon("more")}</button><div class="hg-list" hidden>${g.list.map(row).join("")}</div></div>`;
     };
     let day = "";
     $(".hist", el).innerHTML = plays.length ? items.map(g => {
@@ -2584,7 +2602,7 @@ VIEWS.history = function (el) {
       if (!g.dataset.album) return;
       albumData(g.dataset.album).then(d => { if (d.tracks && d.tracks.length && +g.dataset.n >= d.tracks.length) $(".hg-n", g).textContent = "The whole album"; else if (d.tracks) $(".hg-n", g).textContent = `${g.dataset.n} of ${nn(d.tracks.length, "track")}`; }).catch(() => {});
     });
-  }).catch(() => { $(".hist", el).innerHTML = `<p class="dim center">The listening log isn't answering.</p>`; });
+  }).catch(() => { $(".hist", el).innerHTML = `<p class="dim center">${T("The listening log isn't answering.")}</p>`; });
 };
 // what the span's listening comes to: time, plays, artists, tracks, albums, how much came from beyond the shelves, each
 // room's hours (a bar each) and the artists most heard
@@ -2599,8 +2617,8 @@ function histStats(plays) {
   const tile = (n, w) => `<div class="hs-tile"><b>${n}</b><span>${w}</span></div>`;
   return `<section class="sec hstats"><div class="hs-tiles">${tile(hm(secs), "listened")}${tile(plays.length.toLocaleString(), "plays")}${tile(uniq(x => norm(x.artist)).toLocaleString(), "artists")}
     ${tile(uniq(x => norm(x.artist + "|" + x.title)).toLocaleString(), "tracks")}${tile(uniq(x => norm(x.artist + "|" + x.album)).toLocaleString(), "albums")}${tile(Math.round(beyond / plays.length * 100) + "%", "beyond the shelves")}</div>
-    <div class="hs-cols"><div><div class="kicker">By room</div>${roomList.map(r => `<div class="hs-bar"><span class="hs-name">${esc(r)}</span><span class="hs-track"><i style="width:${Math.max(2, rooms[r] / top * 100)}%"></i></span><span class="hs-val">${hm(rooms[r])}</span></div>`).join("")}</div>
-    <div><div class="kicker">Most heard</div>${best.map(a => `<a class="hs-bar" href="${artistHref(splitArtist(a))}"><span class="hs-name">${esc(a)}</span><span class="hs-track"><i style="width:${Math.max(2, arts[a] / arts[best[0]] * 100)}%"></i></span><span class="hs-val">${hm(arts[a])}</span></a>`).join("")}</div></div></section>`;
+    <div class="hs-cols"><div><div class="kicker">${T("By room")}</div>${roomList.map(r => `<div class="hs-bar"><span class="hs-name">${esc(r)}</span><span class="hs-track"><i style="width:${Math.max(2, rooms[r] / top * 100)}%"></i></span><span class="hs-val">${hm(rooms[r])}</span></div>`).join("")}</div>
+    <div><div class="kicker">${T("Most heard")}</div>${best.map(a => `<a class="hs-bar" href="${artistHref(splitArtist(a))}"><span class="hs-name">${esc(a)}</span><span class="hs-track"><i style="width:${Math.max(2, arts[a] / arts[best[0]] * 100)}%"></i></span><span class="hs-val">${hm(arts[a])}</span></a>`).join("")}</div></div></section>`;
 }
 // the log keeps Lyrion's name for a room ("Living Room Wiim"); the app's own where it has one
 function roomByName(n) { const p = A.rooms.find(r => r.name === n); return p ? roomName(p.playerid) : n; }
@@ -2608,7 +2626,7 @@ function dayLabel(d) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const t = new Date(d); t.setHours(0, 0, 0, 0);
   const n = Math.round((today - t) / 864e5);
-  return n === 0 ? "Today" : n === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  return n === 0 ? "Today" : n === 1 ? "Yesterday" : d.toLocaleDateString(LOCALE, { weekday: "long", month: "long", day: "numeric" });
 }
 
 /* ───────────────────────── Lyrion's own menus: every app and plugin, as Lyrion describes them ─────────────────────────
@@ -2649,7 +2667,7 @@ function lmRow(x, base, i, where) {
   const ref = `data-v="${where}:${i}"`;
   const art = img ? `<img loading="lazy" src="${esc(R(img))}" alt="" onerror="this.remove()">` : ""; // a picture only where the item has one
   const words = `<span class="lm-w"><b>${esc(lines[0])}</b>${lines[1] ? `<em>${esc(lines.slice(1).join(" · "))}</em>` : ""}</span>`;
-  if (search) return `<form class="lm-search" data-act="lmSearch" ${ref}>${icon("search")}<input type="search" placeholder="${esc(lines[0] || "Search")}" autocomplete="off" autocapitalize="off"><button class="pill" type="submit">Search</button></form>`;
+  if (search) return `<form class="lm-search" data-act="lmSearch" ${ref}>${icon("search")}<input type="search" placeholder="${esc(lines[0] || "Search")}" autocomplete="off" autocapitalize="off"><button class="pill" type="submit">${T("Search")}</button></form>`;
   if (x.choiceStrings && doIt === null && x.actions && x.actions.do && x.actions.do.choices) // "one of these": the current one marked
     return `<div class="lm-row lm-choice">${words}<span class="seg">${x.choiceStrings.map((c, j) => `<button class="${+x.selectedIndex === j + 1 ? "on" : ""}" data-act="lmChoice" data-v="${where}:${i}:${j}">${esc(c)}</button>`).join("")}</span></div>`;
   if (x.input && (doIt || go)) { // a value typed: a name, or a time of day (an alarm)
@@ -2663,8 +2681,8 @@ function lmRow(x, base, i, where) {
   if (fact) return `<div class="lm-row lm-fact"><span class="lm-fl">${esc(fact[1])}</span><span class="lm-fv">${esc(fact[2])}</span></div>`;
   if (!go && !play && !doIt) return `<div class="lm-row lm-text">${art}${words}</div>`;
   const tapPlays = play && (!go || x.goAction === "play" || x.type === "audio" || x.isaudio);
-  const acts = play ? `<span class="lm-acts"><button data-act="lmPlay" ${ref} aria-label="Play">${icon("play")}</button><button data-act="lmNext" ${ref} aria-label="Play next">${icon("next_up")}</button><button data-act="lmAdd" ${ref} aria-label="Add to the queue">${icon("queue")}</button></span>` : "";
-  return `<div class="lm-row"><button class="lm-go" data-act="${tapPlays ? "lmPlay" : doIt && !go ? "lmDo" : "lmGo"}" ${ref}>${art}${words}${go && !tapPlays && !acts ? icon("chev") : ""}</button>${acts}${more ? `<button class="lm-more" data-act="lmMore" ${ref} aria-label="More">${icon("more")}</button>` : ""}</div>`;
+  const acts = play ? `<span class="lm-acts"><button data-act="lmPlay" ${ref} aria-label="${T("Play")}">${icon("play")}</button><button data-act="lmNext" ${ref} aria-label="${T("Play next")}">${icon("next_up")}</button><button data-act="lmAdd" ${ref} aria-label="${T("Add to the queue")}">${icon("queue")}</button></span>` : "";
+  return `<div class="lm-row"><button class="lm-go" data-act="${tapPlays ? "lmPlay" : doIt && !go ? "lmDo" : "lmGo"}" ${ref}>${art}${words}${go && !tapPlays && !acts ? icon("chev") : ""}</button>${acts}${more ? `<button class="lm-more" data-act="lmMore" ${ref} aria-label="${T("More")}">${icon("more")}</button>` : ""}</div>`;
 }
 // a track's or an album's menu from Lyrion carries its whole tag sheet (Album:, Year:, Duration:, External ID:…) and the
 // plain moves (play, queue, favourite, Listen Later); the page shows the one and Add to… does the other, so in those
@@ -2675,11 +2693,11 @@ const lmPluginItem = x => { const t = String(x.text || "").split("\n")[0].trim()
 const LMV = {}; // the levels on screen and in the sheet: their items and base actions, by where they're drawn
 function lmDraw(box, where, r, title, info) {
   if (info) r = Object.assign({}, r, { item_loop: (r.item_loop || []).filter(lmPluginItem), count: 0 });
-  if (info && !r.item_loop.length) { LMV[where] = { items: [], base: null, title }; box.innerHTML = `<p class="dim">Lyrion's plugins add nothing here.</p>`; return; }
+  if (info && !r.item_loop.length) { LMV[where] = { items: [], base: null, title }; box.innerHTML = `<p class="dim">${T("Lyrion's plugins add nothing here.")}</p>`; return; }
   LMV[where] = { items: r.item_loop || [], base: r.base || null, title };
   const text = r.window && r.window.textarea ? `<p class="lm-textarea">${esc(r.window.textarea)}</p>` : "";
   box.innerHTML = text + (LMV[where].items.length ? `<div class="lm-list">${LMV[where].items.map((x, i) => lmRow(x, r.base, i, where)).join("")}</div>`
-    : text ? "" : `<p class="dim">Nothing here.</p>`) + (+r.count > LMV[where].items.length ? `<p class="dim center">${LMV[where].items.length} of ${r.count}</p>` : "");
+    : text ? "" : `<p class="dim">${T("Nothing here.")}</p>`) + (+r.count > LMV[where].items.length ? `<p class="dim center">${LMV[where].items.length} of ${r.count}</p>` : "");
 }
 VIEWS.lms = function (el, arg) {
   if (isMA()) return maPage(el);
@@ -2691,10 +2709,10 @@ VIEWS.lms = function (el, arg) {
       const box = $("#lm-body", el); if (!box || !el.isConnected) return;
       const kids = n => menu.filter(x => (x.node || "") === n).sort((a, b) => (+a.weight || 0) - (+b.weight || 0));
       const part = (where, title, list) => { if (!list.length) return ""; LMV[where] = { items: list, base: null, title }; return `${title ? `<div class="kicker lm-k2">${esc(title)}</div>` : ""}<div class="lm-list">${list.map((x, i) => lmRow(x, null, i, where)).join("")}</div>`; };
-      if (o) { box.innerHTML = part("node-" + o.n, "", kids(o.n)) || `<p class="dim">Nothing here.</p>`; return; }
+      if (o) { box.innerHTML = part("node-" + o.n, "", kids(o.n)) || `<p class="dim">${T("Nothing here.")}</p>`; return; }
       const home = kids("home").filter(x => !x.isANode && x.id !== "playerpower"), power = menu.filter(x => x.id === "playerpower");
       box.innerHTML = part("mm", "My Music", kids("myMusic")) + part("lh", "Lyrion", home) + part("apps", "Apps", kids("")) + part("radio", "Radio", kids("radios"))
-        + part("set", `Settings for ${roomName(A.room)}`, kids("settings").concat(power)) + part("adv", "Advanced", kids("advancedSettings")) + `<div class="kicker lm-k2">Lyrion's own pages</div>` + lyrionLinks();
+        + part("set", `Settings for ${roomName(A.room)}`, kids("settings").concat(power)) + part("adv", "Advanced", kids("advancedSettings")) + `<div class="kicker lm-k2">${T("Lyrion's own pages")}</div>` + lyrionLinks();
     }).catch(() => { const box = $("#lm-body", el); if (box) box.innerHTML = `<p class="dim">Lyrion didn't answer${A.room ? "" : ": choose a room first"}.</p>`; });
     return;
   }
@@ -2716,7 +2734,7 @@ document.addEventListener("submit", e => {
   const val = inp.type === "time" ? String(+inp.value.split(":")[0] * 3600 + +inp.value.split(":")[1] * 60) : inp.value.trim();
   const params = {}; Object.keys(a.params).forEach(k => { params[k] = String(a.params[k]).replace("__TAGGEDINPUT__", val).replace("__INPUT__", val); });
   const cmd = a.cmd.map(c => String(c).replace("__TAGGEDINPUT__", val).replace("__INPUT__", val));
-  lms(A.room || "", lmArgs(cmd, params)).then(() => { toast("Done"); lmRefresh(); }).catch(() => toast(SERVER() + " didn't answer"));
+  lms(A.room || "", lmArgs(cmd, params)).then(() => { toast(T("Done")); lmRefresh(); }).catch(() => toast(SERVER() + " didn't answer"));
 }, true);
 // a search item: the words put where Lyrion asks for them, and its next level opened
 document.addEventListener("submit", e => {
@@ -2736,8 +2754,8 @@ function lyrionWeb(path) {
   const host = /^(127\.|localhost$|\[?::1)/.test(u.hostname) ? location.hostname : u.hostname;
   return `${u.protocol}//${host}:${u.port || 9000}${path}`;
 }
-const lyrionLinks = () => `<div class="lm-list lm-web"><a class="lm-row lm-go" href="${esc(lyrionWeb("/settings/index.html?playerid=" + encodeURIComponent(A.room || "")))}" target="_blank" rel="noopener"><span class="lm-noart">${icon("speaker")}</span><span class="lm-w"><b>Every setting for ${esc(roomName(A.room))}</b><em>In Lyrion's own pages: bitrate and sample-rate limits, audio, display…</em></span></a>
-  <a class="lm-row lm-go" href="${esc(lyrionWeb("/settings/index.html"))}" target="_blank" rel="noopener"><span class="lm-noart">${icon("gear")}</span><span class="lm-w"><b>Lyrion's server and plugin settings</b><em>In Lyrion's own pages: the library, plugins and their settings, the network</em></span></a></div>`;
+const lyrionLinks = () => `<div class="lm-list lm-web"><a class="lm-row lm-go" href="${esc(lyrionWeb("/settings/index.html?playerid=" + encodeURIComponent(A.room || "")))}" target="_blank" rel="noopener"><span class="lm-noart">${icon("speaker")}</span><span class="lm-w"><b>Every setting for ${esc(roomName(A.room))}</b><em>${T("In Lyrion's own pages: bitrate and sample-rate limits, audio, display…")}</em></span></a>
+  <a class="lm-row lm-go" href="${esc(lyrionWeb("/settings/index.html"))}" target="_blank" rel="noopener"><span class="lm-noart">${icon("gear")}</span><span class="lm-w"><b>${T("Lyrion's server and plugin settings")}</b><em>${T("In Lyrion's own pages: the library, plugins and their settings, the network")}</em></span></a></div>`;
 // the home menu, as Lyrion gives it for the room on screen (a menu of nodes and items), kept a minute
 function lmMenu() {
   const k = A.room || "", hit = A.lmMenu;
@@ -2750,7 +2768,7 @@ const lmAdds = x => { if (/favou?rite|my qobuz|library|collection/i.test(String(
 function lmRun(v, name, words) {
   const got = lmItem(v), x = got[0]; if (!x) return;
   if (name === "do" || name === "go") lmAdds(x);
-  const a = lmAction(x, got[1], name); if (!a) return toast("Lyrion offers nothing for that");
+  const a = lmAction(x, got[1], name); if (!a) return toast(T("Lyrion offers nothing for that"));
   const playing = /^(play|add|add-hold)$/.test(name);
   (playing && A.room ? inOrder() : Promise.resolve()).then(() => lms(A.room || "", lmArgs(a.cmd, a.params))).then(() => {
     if (words) toast(words);
@@ -2769,10 +2787,10 @@ function maPage(el) {
   el.innerHTML = `${pageBar("Music Assistant", ["Browse every source", "and its settings"], "")}<div class="lm-page" id="ma-body">${gathering("small")}</div>`;
   Promise.all([api("/api/ma/browse"), api("/api/ma/config")]).then(got => {
     const box = $("#ma-body", el), r = got[1]; if (!box) return;
-    box.innerHTML = `<div class="kicker lm-k2">Browse</div><div class="lm-list">${(got[0].items || []).map(i => `<a class="lm-row lm-go" href="#/mab/${encodeURIComponent(i.path)}"><span class="lm-w"><b>${esc(i.name)}</b></span>${icon("chev")}</a>`).join("")}</div>` + (r.groups || []).map(g => `<div class="kicker lm-k2">${esc(g.title)}</div><div class="lm-list">${g.items.map(i =>
+    box.innerHTML = `<div class="kicker lm-k2">${T("Browse")}</div><div class="lm-list">${(got[0].items || []).map(i => `<a class="lm-row lm-go" href="#/mab/${encodeURIComponent(i.path)}"><span class="lm-w"><b>${esc(i.name)}</b></span>${icon("chev")}</a>`).join("")}</div>` + (r.groups || []).map(g => `<div class="kicker lm-k2">${esc(g.title)}</div><div class="lm-list">${g.items.map(i =>
       `<a class="lm-row lm-go" href="#/ma/${i.kind}/${encodeURIComponent(i.id)}"><span class="lm-w"><b>${esc(i.name)}</b>${i.error ? `<em class="ma-err">${esc(i.error)}</em>` : i.enabled === false ? `<em>Switched off</em>` : ""}</span>${icon("chev")}</a>`).join("")}</div>`).join("")
-      + `<div class="kicker lm-k2">Music Assistant's own pages</div><div class="lm-list lm-web"><a class="lm-row lm-go" href="${esc(maWeb())}" target="_blank" rel="noopener"><span class="lm-noart">${icon("gear")}</span><span class="lm-w"><b>Adding a source or a sign-in</b><em>In Music Assistant's own pages: new music services and their logins</em></span></a></div>`;
-  }).catch(() => { const box = $("#ma-body", el); if (box) box.innerHTML = `<p class="dim">Music Assistant didn't answer.</p>`; });
+      + `<div class="kicker lm-k2">${T("Music Assistant's own pages")}</div><div class="lm-list lm-web"><a class="lm-row lm-go" href="${esc(maWeb())}" target="_blank" rel="noopener"><span class="lm-noart">${icon("gear")}</span><span class="lm-w"><b>${T("Adding a source or a sign-in")}</b><em>${T("In Music Assistant's own pages: new music services and their logins")}</em></span></a></div>`;
+  }).catch(() => { const box = $("#ma-body", el); if (box) box.innerHTML = `<p class="dim">${T("Music Assistant didn't answer.")}</p>`; });
 }
 const maWeb = () => (A.cfg && A.cfg.ma_url) || ("http://" + location.hostname + ":8095");
 const maCat = c => c === "generic" ? "" : /^protocol_/.test(c) ? "Through " + c.slice(9).replace(/^./, x => x.toUpperCase()).replace("Airplay", "AirPlay").replace("Dlna", "DLNA").replace("Wiim", "WiiM") : c.replace(/_/g, " ").replace(/^./, x => x.toUpperCase());
@@ -2798,8 +2816,8 @@ function maDraw(el, r) {
   const part = (list, title) => list.length ? `${title ? `<div class="kicker lm-k2">${esc(title)}</div>` : ""}<div class="lm-list">${list.map(e => maEntry(e, r.entries.indexOf(e))).join("")}</div>` : "";
   const shown = e => maShown(e, vals);
   box.innerHTML = cats.map(c => part(r.entries.filter(e => (e.category || "generic") === c && !e.advanced && shown(e)), maCat(c))).join("")
-    + (r.entries.some(e => e.advanced && shown(e)) ? `<details class="ma-adv"><summary class="kicker lm-k2">Advanced</summary>${cats.map(c => part(r.entries.filter(e => (e.category || "generic") === c && e.advanced && shown(e)), maCat(c))).join("")}</details>` : "")
-    || `<p class="dim">Nothing to set here.</p>`;
+    + (r.entries.some(e => e.advanced && shown(e)) ? `<details class="ma-adv"><summary class="kicker lm-k2">${T("Advanced")}</summary>${cats.map(c => part(r.entries.filter(e => (e.category || "generic") === c && e.advanced && shown(e)), maCat(c))).join("")}</details>` : "")
+    || `<p class="dim">${T("Nothing to set here.")}</p>`;
 }
 VIEWS.ma = function (el, arg) {
   const kind = (arg || "").split("/")[0], id = (arg || "").slice(kind.length + 1);
@@ -2808,7 +2826,7 @@ VIEWS.ma = function (el, arg) {
     if (r.error) { $("#ma-body", el).innerHTML = `<p class="dim">${esc(r.error)}</p>`; return; }
     const t = $(".mast-name", el); if (t) t.textContent = r.name;
     maDraw(el, r);
-  }).catch(() => { $("#ma-body", el).innerHTML = `<p class="dim">Music Assistant didn't answer.</p>`; });
+  }).catch(() => { $("#ma-body", el).innerHTML = `<p class="dim">${T("Music Assistant didn't answer.")}</p>`; });
 };
 // a level of a source's tree: folders open the next; artists and albums open Soundsquatch's own pages; songs, playlists
 // and radio play, play next or join the queue
@@ -2818,13 +2836,13 @@ VIEWS.mab = function (el, path) {
     const box = $("#ma-body", el); if (!box) return;
     const art = i => i.image ? `<img loading="lazy" src="${esc(pic(i.image, 160))}" alt="" onerror="this.remove()">` : "";
     const words = i => `<span class="lm-w"><b>${esc(i.name)}</b>${i.sub || i.year ? `<em>${esc([i.sub, i.year || ""].filter(Boolean).join(" · "))}</em>` : ""}</span>`;
-    const plays = i => `<span class="lm-acts"><button data-act="maPlay" data-v="${esc(i.uri)}" data-how="play" aria-label="Play">${icon("play")}</button><button data-act="maPlay" data-v="${esc(i.uri)}" data-how="next" aria-label="Play next">${icon("next_up")}</button><button data-act="maPlay" data-v="${esc(i.uri)}" data-how="add" aria-label="Add to the queue">${icon("queue")}</button></span>`;
+    const plays = i => `<span class="lm-acts"><button data-act="maPlay" data-v="${esc(i.uri)}" data-how="play" aria-label="${T("Play")}">${icon("play")}</button><button data-act="maPlay" data-v="${esc(i.uri)}" data-how="next" aria-label="${T("Play next")}">${icon("next_up")}</button><button data-act="maPlay" data-v="${esc(i.uri)}" data-how="add" aria-label="${T("Add to the queue")}">${icon("queue")}</button></span>`;
     box.innerHTML = (r.items || []).length ? `<div class="lm-list">${r.items.map(i =>
       i.kind === "folder" ? `<a class="lm-row lm-go" href="#/mab/${encodeURIComponent(i.path)}">${art(i)}${words(i)}${icon("chev")}</a>`
       : i.kind === "artist" ? `<a class="lm-row lm-go" href="${artistHref(i.name)}">${art(i)}${words(i)}${icon("chev")}</a>`
       : i.kind === "album" ? `<div class="lm-row"><a class="lm-go" href="${awayHref(i.sub, i.name, i.image)}">${art(i)}${words(i)}</a>${plays(i)}</div>`
-      : `<div class="lm-row"><button class="lm-go" data-act="maPlay" data-v="${esc(i.uri)}" data-how="play">${art(i)}${words(i)}</button>${plays(i)}</div>`).join("")}</div>` : `<p class="dim">Nothing here.</p>`;
-  }).catch(() => { const box = $("#ma-body", el); if (box) box.innerHTML = `<p class="dim">Music Assistant didn't answer.</p>`; });
+      : `<div class="lm-row"><button class="lm-go" data-act="maPlay" data-v="${esc(i.uri)}" data-how="play">${art(i)}${words(i)}</button>${plays(i)}</div>`).join("")}</div>` : `<p class="dim">${T("Nothing here.")}</p>`;
+  }).catch(() => { const box = $("#ma-body", el); if (box) box.innerHTML = `<p class="dim">${T("Music Assistant didn't answer.")}</p>`; });
 };
 // one setting saved: the page drawn again with it (another may show or hide with it)
 function maSave(el, e, value) {
@@ -2832,8 +2850,8 @@ function maSave(el, e, value) {
   api("/api/ma/config/save", { kind: r.kind, id: r.id, values: { [e.key]: value } }).then(o => {
     if (o.error) return toast(o.error.replace(/^\w+Error: /, ""));
     e.value = value; if (e.type === "secure_string") { e.is_set = !!value; e.value = null; }
-    maDraw(el, r); toast("Saved");
-  }).catch(() => toast("Music Assistant didn't answer"));
+    maDraw(el, r); toast(T("Saved"));
+  }).catch(() => toast(T("Music Assistant didn't answer")));
 }
 const maAt = t => { const el = t.closest(".view"), r = el && el.ma; return r ? [el, r.entries[+t.dataset.i]] : [null, null]; };
 document.addEventListener("change", ev => {
@@ -2854,8 +2872,8 @@ document.addEventListener("change", ev => {
 const ctxAttr = ctx => esc(JSON.stringify(ctx));
 const addToBtn = (ctx, big) => `<button class="${big ? "btn ghost " : ""}add-to" data-act="addTo" data-v="${ctxAttr(ctx)}">${icon("plus")}<span>Add to…</span></button>`;
 // never play, or take it off the shelves: one quiet button, its menu what applies here
-const banBtn = (ctx, big) => `<button class="${big ? "btn ghost " : ""}ban-of" data-act="banMenu" data-v="${ctxAttr(ctx)}" aria-label="Never play, or remove">${icon("ban")}</button>`;
-const moreOfBtn = (ctx, big) => `<button class="${big ? "btn ghost " : ""}more-of" data-act="moreOf" data-v="${ctxAttr(ctx)}" aria-label="More">${icon("more")}</button>`;
+const banBtn = (ctx, big) => `<button class="${big ? "btn ghost " : ""}ban-of" data-act="banMenu" data-v="${ctxAttr(ctx)}" aria-label="${T("Never play, or remove")}">${icon("ban")}</button>`;
+const moreOfBtn = (ctx, big) => `<button class="${big ? "btn ghost " : ""}more-of" data-act="moreOf" data-v="${ctxAttr(ctx)}" aria-label="${T("More")}">${icon("more")}</button>`;
 function ctxOf(ctx) { // what the sheets need: artist, title, whether it's on the shelves, and its id there
   if (ctx.k === "album") { const a = A.byId.get(+ctx.id) || []; return { artist: a[2] || "", title: a[1] || "", id: +ctx.id, kept: +ctx.id > 0 }; }
   if (ctx.k === "away") { const r = (current && current.el.away) || {}; return { artist: r.artist || "", title: r.album || "", kept: !!r.kept, away: r }; }
@@ -2872,7 +2890,7 @@ function addToSheet(ctx) {
     on("features", "stations") && c.artist ? row("station", "radio_plus", `A station <span class="dim">(${esc(splitArtist(c.artist))})</span>`) : "",
     (ctx.k === "album" || (ctx.k === "away" && c.away && c.away.qid && SVC() === "Qobuz")) && A.cfg && A.cfg.have && A.cfg.have.listenlater ? row("later", "clock", "Listen Later") : "",
     !isMA() && (ctx.k === "album" || (ctx.k === "np" && ctx.url)) ? row("fav", "link", "Lyrion's Favorites") : ""].join("");
-  openSheet(`<div data-ctx="${ctxAttr(ctx)}"><div class="kicker">Add to…</div><h3>${esc(ctx.k === "np" ? ctx.song || c.title : c.title)}</h3><div class="acts col add-list">${rows}</div></div>`);
+  openSheet(`<div data-ctx="${ctxAttr(ctx)}"><div class="kicker">${T("Add to…")}</div><h3>${esc(ctx.k === "np" ? ctx.song || c.title : c.title)}</h3><div class="acts col add-list">${rows}</div></div>`);
 }
 function moreOfSheet(ctx) {
   const c = ctxOf(ctx), id = c.id, a = A.byId.get(id) || [], row = (act, v, ic, words, cls) => `<button class="btn ghost ${cls || ""}" data-act="${act}" data-v="${esc(String(v))}">${icon(ic)} ${words}</button>`;
@@ -2884,7 +2902,7 @@ function moreOfSheet(ctx) {
 /* ───────────────────────── search ───────────────────────── */
 let searchT, qobuzT, archT, mbT, lastQ = "";
 VIEWS.search = function (el) {
-  el.innerHTML = `${pageBar("Search", [], `<input id="q" type="search" placeholder="An artist, an album, a song, a show" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(lastQ)}"><button class="pill" data-act="searchClear" aria-label="Clear, then close">${icon("close")}</button>`, false, "grow search-bar")}<div id="results"></div>`;
+  el.innerHTML = `${pageBar("Search", [], `<input id="q" type="search" placeholder="${T("An artist, an album, a song, a show")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(lastQ)}"><button class="pill" data-act="searchClear" aria-label="${T("Clear, then close")}">${icon("close")}</button>`, false, "grow search-bar")}<div id="results"></div>`;
   const q = $("#q", el);
   q.addEventListener("input", () => { clearTimeout(searchT); searchT = setTimeout(() => runSearch(el, q.value), 180); });
   q.addEventListener("keydown", e => { if (e.key === "Escape") ACT.searchClose(); });
@@ -2912,7 +2930,7 @@ function nearNames(n) {
   A.albums.forEach(a => consider(a[1], albumHref(a[0]), 0));
   near.sort((x, y) => x[0] - y[0] || y[3] - x[3]); // the nearest, then the artist with more on the shelves
   const picks = near.filter((x, i) => near.findIndex(y => norm(y[1]) === norm(x[1])) === i).slice(0, 6);
-  return picks.length ? `<p class="none-line">Did you mean</p><div class="gpicks none-picks">${picks.map(x => `<a class="gpick" href="${x[2]}">${esc(x[1])}</a>`).join("")}</div>` : "";
+  return picks.length ? `<p class="none-line">${T("Did you mean")}</p><div class="gpicks none-picks">${picks.map(x => `<a class="gpick" href="${x[2]}">${esc(x[1])}</a>`).join("")}</div>` : "";
 }
 // a search that found nothing anywhere: the nearest names, and what search looks at
 function noResults(q, n, askedQobuz, askedArchive) {
@@ -2930,7 +2948,7 @@ function runSearch(el, q) {
     const now = t && t.artist ? [t.artist, t.album].filter(Boolean) : [];
     box.innerHTML = (now.length ? section("Playing now", "", `<div class="gpicks">${now.map(x => `<button class="gpick" data-act="searchFor" data-v="${esc(x)}">${esc(x)}</button>`).join("")}</div>`) : "") +
       (recent.length ? section("Lately", "", `<div class="gpicks">${recent.map(x => `<button class="gpick" data-act="searchFor" data-v="${esc(x)}">${esc(x)}</button>`).join("")}</div>`) : "");
-    if (!now.length && !recent.length) box.innerHTML = `<p class="dim center squatch-note">Tracks are easier to find than squatches. Try an artist, an album, a song.</p>`;
+    if (!now.length && !recent.length) box.innerHTML = `<p class="dim center squatch-note">${T("Tracks are easier to find than squatches. Try an artist, an album, a song.")}</p>`;
     return;
   }
   // the name itself first, then a word that starts so ("Low" before "Slow Pulp"), then anywhere in it
@@ -2942,12 +2960,12 @@ function runSearch(el, q) {
   const genres = A.genres.filter(g => norm(g[0]).indexOf(n) >= 0);
   const lists = (A.playlists || []).filter(p => norm(p.name).indexOf(n) >= 0);
   const parts = {
-    artists: artists.length ? section("On your shelves", "Artists", shelf(artists.map(a => face(a[0], a[3], a[2] + (a[2] === 1 ? " album" : " albums"))))) : "",
-    albums: albums.length ? section("On your shelves", "Albums", `<div class="grid">${albums.map(a => albumCard(a)).join("")}</div>`) : "",
+    artists: artists.length ? section(T("On your shelves"), T("Artists"), shelf(artists.map(a => face(a[0], a[3], a[2] + (a[2] === 1 ? " album" : " albums"))))) : "",
+    albums: albums.length ? section(T("On your shelves"), T("Albums"), `<div class="grid">${albums.map(a => albumCard(a)).join("")}</div>`) : "",
     songs: `<div id="s-tracks"></div>`,
-    shows: (shows.length ? section("From the Internet Archive", "Live shows", shelf(shows.map(x => archCard(x)))) : "") + `<div id="s-archive"></div>`,
-    genres: genres.length ? section("The bins", "Genres", `<div class="gpicks">${genres.map(g => `<a class="gpick" href="#/genre/${encodeURIComponent(g[0])}">${esc(g[0])} <span class="dim">${g[1]}</span></a>`).join("")}</div>`) : "",
-    lists: lists.length ? section("Yours", "Playlists", `<div class="gpicks">${lists.map(p => `<a class="gpick" href="#/playlist/${p.id}">${esc(p.name)}</a>`).join("")}</div>`) : ""
+    shows: (shows.length ? section(T("From the Internet Archive"), T("Live shows"), shelf(shows.map(x => archCard(x)))) : "") + `<div id="s-archive"></div>`,
+    genres: genres.length ? section(T("The bins"), T("Genres"), `<div class="gpicks">${genres.map(g => `<a class="gpick" href="#/genre/${encodeURIComponent(g[0])}">${esc(g[0])} <span class="dim">${g[1]}</span></a>`).join("")}</div>`) : "",
+    lists: lists.length ? section(T("Yours"), T("Playlists"), `<div class="gpicks">${lists.map(p => `<a class="gpick" href="#/playlist/${p.id}">${esc(p.name)}</a>`).join("")}</div>`) : ""
   };
   // what the page it was opened from is about comes first
   const from = A.searchFrom || "", order = /^(albums|album|genre|genres)$/.test(from) ? ["albums", "artists", "songs", "shows", "genres", "lists"]
@@ -2972,7 +2990,7 @@ function runSearch(el, q) {
     const t = (r.titles_loop || []); const b = $("#s-tracks", el);
     settle(lastQ === q ? t.length : 0);
     if (!b || lastQ !== q || !t.length) return;
-    b.innerHTML = section("On your shelves", "Songs", `<div class="songs">${t.map(x => `<button class="song" data-act="playSong" data-v="${x.id}">${x.coverid || x.artwork_track_id ? `<img loading="lazy" src="${cover(x.artwork_track_id || x.coverid, 100)}" alt="">` : `<span class="noimg"></span>`}<span><b>${esc(x.title)}</b><em>${esc(x.artist)} &middot; ${esc(x.album)}</em></span></button>`).join("")}</div>`);
+    b.innerHTML = section(T("On your shelves"), T("Songs"), `<div class="songs">${t.map(x => `<button class="song" data-act="playSong" data-v="${x.id}">${x.coverid || x.artwork_track_id ? `<img loading="lazy" src="${cover(x.artwork_track_id || x.coverid, 100)}" alt="">` : `<span class="noimg"></span>`}<span><b>${esc(x.title)}</b><em>${esc(x.artist)} &middot; ${esc(x.album)}</em></span></button>`).join("")}</div>`);
   }).catch(() => settle(0));
   if (asksQobuz) qobuzT = setTimeout(() => {
     const b = $("#s-qobuz", el); if (!b) return;
@@ -2990,15 +3008,15 @@ function runSearch(el, q) {
   // MusicBrainz busy (it often is): what it did find, and Look again
   const askMb = () => {
     const b = $("#s-mb", el); if (!b) return;
-    b.innerHTML = section("Beyond the shelves", "People and labels", gathering("small", "The squatch is asking around"));
-    const busy = `<p class="dim hidden-from">MusicBrainz is swamped and turned the squatch away. <button class="look-again" data-act="mbSearchAgain">Look again</button></p>`;
+    b.innerHTML = section(T("Beyond the shelves"), T("People and labels"), gathering("small", T("The squatch is asking around")));
+    const busy = `<p class="dim hidden-from">${T("MusicBrainz is swamped and turned the squatch away.")} <button class="look-again" data-act="mbSearchAgain">${T("Look again")}</button></p>`;
     api("/api/mb-search?q=" + encodeURIComponent(q)).then(r => {
       if (lastQ !== q || !b.isConnected) return;
       const rows = (r.people || []).map(p => { const info = A.artistInfo && A.artistInfo.get(ak(p.name)), img = p.photo || (info && info[3]) || ""; // their portrait, when the house has one; else their letter
         return `<a class="rel-name who" href="${personHref(p)}">${img ? `<img loading="lazy" src="${esc(pic(img, 160))}" alt="">` : `<i class="mono">${esc(p.name.slice(0, 1))}</i>`}<b>${esc(p.name)}${p.what ? ` <span>${esc(p.what)}</span>` : ""}</b></a>`; })
         .concat((r.labels || []).map(l => `<a class="rel-name" href="${labelHref(l.name)}">${esc(l.name)} <span>label${l.what ? " &middot; " + esc(l.what) : ""}</span></a>`));
-      b.innerHTML = rows.length || r.error ? section("Beyond the shelves", "People and labels", (rows.length ? `<div class="assoc">${rows.join("")}</div>` : "") + (r.error ? busy : "")) : "";
-    }).catch(() => { if (b.isConnected) b.innerHTML = section("Beyond the shelves", "People and labels", busy); });
+      b.innerHTML = rows.length || r.error ? section(T("Beyond the shelves"), T("People and labels"), (rows.length ? `<div class="assoc">${rows.join("")}</div>` : "") + (r.error ? busy : "")) : "";
+    }).catch(() => { if (b.isConnected) b.innerHTML = section(T("Beyond the shelves"), T("People and labels"), busy); });
   };
   A.mbAgain = askMb;
   if (mbx() && q.trim().length >= 4) mbT = setTimeout(askMb, 900);
@@ -3032,7 +3050,7 @@ const ACT = {
   back: () => back(),
   playAlbum: v => { const a = A.byId.get(+v); if (+v < 0) return a && ACT.awayChip(JSON.stringify([a[2], a[1], a[4] || ""])); inOrder().then(() => send(["playlistcontrol", "cmd:load", "album_id:" + v], `Spinning ${a ? a[1] : "the album"} in ${roomName(A.room)}`)); },
   nextAlbum: v => { const a = A.byId.get(+v); send(["playlistcontrol", "cmd:insert", "album_id:" + v], `${a ? a[1] : "The album"} plays next`); },
-  queueAlbum: v => { const a = A.byId.get(+v); if (+v < 0) return toast("Still joining the shelves: a moment"); send(["playlistcontrol", "cmd:add", "album_id:" + v], `${a ? a[1] : "The album"} is queued`); },
+  queueAlbum: v => { const a = A.byId.get(+v); if (+v < 0) return toast(T("Still joining the shelves: a moment")); send(["playlistcontrol", "cmd:add", "album_id:" + v], `${a ? a[1] : "The album"} is queued`); },
   playTrack: v => { const p = v.split(":"); inOrder().then(() => send(["playlistcontrol", "cmd:load", "album_id:" + p[0], "play_index:" + p[1]])); },
   playSong: v => send(["playlistcontrol", "cmd:load", "track_id:" + v], "Playing"),
   // a connection's songs, in order: each found on its album by title (by its number when the title differs; a
@@ -3041,7 +3059,7 @@ const ACT = {
     const t = r.titles_loop || [];
     const hit = t.filter(s => x[2] && norm(s.title) === norm(x[2]))[0] || t.filter(s => +s.tracknum === (x[1] || 1))[0] || t[0];
     return hit && hit.id;
-  }).catch(() => null))).then(ids => { ids = ids.filter(Boolean); if (ids.length) inOrder().then(() => send(["playlistcontrol", "cmd:load", "track_id:" + ids.join(",")], `Playing ${ids.length > 1 ? "the connection" : "it"} in ${roomName(A.room)}`)); else toast("Those songs aren't on the shelves any more"); }),
+  }).catch(() => null))).then(ids => { ids = ids.filter(Boolean); if (ids.length) inOrder().then(() => send(["playlistcontrol", "cmd:load", "track_id:" + ids.join(",")], `Playing ${ids.length > 1 ? "the connection" : "it"} in ${roomName(A.room)}`)); else toast(T("Those songs aren't on the shelves any more")); }),
   shuffleArtist: v => {
     const info = A.artistInfo.get(ak(v)); if (!info) return;
     send(["playlistcontrol", "cmd:load", "artist_id:" + info[1]]).then(() => send(["playlist", "shuffle", 1], `Shuffling ${info[0]} in ${roomName(A.room)}`));
@@ -3102,11 +3120,11 @@ const ACT = {
     const used = {}; Object.keys(A.marks.album).forEach(k => A.marks.album[k][2].forEach(g => { used[g] = (used[g] || 0) + 1; }));
     const offer = Object.keys(used).filter(g => have.indexOf(g) < 0).sort((x, y) => used[y] - used[x]).slice(0, 24);
     A.tagFor = m;
-    openSheet(`<div class="kicker">Your tags</div><h3>${esc(a ? a[1] : "This album")}</h3>
-      <p class="plan-note">A tag is your own label (#roadtrip, #sunday morning). Tap one on an album to see every album with it. Tags stay in Soundsquatch; genres are the pencil beside the genres.</p>
-      <div class="seed-add"><input id="tag-new" type="text" maxlength="40" placeholder="New tag" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="btn ghost" data-act="tagAdd">Add</button></div>
+    openSheet(`<div class="kicker">${T("Your tags")}</div><h3>${esc(a ? a[1] : "This album")}</h3>
+      <p class="plan-note">${T("A tag is your own label (#roadtrip, #sunday morning). Tap one on an album to see every album with it. Tags stay in Soundsquatch; genres are the pencil beside the genres.")}</p>
+      <div class="seed-add"><input id="tag-new" type="text" maxlength="40" placeholder="${T("New tag")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="btn ghost" data-act="tagAdd">${T("Add")}</button></div>
       ${offer.length ? `<div class="gpicks">${offer.map(g => `<button class="gpick" data-act="tagAdd" data-v="${esc(g)}">#${esc(g)}</button>`).join("")}</div>` : ""}
-      <div class="acts col"><button class="btn ghost" data-act="closeSheet">Done</button></div>`);
+      <div class="acts col"><button class="btn ghost" data-act="closeSheet">${T("Done")}</button></div>`);
     const box = $("#tag-new"); box.addEventListener("keydown", e => { if (e.key === "Enter") ACT.tagAdd(); }); setTimeout(() => box.focus(), 250);
   },
   tagAdd: v => {
@@ -3128,7 +3146,7 @@ const ACT = {
     const a = A.byId.get(+v);
     if (!a) return;
     lms("", ["listenlater", "add", "source:library", "albumid:" + a[0], "artist:" + a[2], "album:" + a[1]].concat(a[3] ? ["year:" + a[3]] : []))
-      .then(() => { delete A.plug.LLHome; toast(`${a[1]} saved to Listen Later`); }).catch(() => toast("Listen Later didn't answer"));
+      .then(() => { delete A.plug.LLHome; toast(`${a[1]} saved to Listen Later`); }).catch(() => toast(T("Listen Later didn't answer")));
   },
   awayAct: (v, t) => {
     const r = current && current.el.away; if (!r || !(r.term || r.qid)) return;
@@ -3140,9 +3158,9 @@ const ACT = {
       if (o.error) return toast(o.error);
       if (v === "keep") { r.kept = true; toast(o.result === "already" ? `${r.album} is in the library already` : `${r.album} is on the shelves`); freshShelves(); }
       setTimeout(poll, 800);
-    }).catch(() => toast("The server didn't answer"));
+    }).catch(() => toast(T("The server didn't answer")));
   },
-  awayTrack: v => { const r = current && current.el.away; if (!r) return; inOrder().then(() => api("/api/away-play", { term: r.term, index: r.i, qid: r.qid || "", track: +v, how: "play", player: A.room })).then(() => { toast(`Playing in ${roomName(A.room)}`); setTimeout(poll, 800); }).catch(() => toast("The server didn't answer")); },
+  awayTrack: v => { const r = current && current.el.away; if (!r) return; inOrder().then(() => api("/api/away-play", { term: r.term, index: r.i, qid: r.qid || "", track: +v, how: "play", player: A.room })).then(() => { toast(`Playing in ${roomName(A.room)}`); setTimeout(poll, 800); }).catch(() => toast(T("The server didn't answer"))); },
   // a song off the shelves: what a song on them can do (by its address, which the service gives with the album's songs)
   awayTrackMenu: v => {
     const r = current && current.el.away, s = r && r.tracks[+v]; if (!s) return;
@@ -3159,7 +3177,7 @@ const ACT = {
     inOrder().then(() => api("/api/away-queue", { urls: [s.url], how: v, player: A.room })).then(o => {
       if (o.error) return toast(o.error);
       toast(v === "next" ? `${s.title} plays next` : `${s.title} is queued`); setTimeout(poll, 800);
-    }).catch(() => toast("The server didn't answer"));
+    }).catch(() => toast(T("The server didn't answer")));
   },
   // an artist's best-known song, spun now: a taste of someone new without opening their page
   spinBest: (v, t, e) => {
@@ -3169,7 +3187,7 @@ const ACT = {
       const s = (r.songs || [])[0]; if (!s) return toast(`${SVC()} has no songs of theirs to spin`);
       topKept.set(norm(v), r.songs);
       return inOrder().then(() => api("/api/away-queue", { urls: [s.url], how: "play", player: A.room })).then(o => { if (o.error) return toast(o.error); toast(`Spinning ${s.title} by ${v} in ${roomName(A.room)}`); setTimeout(poll, 800); });
-    }).catch(() => toast("The server didn't answer"));
+    }).catch(() => toast(T("The server didn't answer")));
   },
   // a person's trail: the best-known songs of every band they were in, in turn
   playTrail: v => {
@@ -3177,14 +3195,14 @@ const ACT = {
     api("/api/trail?" + new URLSearchParams({ mbid: p.mbid, name: p.name, player: A.room || "" })).then(r => {
       if (!(r.songs || []).length) return toast(`${SVC()} has none of their bands' songs`);
       return inOrder().then(() => api("/api/away-queue", { urls: r.songs.map(s => s.url), how: "play", player: A.room })).then(o => { if (o.error) return toast(o.error); toast(`${nn(r.songs.length, "song")} from ${r.bands.join(", ")}`); setTimeout(poll, 800); });
-    }).catch(() => toast("The server didn't answer"));
+    }).catch(() => toast(T("The server didn't answer")));
   },
   trailStation: v => {
     const p = JSON.parse(v), seeds = p.bands.filter(Boolean); if (!seeds.length) return;
     api("/api/station-edit", { what: "new", name: `${p.name}'s trail`.slice(0, 60), blurb: "Every band they were in" }).then(r => {
       if (r.error) return toast(r.error);
       return seeds.reduce((go, b) => go.then(() => api("/api/station-edit", { what: "add", key: r.key, artist: b })), Promise.resolve()).then(() => { if (typeof loadStations === "function") loadStations().catch(() => {}); toast(`“${p.name}'s trail” is a station`); });
-    }).catch(() => toast("The server didn't answer"));
+    }).catch(() => toast(T("The server didn't answer")));
   },
   topPlay: v => { const s = topSong(v)[0]; if (s) ACT.topDo("play", null, v); },
   topMenu: v => {
@@ -3203,10 +3221,10 @@ const ACT = {
     inOrder().then(() => api("/api/away-queue", { urls: [s.url], how: v, player: A.room })).then(o => {
       if (o.error) return toast(o.error);
       toast(v === "play" ? `Spinning ${s.title} in ${roomName(A.room)}` : v === "next" ? `${s.title} plays next` : `${s.title} is queued`); setTimeout(poll, 800);
-    }).catch(() => toast("The server didn't answer"));
+    }).catch(() => toast(T("The server didn't answer")));
   },
-  awayChip: (v, t, e) => { if (e) { e.preventDefault(); e.stopPropagation(); } const x = JSON.parse(v); toast("Starting it…");
-    api("/api/away?" + new URLSearchParams({ artist: x[0], album: x[1], cover: x[2] || "", player: A.room || "" })).then(r => r.album_id ? ACT.playAlbum(String(r.album_id)) : r.term || r.qid ? inOrder().then(() => api("/api/qobuz", { action: "play", term: r.term || "", index: r.i, qid: r.qid || "", album: r.album, artist: r.artist, player: A.room })).then(() => { toast(`Spinning ${r.album} in ${roomName(A.room)}`); setTimeout(poll, 800); }) : toast(`${SVC()} doesn't have this one`)).catch(() => toast("The server didn't answer")); },
+  awayChip: (v, t, e) => { if (e) { e.preventDefault(); e.stopPropagation(); } const x = JSON.parse(v); toast(T("Starting it…"));
+    api("/api/away?" + new URLSearchParams({ artist: x[0], album: x[1], cover: x[2] || "", player: A.room || "" })).then(r => r.album_id ? ACT.playAlbum(String(r.album_id)) : r.term || r.qid ? inOrder().then(() => api("/api/qobuz", { action: "play", term: r.term || "", index: r.i, qid: r.qid || "", album: r.album, artist: r.artist, player: A.room })).then(() => { toast(`Spinning ${r.album} in ${roomName(A.room)}`); setTimeout(poll, 800); }) : toast(`${SVC()} doesn't have this one`)).catch(() => toast(T("The server didn't answer"))); },
   newRelease: v => { const r = JSON.parse(v); if (r.qobuz) openQobuz({ artist: r.qobuz.artist, album: r.qobuz.album, cover: r.cover, i: r.qobuz.i, page: r.artist }); else location.hash = artistHref(r.artist); },
   trackMenu: v => openTrackMenu(v),
   // an album's genres, chosen from the house's list: kept here, and written into its files when it has some
@@ -3214,18 +3232,18 @@ const ACT = {
     api("/api/album-genres?id=" + v).then(r => {
       if (r.error) return toast(r.error);
       const a = A.byId.get(+v) || [];
-      openSheet(`<div class="kicker">Genres</div><h3>${esc(a[1] || "")}</h3><div class="dim">${esc(a[2] || "")}</div>
+      openSheet(`<div class="kicker">${T("Genres")}</div><h3>${esc(a[1] || "")}</h3><div class="dim">${esc(a[2] || "")}</div>
         <div class="gpicks">${r.choices.concat(r.genres.filter(g => r.choices.indexOf(g) < 0)).map(g => `<button class="gpick ${r.genres.indexOf(g) >= 0 ? "on" : ""}" data-act="gpick" data-v="${esc(g)}">${esc(g)}</button>`).join("")}</div>
-        <div class="seed-add"><input id="g-new" type="text" maxlength="40" placeholder="Add a genre" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn ghost" data-act="genreNew">Add</button></div>
+        <div class="seed-add"><input id="g-new" type="text" maxlength="40" placeholder="${T("Add a genre")}" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn ghost" data-act="genreNew">${T("Add")}</button></div>
         <p class="plan-note">Up to four. A genre you add is offered for every album from then on. ${isMA() ? "They're kept in Soundsquatch, for every screen in the house." : "Music in Lyrion's folders gets them in its files' genre tags too, and Lyrion looks again; streamed albums keep them here."}${r.edited ? " Put back undoes it all: the files' own tags return and the genres are found afresh." : ""}</p>
-        <div class="acts col"><button class="btn" data-act="genreSave" data-v="${v}">Save</button>${r.edited ? `<button class="btn ghost" data-act="genreUndo" data-v="${v}">Put back</button>` : ""}<button class="btn ghost" data-act="closeSheet">Not now</button></div>`);
+        <div class="acts col"><button class="btn" data-act="genreSave" data-v="${v}">${T("Save")}</button>${r.edited ? `<button class="btn ghost" data-act="genreUndo" data-v="${v}">${T("Put back")}</button>` : ""}<button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>`);
       $("#g-new").addEventListener("keydown", e => { if (e.key === "Enter") ACT.genreNew(); });
-    }).catch(() => toast("The server didn't answer"));
+    }).catch(() => toast(T("The server didn't answer")));
   },
   genreNew: () => {
     const box = $("#g-new"), name = box.value.replace(/\s+/g, " ").trim(); if (!name) return;
     const picks = $("#sheet .gpicks"), had = Array.from(picks.querySelectorAll(".gpick")).find(b => b.dataset.v.toLowerCase() === name.toLowerCase());
-    if (picks.querySelectorAll(".gpick.on").length >= 4 && !(had && had.classList.contains("on"))) return toast("Four at most");
+    if (picks.querySelectorAll(".gpick.on").length >= 4 && !(had && had.classList.contains("on"))) return toast(T("Four at most"));
     if (had) had.classList.add("on");
     else { const b = document.createElement("button"); b.className = "gpick on"; b.dataset.act = "gpick"; b.dataset.v = name; b.textContent = name; picks.appendChild(b); b.scrollIntoView({ block: "nearest" }); }
     box.value = "";
@@ -3234,75 +3252,75 @@ const ACT = {
   // a room's own name in the app, and whether its volume is set on the device (no slider)
   settlingWhy: () => {
     const s = A.settling; if (!s) return;
-    openSheet(`<div class="kicker">Welcome to Soundsquatch</div><h3>The squatch is curious</h3>
-      <p class="plan-note">But he moves cautiously, to avoid being seen. He'll take <b>${timeLeft(s.minutes)}</b> to explore your ${nn(s.albums, "album")} (a library of about 1,700 takes four or five hours). They're all here to play now.</p>
+    openSheet(`<div class="kicker">${T("Welcome to Soundsquatch")}</div><h3>${T("The squatch is curious")}</h3>
+      <p class="plan-note">${T("But he moves cautiously, to avoid being seen. He'll take")} <b>${timeLeft(s.minutes)}</b> to explore your ${nn(s.albums, "album")} (a library of about 1,700 takes four or five hours). They're all here to play now.</p>
       <p class="plan-note">As he goes, he gathers each artist's story, photographs, members and kindred spirits, and each album's genres, credits and review. He asks MusicBrainz, Wikipedia${!isMA() && has("mai") ? " and Lyrion's Music &amp; Artist Information" : ""}, and MusicBrainz only answers one question a second, hence the tiptoeing.</p>
       <p class="plan-note"> Pages fill in as he goes, and Discover gets richer through the day.${on("features", "stations") ? " Your stations are made from your own shelves, one for each of their biggest genres, once most of the genres are known." : ""} Nothing needs doing: he carries on with every screen closed.</p>
       <div class="settling settling-in"><span class="settling-t"><b>${s.profiled.toLocaleString()} of ${nn(s.artists, "artist")}</b><span>genres for ${(s.albums - s.genres_left).toLocaleString()} of ${nn(s.albums, "album")}, credits for ${(s.albums - s.credits_left).toLocaleString()}</span></span></div>
       ${!isMA() && PLUGINS.some(x => !x[3] && !has(x[0]) && !(x[0] === "qobuz" && A.cfg && A.cfg.service)) ? `<p class="plan-note">Lyrion is without ${PLUGINS.filter(x => !x[3] && !has(x[0]) && !(x[0] === "qobuz" && A.cfg && A.cfg.service)).map(x => esc(x[1])).join(", ")}: what ${PLUGINS.filter(x => !x[3] && !has(x[0]) && !(x[0] === "qobuz" && A.cfg && A.cfg.service)).length === 1 ? "it adds is" : "they add is"} left out. Settings says what each plugin gives.</p>` : ""}
-      <div class="acts col"><button class="btn" data-act="closeSheet">Have a look around</button>${PLUGINS.some(x => !x[3] && !has(x[0]) && !(x[0] === "qobuz" && A.cfg && A.cfg.service)) ? `<a class="btn ghost" href="#/settings/house" data-act="closeSheet">The plugins, in Settings</a>` : ""}</div>`);
+      <div class="acts col"><button class="btn" data-act="closeSheet">${T("Have a look around")}</button>${PLUGINS.some(x => !x[3] && !has(x[0]) && !(x[0] === "qobuz" && A.cfg && A.cfg.service)) ? `<a class="btn ghost" href="#/settings/house" data-act="closeSheet">${T("The plugins, in Settings")}</a>` : ""}</div>`);
   },
   // the diagnostics a tester pastes: shown to read, copied (the clipboard needs https, so a selection otherwise), and
   // the forum thread opened beside it in the same tap (a link, so no browser stops the new tab)
   // how much this house asks of MusicBrainz: each day's requests, what asked, how they went (for talking to MetaBrainz)
   mbStats: () => {
-    openSheet(`<div class="kicker">MusicBrainz use</div><h3>Requests by day</h3>${gathering("small", "The squatch is counting on its fingers")}`);
+    openSheet(`<div class="kicker">${T("MusicBrainz use")}</div><h3>${T("Requests by day")}</h3>${gathering("small", T("The squatch is counting on its fingers"))}`);
     api("/api/mb-stats?days=30").then(r => {
       const sheet = $("#sheet .sheet-card"); if (!sheet) return;
       const rows = r.days.slice().reverse();
       const text = [`Soundsquatch ${r.version} · ${r.agent}`, `Library: ${nn(r.library.albums, "album")}, ${nn(r.library.artists, "artist")}`].concat(r.summary)
         .concat(rows.map(d => `${d.day}: ${d.sent} sent (${d.ok} ok, ${d.refused} turned away, ${d.failed} failed${d.rested ? ", " + d.rested + " held back" : ""}), avg ${d.sent ? Math.round(d.ms / d.sent) : 0} ms; ` + Object.keys(d.why).map(w => `${w} ${d.why[w]}`).join(", "))).join("\n");
-      sheet.innerHTML = `<div class="kicker">MusicBrainz use</div><h3>Requests by day (UTC)</h3>
-        ${rows.length ? `<table class="mb-days"><tr><th>Day</th><th>Sent</th><th>Turned away</th><th>Mostly for</th></tr>${rows.map(d => `<tr><td>${esc(d.day.slice(5))}</td><td>${d.sent.toLocaleString()}</td><td>${d.refused ? d.refused.toLocaleString() : ""}</td><td>${esc(Object.keys(d.why).slice(0, 2).join(", "))}</td></tr>`).join("")}</table>` : `<p class="dim">Nothing counted yet: counting began with this version.</p>`}
-        <textarea class="diag" readonly rows="8">${esc(text)}</textarea><div class="acts col"><button class="btn" data-act="copyMbStats">Copy it</button></div>`;
-    }).catch(() => toast("The server didn't answer"));
+      sheet.innerHTML = `<div class="kicker">${T("MusicBrainz use")}</div><h3>${T("Requests by day (UTC)")}</h3>
+        ${rows.length ? `<table class="mb-days"><tr><th>${T("Day")}</th><th>${T("Sent")}</th><th>${T("Turned away")}</th><th>${T("Mostly for")}</th></tr>${rows.map(d => `<tr><td>${esc(d.day.slice(5))}</td><td>${d.sent.toLocaleString()}</td><td>${d.refused ? d.refused.toLocaleString() : ""}</td><td>${esc(Object.keys(d.why).slice(0, 2).join(", "))}</td></tr>`).join("")}</table>` : `<p class="dim">${T("Nothing counted yet: counting began with this version.")}</p>`}
+        <textarea class="diag" readonly rows="8">${esc(text)}</textarea><div class="acts col"><button class="btn" data-act="copyMbStats">${T("Copy it")}</button></div>`;
+    }).catch(() => toast(T("The server didn't answer")));
   },
-  copyMbStats: () => { const t = $("#sheet textarea.diag"); if (!t) return; t.select(); try { navigator.clipboard.writeText(t.value).then(() => toast("Copied")).catch(() => { document.execCommand("copy"); toast("Copied"); }); } catch (e) { document.execCommand("copy"); toast("Copied"); } },
+  copyMbStats: () => { const t = $("#sheet textarea.diag"); if (!t) return; t.select(); try { navigator.clipboard.writeText(t.value).then(() => toast(T("Copied"))).catch(() => { document.execCommand("copy"); toast(T("Copied")); }); } catch (e) { document.execCommand("copy"); toast(T("Copied")); } },
   diagnostics: () => {
     api("/api/diagnostics").then(r => {
       const text = r.text + `\nBrowser: ${navigator.userAgent}\nScreen: ${innerWidth}×${innerHeight}, ${magOn() ? "magazine" : "classic"} look`;
-      openSheet(`<div class="kicker">Diagnostics</div><h3>Paste this in the Soundsquatch thread</h3><textarea class="diag" readonly rows="12">${esc(text)}</textarea>
-        <p class="dim">Say what you did and what you expected, then paste this below it.</p>
-        <div class="acts col"><a class="btn" id="diag-post" href="${FORUM}" target="_blank" rel="noopener">Copy it and open the thread</a><button class="btn ghost" id="diag-copy">Just copy it</button><button class="btn ghost" data-act="closeSheet">Done</button></div>`);
+      openSheet(`<div class="kicker">${T("Diagnostics")}</div><h3>${T("Paste this in the Soundsquatch thread")}</h3><textarea class="diag" readonly rows="12">${esc(text)}</textarea>
+        <p class="dim">${T("Say what you did and what you expected, then paste this below it.")}</p>
+        <div class="acts col"><a class="btn" id="diag-post" href="${FORUM}" target="_blank" rel="noopener">${T("Copy it and open the thread")}</a><button class="btn ghost" id="diag-copy">${T("Just copy it")}</button><button class="btn ghost" data-act="closeSheet">${T("Done")}</button></div>`);
       const copy = then => {
         const box = $("#sheet .diag"), done = () => toast(then || "Copied");
         if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(done).catch(() => {});
         box.focus(); box.select(); box.setSelectionRange(0, text.length);
-        try { if (document.execCommand("copy")) done(); else toast("Selected: copy it from there"); } catch (e) { toast("Selected: copy it from there"); }
+        try { if (document.execCommand("copy")) done(); else toast(T("Selected: copy it from there")); } catch (e) { toast(T("Selected: copy it from there")); }
       };
       $("#diag-copy").addEventListener("click", () => copy());
       $("#diag-post").addEventListener("click", () => copy("Copied: paste it in a reply"));
-    }).catch(() => toast("The server didn't answer"));
+    }).catch(() => toast(T("The server didn't answer")));
   },
   roomEdit: v => {
     const p = A.rooms.find(x => x.playerid === v) || {}, r = (A.cfg.rooms || {})[v] || {};
-    openSheet(`<div class="kicker">A room</div><h3>${esc(roomName(v))}</h3><div class="dim">${esc(p.name || "")} in ${SERVER()}</div>
+    openSheet(`<div class="kicker">${T("A room")}</div><h3>${esc(roomName(v))}</h3><div class="dim">${esc(p.name || "")} in ${SERVER()}</div>
       <div class="seed-add"><input id="room-name" type="text" maxlength="40" value="${esc(r.name || "")}" placeholder="${esc(p.name || "")}" autocomplete="off"></div>
       ${toggle("roomFixed", v, !!r.fixed, "Volume set on the device", "a player kept at full volume (a WiiM, an amplifier's input): no volume slider here")}
-      <div class="acts col"><button class="btn" data-act="roomSave" data-v="${v}">Save</button><button class="btn ghost" data-act="closeSheet">Not now</button></div>`);
+      <div class="acts col"><button class="btn" data-act="roomSave" data-v="${v}">${T("Save")}</button><button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>`);
   },
   roomFixed: (v, t) => t.classList.toggle("on"),
   roomSave: v => { const rooms = {}; rooms[v] = { name: $("#room-name").value.trim(), fixed: $("#sheet .toggle").classList.contains("on") }; closeSheet(); saveSettings({ rooms: rooms }, "Saved"); },
   pinEdit: () => {
-    openSheet(`<div class="kicker">The house's PIN</div><h3>${A.cfg.pin ? "A new PIN" : "Set a PIN"}</h3>
-      <div class="seed-add"><input id="pin-new" type="password" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="four digits or more"><button class="btn" data-act="pinSave">Save</button></div>
-      <p class="plan-note">Asked before settings change, or anything is written to the music files. Each device asks once.</p>
-      <div class="acts col">${A.cfg.pin ? `<button class="btn ghost" data-act="pinClear">No PIN</button>` : ""}<button class="btn ghost" data-act="closeSheet">Not now</button></div>`);
+    openSheet(`<div class="kicker">${T("The house's PIN")}</div><h3>${A.cfg.pin ? "A new PIN" : "Set a PIN"}</h3>
+      <div class="seed-add"><input id="pin-new" type="password" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="${T("four digits or more")}"><button class="btn" data-act="pinSave">${T("Save")}</button></div>
+      <p class="plan-note">${T("Asked before settings change, or anything is written to the music files. Each device asks once.")}</p>
+      <div class="acts col">${A.cfg.pin ? `<button class="btn ghost" data-act="pinClear">${T("No PIN")}</button>` : ""}<button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>`);
     $("#pin-new").focus();
   },
-  pinSave: () => { const p = $("#pin-new").value.trim(); if (p.length < 4) return toast("Four characters at least"); closeSheet(); saveSettings({ new_pin: p }, "PIN set").then(() => store.set("sq-pin", p)); },
+  pinSave: () => { const p = $("#pin-new").value.trim(); if (p.length < 4) return toast(T("Four characters at least")); closeSheet(); saveSettings({ new_pin: p }, "PIN set").then(() => store.set("sq-pin", p)); },
   pinClear: () => { closeSheet(); saveSettings({ new_pin: "" }, "No PIN now"); },
   titleEdit: (v, t) => {
     const album = t.dataset.album;
     api("/api/track-title?id=" + v).then(r => {
       if (r.error) return toast(r.error);
-      if (!r.local) return toast("A streamed track's title comes from its service");
-      openSheet(`<div class="kicker">Fix the title</div><h3>${esc(r.title)}</h3>
-        <div class="seed-add"><input id="title-new" type="text" maxlength="200" value="${esc(r.title)}" autocomplete="off" spellcheck="true"><button class="btn" data-act="titleSave" data-v="${v}" data-album="${esc(album)}">Save</button></div>
+      if (!r.local) return toast(T("A streamed track's title comes from its service"));
+      openSheet(`<div class="kicker">${T("Fix the title")}</div><h3>${esc(r.title)}</h3>
+        <div class="seed-add"><input id="title-new" type="text" maxlength="200" value="${esc(r.title)}" autocomplete="off" spellcheck="true"><button class="btn" data-act="titleSave" data-v="${v}" data-album="${esc(album)}">${T("Save")}</button></div>
         <p class="plan-note">Written into the file (and any other copy of it), and Lyrion looks again. The track keeps its rating.${r.original ? ` It was “${esc(r.original)}” before; Put back returns that.` : ""}</p>
-        <div class="acts col">${r.original ? `<button class="btn ghost" data-act="titleUndo" data-v="${v}" data-album="${esc(album)}">Put back “${esc(r.original)}”</button>` : ""}<button class="btn ghost" data-act="closeSheet">Not now</button></div>`);
+        <div class="acts col">${r.original ? `<button class="btn ghost" data-act="titleUndo" data-v="${v}" data-album="${esc(album)}">Put back “${esc(r.original)}”</button>` : ""}<button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>`);
       $("#title-new").addEventListener("keydown", e => { if (e.key === "Enter") ACT.titleSave(v, $("#sheet [data-act=titleSave]")); });
-    }).catch(() => toast("The server didn't answer"));
+    }).catch(() => toast(T("The server didn't answer")));
   },
   titleSave: (v, t) => titleDone(t.dataset.album, { id: +v, title: $("#title-new").value }),
   titleUndo: (v, t) => titleDone(t.dataset.album, { id: +v, undo: true }),
@@ -3310,21 +3328,21 @@ const ACT = {
   artEdit: v => {
     const a = A.byId.get(+v) || [];
     A.artFor = +v; A.artPick = null;
-    openSheet(`<div class="kicker">The cover</div><h3>${esc(a[1] || "")}</h3><div class="dim">${esc(a[2] || "")}</div>
-      <div class="art-picks"><p class="dim">Looking for covers…</p></div>
-      <div class="acts col"><button class="btn" data-act="artSave" disabled>Use this cover</button>
+    openSheet(`<div class="kicker">${T("The cover")}</div><h3>${esc(a[1] || "")}</h3><div class="dim">${esc(a[2] || "")}</div>
+      <div class="art-picks"><p class="dim">${T("Looking for covers…")}</p></div>
+      <div class="acts col"><button class="btn" data-act="artSave" disabled>${T("Use this cover")}</button>
       <label class="btn ghost art-own">${icon("grid")} A picture of your own<input id="art-file" type="file" accept="image/*" hidden></label>
-      <span id="art-undo"></span><button class="btn ghost" data-act="closeSheet">Not now</button></div>
-      <p class="plan-note">Written into the album's files, where Lyrion finds it; the old picture is kept so it can be put back. The new cover takes a minute or two to appear, while Lyrion looks through the files again.</p>`);
+      <span id="art-undo"></span><button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>
+      <p class="plan-note">${T("Written into the album's files, where Lyrion finds it; the old picture is kept so it can be put back. The new cover takes a minute or two to appear, while Lyrion looks through the files again.")}</p>`);
     $("#art-file").addEventListener("change", e => artOwn(e.target.files && e.target.files[0]));
     api("/api/art-choices?id=" + v).then(r => {
       const box = $("#sheet .art-picks"); if (!box || A.artFor !== +v) return;
       if (r.error) { box.innerHTML = `<p class="dim">${esc(r.error)}</p>`; return; }
       if (!r.local) { box.innerHTML = `<p class="dim">This album streams from ${SVC()}, which keeps its own cover.</p>`; $("#sheet [data-act=artSave]").remove(); $("#sheet .art-own").remove(); return; }
       box.innerHTML = r.choices.length ? r.choices.map(c => `<button class="art-pick" data-act="artPick" data-v="${esc(c.full)}" title="${esc(c.source + ": " + c.label)}"><img src="${esc(pic(c.thumb, 300))}" alt="" onerror="this.parentNode.remove()"><span>${esc(c.source)}</span></button>`).join("")
-        : `<p class="dim">No covers found for it; a picture of your own will do.</p>`;
-      if (r.edited) $("#art-undo").innerHTML = `<button class="btn ghost" data-act="artUndo">Put back the old cover</button>`;
-    }).catch(() => { const box = $("#sheet .art-picks"); if (box) box.innerHTML = `<p class="dim">The server didn't answer.</p>`; });
+        : `<p class="dim">${T("No covers found for it; a picture of your own will do.")}</p>`;
+      if (r.edited) $("#art-undo").innerHTML = `<button class="btn ghost" data-act="artUndo">${T("Put back the old cover")}</button>`;
+    }).catch(() => { const box = $("#sheet .art-picks"); if (box) box.innerHTML = `<p class="dim">${T("The server didn't answer.")}</p>`; });
   },
   artPick: (v, t) => {
     Array.from($("#sheet").querySelectorAll(".art-pick.on")).forEach(b => b.classList.remove("on"));
@@ -3337,23 +3355,23 @@ const ACT = {
   artistWho: () => {
     const t = pageArtist(); if (!t) return;
     const name = t.name; A.whoFor = name; A.whoPick = null; A.whoStory = "";
-    openSheet(`<div class="kicker">Who this is</div><h3>${esc(name)}</h3>
-      <p class="plan-note">Several artists can share a name. Choose the one your records are by: their page is made from them, and stays that way until you choose again.</p>
-      <div class="who-list"><p class="dim">The squatch is asking around for everyone who goes by this name&hellip;</p></div>
+    openSheet(`<div class="kicker">${T("Who this is")}</div><h3>${esc(name)}</h3>
+      <p class="plan-note">${T("Several artists can share a name. Choose the one your records are by: their page is made from them, and stays that way until you choose again.")}</p>
+      <div class="who-list"><p class="dim">${T("The squatch is asking around for everyone who goes by this name&hellip;")}</p></div>
       <div class="who-preview" hidden></div>
-      <div class="acts col"><button class="btn" data-act="whoSave" disabled>This is them</button><span id="who-reset"></span><button class="btn ghost" data-act="closeSheet">Not now</button></div>`);
+      <div class="acts col"><button class="btn" data-act="whoSave" disabled>${T("This is them")}</button><span id="who-reset"></span><button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>`);
     api("/api/artist-who?name=" + encodeURIComponent(name)).then(r => {
       const box = $("#sheet .who-list"); if (!box || A.whoFor !== name) return;
       box.innerHTML = (r.candidates || []).length ? r.candidates.map(c => `<button class="who-c ${c.now ? "now" : ""}" data-act="whoPick" data-v="${esc(c.mbid)}">
-          <b>${esc(c.what || c.type || "No description on MusicBrainz")}</b><span>${[c.area, c.years, (c.genres || []).join(", ")].filter(Boolean).map(esc).join(" &middot; ")}</span>${c.now ? `<em>On their page now</em>` : ""}</button>`).join("")
-        : `<p class="dim">MusicBrainz knows nobody by this name, so there's no one else to choose.</p>`;
-      if (r.locked) $("#who-reset").innerHTML = `<button class="btn ghost" data-act="whoReset">Let Soundsquatch choose again</button>`;
-    }).catch(() => { const box = $("#sheet .who-list"); if (box) box.innerHTML = `<p class="dim">MusicBrainz didn't answer. The squatch knocked twice.</p>`; });
+          <b>${esc(c.what || c.type || "No description on MusicBrainz")}</b><span>${[c.area, c.years, (c.genres || []).join(", ")].filter(Boolean).map(esc).join(" &middot; ")}</span>${c.now ? `<em>${T("On their page now")}</em>` : ""}</button>`).join("")
+        : `<p class="dim">${T("MusicBrainz knows nobody by this name, so there's no one else to choose.")}</p>`;
+      if (r.locked) $("#who-reset").innerHTML = `<button class="btn ghost" data-act="whoReset">${T("Let Soundsquatch choose again")}</button>`;
+    }).catch(() => { const box = $("#sheet .who-list"); if (box) box.innerHTML = `<p class="dim">${T("MusicBrainz didn't answer. The squatch knocked twice.")}</p>`; });
   },
   whoPick: (v, t) => {
     Array.from($("#sheet").querySelectorAll(".who-c.on")).forEach(b => b.classList.remove("on"));
     t.classList.add("on"); A.whoPick = v; $("#sheet [data-act=whoSave]").disabled = true;
-    const box = $("#sheet .who-preview"); box.hidden = false; box.innerHTML = `<p class="dim">Reading up on them&hellip;</p>`;
+    const box = $("#sheet .who-preview"); box.hidden = false; box.innerHTML = `<p class="dim">${T("Reading up on them&hellip;")}</p>`;
     api("/api/artist-who?name=" + encodeURIComponent(A.whoFor) + "&mbid=" + encodeURIComponent(v)).then(p => {
       if (A.whoPick !== v || !box.isConnected) return;
       if (p.error) { box.innerHTML = `<p class="dim">${esc(p.error)}</p>`; return; }
@@ -3361,12 +3379,12 @@ const ACT = {
       A.whoStory = p.wiki && !(now && p.qobuz) ? "wiki" : p.qobuz ? "qobuz" : "wiki";
       const facts = [p.what, p.area, [p.begin, p.end].filter(Boolean).join("–"), (p.genres || []).join(", ")].filter(Boolean).map(esc).join(" &middot; ");
       const opt = (k, label, text) => `<button class="who-s ${A.whoStory === k ? "on" : ""}" data-act="whoStorySet" data-v="${k}"><b>${label}</b><p>${first(text)}</p></button>`;
-      box.innerHTML = `<div class="kicker">What their page would say</div>${facts ? `<p class="who-facts">${facts}</p>` : ""}
+      box.innerHTML = `<div class="kicker">${T("What their page would say")}</div>${facts ? `<p class="who-facts">${facts}</p>` : ""}
         ${(p.members || []).length ? `<p class="who-line"><b>Members</b> ${p.members.map(esc).join(", ")}</p>` : ""}
         ${(p.records || []).length ? `<p class="who-line"><b>Records</b> ${p.records.map(esc).join(", ")}</p>` : ""}
-        ${p.wiki || p.qobuz ? `<div class="who-line"><b>Their story, from</b></div><div class="who-stories">${p.wiki ? opt("wiki", `Wikipedia${p.wiki_title ? ": " + esc(p.wiki_title) : ""}`, p.wiki) : ""}${p.qobuz ? opt("qobuz", `${esc(SVC())}'s biography`, p.qobuz) : ""}</div>` : `<p class="dim">No story written about them yet.</p>`}`;
+        ${p.wiki || p.qobuz ? `<div class="who-line"><b>Their story, from</b></div><div class="who-stories">${p.wiki ? opt("wiki", `Wikipedia${p.wiki_title ? ": " + esc(p.wiki_title) : ""}`, p.wiki) : ""}${p.qobuz ? opt("qobuz", `${esc(SVC())}'s biography`, p.qobuz) : ""}</div>` : `<p class="dim">${T("No story written about them yet.")}</p>`}`;
       $("#sheet [data-act=whoSave]").disabled = false;
-    }).catch(() => { if (box.isConnected) box.innerHTML = `<p class="dim">MusicBrainz didn't answer. The squatch knocked twice.</p>`; });
+    }).catch(() => { if (box.isConnected) box.innerHTML = `<p class="dim">${T("MusicBrainz didn't answer. The squatch knocked twice.")}</p>`; });
   },
   whoStorySet: (v, t) => { A.whoStory = v; Array.from($("#sheet").querySelectorAll(".who-s")).forEach(b => b.classList.toggle("on", b === t)); },
   whoSave: () => { if (A.whoPick) whoDone({ artist: A.whoFor, mbid: A.whoPick, story: A.whoStory }); },
@@ -3374,19 +3392,19 @@ const ACT = {
   artistPic: () => {
     const t = pageArtist(); if (!t) return;
     const name = t.name; A.picFor = name; A.picPick = null;
-    openSheet(`<div class="kicker">Their picture</div><h3>${esc(name)}</h3>
-      <div class="art-picks"><p class="dim">Gathering their pictures…</p></div>
-      <div class="acts col"><button class="btn" data-act="picSave" disabled>Use this picture</button>
+    openSheet(`<div class="kicker">${T("Their picture")}</div><h3>${esc(name)}</h3>
+      <div class="art-picks"><p class="dim">${T("Gathering their pictures…")}</p></div>
+      <div class="acts col"><button class="btn" data-act="picSave" disabled>${T("Use this picture")}</button>
       <label class="btn ghost art-own">${icon("person")} A picture of your own<input id="pic-file" type="file" accept="image/*" hidden></label>
-      <span id="pic-reset"></span><button class="btn ghost" data-act="closeSheet">Not now</button></div>
-      <p class="plan-note">Shown wherever they appear in Soundsquatch. Kept here; nothing in your files changes.</p>`);
+      <span id="pic-reset"></span><button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>
+      <p class="plan-note">${T("Shown wherever they appear in Soundsquatch. Kept here; nothing in your files changes.")}</p>`);
     $("#pic-file").addEventListener("change", e => shrinkPicture(e.target.files && e.target.files[0], data => picDone({ artist: name, data })));
     api("/api/artist-photos?name=" + encodeURIComponent(name)).then(r => {
       const box = $("#sheet .art-picks"); if (!box || A.picFor !== name) return;
       box.innerHTML = r.choices.length ? r.choices.map(u => `<button class="art-pick ${u === r.now ? "on" : ""}" data-act="picPick" data-v="${esc(u)}"><img src="${esc(pic(u, 320))}" alt="" onerror="this.parentNode.remove()"></button>`).join("")
-        : `<p class="dim">No pictures of them found; one of your own will do.</p>`;
-      if (r.chosen) $("#pic-reset").innerHTML = `<button class="btn ghost" data-act="picReset">Let Soundsquatch choose again</button>`;
-    }).catch(() => { const box = $("#sheet .art-picks"); if (box) box.innerHTML = `<p class="dim">The server didn't answer.</p>`; });
+        : `<p class="dim">${T("No pictures of them found; one of your own will do.")}</p>`;
+      if (r.chosen) $("#pic-reset").innerHTML = `<button class="btn ghost" data-act="picReset">${T("Let Soundsquatch choose again")}</button>`;
+    }).catch(() => { const box = $("#sheet .art-picks"); if (box) box.innerHTML = `<p class="dim">${T("The server didn't answer.")}</p>`; });
   },
   picPick: (v, t) => {
     Array.from($("#sheet").querySelectorAll(".art-pick.on")).forEach(b => b.classList.remove("on"));
@@ -3395,7 +3413,7 @@ const ACT = {
   picSave: () => { if (A.picPick) picDone({ artist: A.picFor, url: A.picPick }); },
   picReset: () => picDone({ artist: A.picFor, reset: true }),
   gpick: (v, t) => {
-    if (!t.classList.contains("on") && $("#sheet").querySelectorAll(".gpick.on").length >= 4) return toast("Four at most");
+    if (!t.classList.contains("on") && $("#sheet").querySelectorAll(".gpick.on").length >= 4) return toast(T("Four at most"));
     t.classList.toggle("on");
   },
   genreSave: v => genresDone(v, { id: +v, genres: Array.from($("#sheet").querySelectorAll(".gpick.on")).map(b => b.dataset.v) }),
@@ -3403,37 +3421,37 @@ const ACT = {
   // an artist's tags (MusicBrainz's), each shown or hidden on their page; nothing of theirs is in the files
   artistTags: () => {
     const t = pageArtist(); if (!t) return;
-    openSheet(`<div class="kicker">Their tags</div><h3>${esc(t.name)}</h3>
+    openSheet(`<div class="kicker">${T("Their tags")}</div><h3>${esc(t.name)}</h3>
       <div class="gpicks">${t.all.map(g => `<button class="gpick ${t.hidden.indexOf(g) < 0 ? "on" : ""}" data-act="tagPick" data-v="${esc(g)}">${esc(g)}</button>`).join("")}</div>
-      <p class="plan-note">The ones lit show on their page (the first five). These come from MusicBrainz; hiding one changes nothing in your files.</p>
-      <div class="acts col"><button class="btn" data-act="artistTagsSave">Save</button><button class="btn ghost" data-act="closeSheet">Not now</button></div>`);
+      <p class="plan-note">${T("The ones lit show on their page (the first five). These come from MusicBrainz; hiding one changes nothing in your files.")}</p>
+      <div class="acts col"><button class="btn" data-act="artistTagsSave">${T("Save")}</button><button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>`);
   },
   tagPick: (v, t) => t.classList.toggle("on"),
   artistTagsSave: () => {
     const t = pageArtist(), hidden = Array.from($("#sheet").querySelectorAll(".gpick:not(.on)")).map(b => b.dataset.v);
     closeSheet();
-    api("/api/artist-tags", { artist: t.name, hidden }).then(r => { if (r.error) return toast(r.error); redraw(); toast("Saved"); }).catch(() => toast("The server didn't answer"));
+    api("/api/artist-tags", { artist: t.name, hidden }).then(r => { if (r.error) return toast(r.error); redraw(); toast(T("Saved")); }).catch(() => toast(T("The server didn't answer")));
   },
   banMenu: v => {
     const ctx = JSON.parse(v);
     if (ctx.k === "artist") return ACT.artistBan(ctx.artist); // an artist: only they can be kept out
     const c = ctxOf(ctx), who = splitArtist(c.artist || ""), shelf = ctx.k === "album" ? (+ctx.id > 0 ? +ctx.id : 0) : ctx.k === "np" ? +ctx.lib || 0 : 0;
     const row = (act, val, ic, words, extra) => `<button class="btn ghost ${extra && extra.cls || ""}" data-act="${act}" data-v="${esc(String(val))}"${extra && extra.attrs || ""}${extra && extra.off ? " disabled" : ""}>${icon(ic)} ${words}</button>`;
-    openSheet(`<div><div class="kicker">Never play, or remove</div><h3>${esc(ctx.k === "np" ? ctx.song || c.title : c.title)}</h3><div class="dim">${esc(c.artist || "")}</div>
+    openSheet(`<div><div class="kicker">${T("Never play, or remove")}</div><h3>${esc(ctx.k === "np" ? ctx.song || c.title : c.title)}</h3><div class="dim">${esc(c.artist || "")}</div>
       <div class="acts col">
-      ${row("removeAsk", shelf, "trash", shelf ? "Remove from the library" : `Remove from the library <span class="dim">(it isn't in it)</span>`, { cls: shelf ? "danger" : "", off: !shelf })}
+      ${row("removeAsk", shelf, "trash", shelf ? "Remove from the library" : `Remove from the library <span class="dim">${T("(it isn't in it)")}</span>`, { cls: shelf ? "danger" : "", off: !shelf })}
       ${who ? row("artistBan", who, "ban", `Never play ${esc(who)}`) : ""}
       ${ctx.k === "np" && ctx.song ? row("banDo", "track", "ban", "Never play this track", { attrs: ` data-artist="${esc(c.artist || "")}" data-title="${esc(ctx.song)}"` }) : ""}</div>
-      <p class="plan-note">Never play keeps it out of whatever the radio and the stations bring, in every room. Music you put on yourself plays whole. Lift it in Settings.</p></div>`);
+      <p class="plan-note">${T("Never play keeps it out of whatever the radio and the stations bring, in every room. Music you put on yourself plays whole. Lift it in Settings.")}</p></div>`);
   },
   banDo: (v, t) => {
     closeSheet();
     api("/api/ban", { kind: v, artist: t.dataset.artist, title: t.dataset.title || "", player: A.room }).then(r => {
       if (r.error) return toast(r.error);
       toast(v === "artist" ? `The squatch will steer well clear of ${t.dataset.artist}` : `The squatch will steer well clear of "${t.dataset.title}"`); setTimeout(poll, 600);
-    }).catch(() => toast("The server didn't answer"));
+    }).catch(() => toast(T("The server didn't answer")));
   },
-  banLift: (v, t) => { api("/api/ban", { kind: t.dataset.kind, lift: v }).then(() => { t.closest(".ban").remove(); toast("Lifted"); }); },
+  banLift: (v, t) => { api("/api/ban", { kind: t.dataset.kind, lift: v }).then(() => { t.closest(".ban").remove(); toast(T("Lifted")); }); },
   setFeat: v => { const f = {}; f[v] = !A.cfg.features[v];
     if (v === "write_files" && f[v] && !confirm("Let Soundsquatch change your music files? Genres, titles and covers are written into them (what they had before is kept, to put back), and Remove from the library moves an album's files to music-removed. Nothing is ever deleted.")) return; saveSettings({ features: f }, `${v === "home_assistant" ? "Home Assistant" : FEATS.find(x => x[0] === v)[1]} ${f[v] ? "on" : "off"} for the house`)
     .then(() => { if (v === "home_assistant" || v === "stations") loadStations().catch(() => {}); if (v === "home_assistant") setTimeout(() => loadLibrary().catch(() => {}), 4000);
@@ -3450,14 +3468,14 @@ const ACT = {
   },
   ttSave: () => { const lid = $("[data-tt-lid]"), room = $("[data-tt-room]"); saveSettings({ turntable_lid: lid ? lid.value.trim() : "", turntable_room: room ? room.value : "" }, "Saved"); },
   discogsSave: () => {
-    const i = $("[data-discogs]"); if (i && !i.value.trim() && !(A.cfg && A.cfg.discogs && A.cfg.discogs.set)) return toast("Paste the token first");
-    toast("Reading the collection…");
+    const i = $("[data-discogs]"); if (i && !i.value.trim() && !(A.cfg && A.cfg.discogs && A.cfg.discogs.set)) return toast(T("Paste the token first"));
+    toast(T("Reading the collection…"));
     saveSettings({ discogs_token: i ? i.value.trim() : "" }, "Saved").then(() => setTimeout(() => loadLibrary().then(() => { if (current && current.kind === "vinyl") VIEWS.vinyl(current.el); }), 1500));
   },
   scrobbleSave: () => {
     const u = $("[data-scrobble-url]"), t = $("[data-scrobble-token]"), url = u ? u.value.trim() : "";
-    if (url && !/^https?:\/\//.test(url)) return toast("The address starts with http:// or https://");
-    if (url && !(t && t.value.trim()) && !(A.cfg && A.cfg.scrobble && A.cfg.scrobble.set)) return toast("Paste its token too");
+    if (url && !/^https?:\/\//.test(url)) return toast(T("The address starts with http:// or https://"));
+    if (url && !(t && t.value.trim()) && !(A.cfg && A.cfg.scrobble && A.cfg.scrobble.set)) return toast(T("Paste its token too"));
     saveSettings({ scrobble_url: url, scrobble_token: t ? t.value.trim() : "" }, url ? "Saved: sending" : "Disconnected")
       .then(() => setTimeout(() => api("/api/settings").then(r => { A.cfg = r; if (current && current.kind === "settings") drawSettings(current.el); }).catch(() => {}), 4000));
   },
@@ -3489,7 +3507,7 @@ const ACT = {
   archDo: (v, t) => {
     const holder = t.closest("[data-show]") || (current && $("[data-show]", current.el)) || $("#sheet [data-show]");
     const x = JSON.parse(holder.dataset.show), body = { ctx: x.ctx, what: v, player: A.room };
-    if (!x.ctx) return toast("Still finding the show in the plugin…");
+    if (!x.ctx) return toast(T("Still finding the show in the plugin…"));
     if (v === "track") body.index = +t.dataset.i;
     if (v !== "fav" && v !== "unfav") closeSheet();
     toast({ play: "Starting the show…", queue: "Queueing the show…", track: "Starting the show there…", fav: "Putting it on your shelves…", unfav: "Taking it off your shelves…" }[v]);
@@ -3501,7 +3519,7 @@ const ACT = {
         if (b) { b.dataset.v = v === "fav" ? "unfav" : "fav"; b.innerHTML = b.closest("#sheet") ? `${icon(v === "fav" ? "check" : "plus")} ${v === "fav" ? "On your shelves" : "Add to your shelves"}` : icon(v === "fav" ? "check" : "plus"); b.setAttribute("aria-label", v === "fav" ? "On your shelves" : "Add to your shelves"); }
         toast(v === "fav" ? "On your shelves (the plugin's favourites)" : "Off your shelves");
       } else { toast(v === "queue" ? "Queued" : `Playing in ${roomName(A.room)}`); setTimeout(poll, 800); }
-    }).catch(() => toast("The Archive didn't answer"));
+    }).catch(() => toast(T("The Archive didn't answer")));
   },
   stationSheet: v => openStation(v),
   seedAdd: () => {
@@ -3513,19 +3531,19 @@ const ACT = {
   artistBan: v => {
     api("/api/bans").then(r => {
       const on = (r.bans || []).find(b => b.kind === "artist" && norm(b.label) === norm(v));
-      openSheet(`<div class="kicker">Never play</div><h3>${esc(v)}</h3>
+      openSheet(`<div class="kicker">${T("Never play")}</div><h3>${esc(v)}</h3>
         <p class="plan-note">${on ? "They're on the never-play list: the radio and the stations skip them." : "The radio and the stations will skip them in every room from now on, and anything of theirs the radio has queued goes. If they're playing in this room now, it skips ahead. Albums of theirs you put on yourself later still play."}</p>
-        <div class="acts col">${on ? `<button class="btn" data-act="banLiftArtist" data-v="${esc(on.key)}">Take them off the list</button>` : `<button class="btn" data-act="banDo" data-v="artist" data-artist="${esc(v)}">${icon("ban")} Never play ${esc(v)}</button>`}
-        <button class="btn ghost" data-act="closeSheet">Not now</button></div>`);
-    }).catch(() => toast("The server didn't answer"));
+        <div class="acts col">${on ? `<button class="btn" data-act="banLiftArtist" data-v="${esc(on.key)}">${T("Take them off the list")}</button>` : `<button class="btn" data-act="banDo" data-v="artist" data-artist="${esc(v)}">${icon("ban")} Never play ${esc(v)}</button>`}
+        <button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>`);
+    }).catch(() => toast(T("The server didn't answer")));
   },
-  banLiftArtist: v => { closeSheet(); api("/api/ban", { kind: "artist", lift: v }).then(() => toast("Off the never-play list")).catch(() => toast("The server didn't answer")); },
+  banLiftArtist: v => { closeSheet(); api("/api/ban", { kind: "artist", lift: v }).then(() => toast(T("Off the never-play list"))).catch(() => toast(T("The server didn't answer"))); },
   lrRate: (v, t) => { // a star on an album rated through Ratings Light: every track gets it, once the house says so
     const box = t.closest(".lr-stars"), r = box.lr || { tracks: 0, rated: 0, stars: 0 }, id = box.dataset.album, n = +v === r.stars && r.rated === r.tracks ? 0 : +v;
     const word = n ? `${n} ${n === 1 ? "star" : "stars"}` : "no stars";
-    openSheet(`<div class="kicker">Ratings Light</div><h3>${n ? `Rate every track ${"\u2605".repeat(n)}?` : "Clear every track's rating?"}</h3>
+    openSheet(`<div class="kicker">${T("Ratings Light")}</div><h3>${n ? `Rate every track ${"\u2605".repeat(n)}?` : "Clear every track's rating?"}</h3>
       <div class="dim">${r.tracks ? `All ${nn(r.tracks, "track")}` : "Every track"} of this album get ${word} in Lyrion${r.rated ? `, in place of the ${r.rated === 1 ? "rating" : r.rated + " ratings"} already there` : ""}.</div>
-      <div class="acts col"><button class="btn" data-act="lrRateDo" data-v="${id}:${n}">${n ? (r.tracks ? `Rate all ${nn(r.tracks, "track")}` : "Rate them") : "Clear them"}</button><button class="btn ghost" data-act="closeSheet">Leave them</button></div>`);
+      <div class="acts col"><button class="btn" data-act="lrRateDo" data-v="${id}:${n}">${n ? (r.tracks ? `Rate all ${nn(r.tracks, "track")}` : "Rate them") : "Clear them"}</button><button class="btn ghost" data-act="closeSheet">${T("Leave them")}</button></div>`);
   },
   lrRateDo: v => {
     const id = v.split(":")[0], n = +v.split(":")[1];
@@ -3538,11 +3556,11 @@ const ACT = {
     }).catch(() => toast(SERVER() + " didn't answer"));
   },
   histOpen: (v, t) => { const list = t.parentNode.querySelector(".hg-list"); list.hidden = !list.hidden; t.classList.toggle("on", !list.hidden); },
-  ttDismiss: v => { closeSheet(); A.ttShowing = ""; api("/api/turntable/dismiss", { id: v }).then(r => { if (A.tt) A.tt.alert = r.alert; ttBadge(); }).catch(() => toast("The server didn't answer")); },
+  ttDismiss: v => { closeSheet(); A.ttShowing = ""; api("/api/turntable/dismiss", { id: v }).then(r => { if (A.tt) A.tt.alert = r.alert; ttBadge(); }).catch(() => toast(T("The server didn't answer"))); },
   ttLater: v => { store.set("sq-tt-later", v); A.ttShowing = ""; closeSheet(); }, // not again on this device for this alert (a new one still says so); the dot stays
   kexpOpen: v => {
     const x = A.kx = JSON.parse(v);
-    openSheet(`<div class="kx-sheet">${x.image ? `<img src="${esc(pic(x.image, 640))}" alt="">` : ""}<div><div class="kicker">Live on KEXP</div><h3>${esc(x.artist)}</h3>
+    openSheet(`<div class="kx-sheet">${x.image ? `<img src="${esc(pic(x.image, 640))}" alt="">` : ""}<div><div class="kicker">${T("Live on KEXP")}</div><h3>${esc(x.artist)}</h3>
       <div class="dim">${esc(x.date)}${x.mins ? ` &middot; ${x.mins} minutes` : ""}</div>
       ${(x.setlist || []).length ? `<ol class="kx-set">${x.setlist.map(t => `<li>${esc(t)}</li>`).join("")}</ol>` : ""}
       <div class="acts"><button class="btn" data-act="kexpPlay" data-v="play">${icon("play")} Play</button><button class="btn ghost" data-act="kexpPlay" data-v="insert">${icon("next_up")} Play Next</button>
@@ -3552,7 +3570,7 @@ const ACT = {
     const x = A.kx; if (!x) return;
     closeSheet();
     inOrder().then(() => api("/api/kexp-play", { url: x.url, title: x.title, how: v, player: A.room }))
-      .then(r => { toast(r.error || (v === "insert" ? "Next up: " + x.artist + " on KEXP" : `Playing in ${roomName(A.room)}`)); setTimeout(poll, 600); }).catch(() => toast("The server didn't answer"));
+      .then(r => { toast(r.error || (v === "insert" ? "Next up: " + x.artist + " on KEXP" : `Playing in ${roomName(A.room)}`)); setTimeout(poll, 600); }).catch(() => toast(T("The server didn't answer")));
   },
   lmGo: v => {
     const got = lmItem(v), x = got[0]; if (!x) return;
@@ -3567,12 +3585,12 @@ const ACT = {
   maAction: (v, t) => {
     const got = maAt(t), e = got[1], r = got[0] && got[0].ma; if (!e) return;
     t.disabled = true; toast(`${e.action_label || "Running"}…`);
-    api("/api/ma/config/action", { kind: r.kind, id: r.id, action: e.action }).then(o => { t.disabled = false; toast(o.error ? o.error.replace(/^\w+Error: /, "") : "Done"); }).catch(() => { t.disabled = false; toast("Music Assistant didn't answer"); });
+    api("/api/ma/config/action", { kind: r.kind, id: r.id, action: e.action }).then(o => { t.disabled = false; toast(o.error ? o.error.replace(/^\w+Error: /, "") : "Done"); }).catch(() => { t.disabled = false; toast(T("Music Assistant didn't answer")); });
   },
   repairFind: v => {
     const x = (A.missing || []).find(m => m.k === v); if (!x) return;
     openSheet(`<div data-k="${esc(v)}"><div class="kicker">Gone from ${esc(SVC())}</div><h3>${esc(x.title)}</h3><div class="dim">${esc(x.artist)}</div><div class="repair-list">${gathering("small")}</div>
-      <div class="acts col"><button class="btn ghost" data-act="repairDrop" data-v="${esc(v)}">Drop it</button></div></div>`);
+      <div class="acts col"><button class="btn ghost" data-act="repairDrop" data-v="${esc(v)}">${T("Drop it")}</button></div></div>`);
     api("/api/repair-options", { k: v, player: A.room }).then(r => {
       const box = $("#sheet .repair-list"); if (!box) return;
       box.innerHTML = r.options && r.options.length ? `<p class="plan-note">${esc(SVC())} has it in ${r.options.length === 1 ? "this edition" : "these editions"}:</p>` + r.options.map(o =>
@@ -3582,21 +3600,21 @@ const ACT = {
   },
   repairDo: (v, t) => {
     const o = JSON.parse(v), k = t.closest("[data-k]").dataset.k;
-    closeSheet(); toast("Putting it back…");
+    closeSheet(); toast(T("Putting it back…"));
     api("/api/repair", Object.assign({ k, player: A.room }, o)).then(r => {
       if (r.error) return toast(r.error);
       A.missing = (A.missing || []).filter(m => m.k !== k); freshShelves();
       toast(`${r.album || o.album} is back on the shelves`);
       if (current && current.kind === "missing") VIEWS.missing(current.el);
-    }).catch(() => toast("The server didn't answer"));
+    }).catch(() => toast(T("The server didn't answer")));
   },
   repairDrop: v => {
     closeSheet();
-    api("/api/repair", { k: v, dismiss: true }).then(() => { A.missing = (A.missing || []).filter(m => m.k !== v); if (current && current.kind === "missing") VIEWS.missing(current.el); toast("Dropped"); }).catch(() => toast("The server didn't answer"));
+    api("/api/repair", { k: v, dismiss: true }).then(() => { A.missing = (A.missing || []).filter(m => m.k !== v); if (current && current.kind === "missing") VIEWS.missing(current.el); toast(T("Dropped")); }).catch(() => toast(T("The server didn't answer")));
   },
   maPlay: (v, t) => {
     const how = t.dataset.how || "play";
-    inOrder().then(() => api("/api/ma/play", { uri: v, how, player: A.room })).then(r => { toast(r.error || { play: `Playing in ${roomName(A.room)}`, next: "Next up", add: "Added to the queue" }[how]); setTimeout(poll, 600); }).catch(() => toast("Music Assistant didn't answer"));
+    inOrder().then(() => api("/api/ma/play", { uri: v, how, player: A.room })).then(r => { toast(r.error || { play: `Playing in ${roomName(A.room)}`, next: "Next up", add: "Added to the queue" }[how]); setTimeout(poll, 600); }).catch(() => toast(T("Music Assistant didn't answer")));
   },
   addTo: v => addToSheet(JSON.parse(v)),
   moreOf: v => moreOfSheet(JSON.parse(v)),
@@ -3609,7 +3627,7 @@ const ACT = {
     if (ctx.k === "away" && v === "later") { // Listen Later keeps it by Qobuz's id, and plays it from there
       const r = c.away;
       return lms("", ["listenlater", "add", "source:qobuz", "svc:qobuz", "albumid:" + r.qid, "artist:" + r.artist, "album:" + r.album].concat(r.year ? ["year:" + r.year] : []).concat(r.cover ? ["artwork:" + r.cover] : []))
-        .then(() => { delete A.plug.LLHome; toast(`${r.album} saved to Listen Later`); }).catch(() => toast("Listen Later didn't answer"));
+        .then(() => { delete A.plug.LLHome; toast(`${r.album} saved to Listen Later`); }).catch(() => toast(T("Listen Later didn't answer")));
     }
     if (ctx.k === "away") return ACT.awayAct(v === "library" ? "keep" : v, t);
     if (ctx.k === "album") {
@@ -3636,7 +3654,7 @@ const ACT = {
   // Lyrion's own menu for a track or an album (what every plugin adds there: ratings, lyrics, favourites, its biography…)
   lmInfo: v => {
     const k = v.split(":")[0], id = v.slice(k.length + 1), inSheet = $("#lm-sheet");
-    if (!inSheet || k !== "track") openSheet(`<div class="kicker">From Lyrion</div><h3>${k === "album" ? esc((A.byId.get(+id) || [])[1] || "The album") : k === "queue" ? esc((((A.st || {}).playlist_loop || []).find(x => +x["playlist index"] === +id) || {}).title || "The song") : "The track"}</h3><div id="lm-sheet">${gathering("small")}</div>`);
+    if (!inSheet || k !== "track") openSheet(`<div class="kicker">${T("From Lyrion")}</div><h3>${k === "album" ? esc((A.byId.get(+id) || [])[1] || "The album") : k === "queue" ? esc((((A.st || {}).playlist_loop || []).find(x => +x["playlist index"] === +id) || {}).title || "The song") : "The track"}</h3><div id="lm-sheet">${gathering("small")}</div>`);
     else { inSheet.innerHTML = gathering("small"); const b = $(".lm-more-open"); if (b) b.remove(); }
     lmItems(k === "album" ? ["albuminfo", "items"] : ["trackinfo", "items"], k === "album" ? { album_id: id } : k === "queue" ? { playlist_index: id } : { track_id: id }, 0, 100)
       .then(r => { const box = $("#lm-sheet"); if (box) lmDraw(box, "sheet", r, "", true); }).catch(() => { const box = $("#lm-sheet"); if (box) box.innerHTML = `<p class="dim">${SERVER()} didn't answer.</p>`; });
@@ -3644,9 +3662,9 @@ const ACT = {
   roomPower: (v, t) => { const on = t.classList.contains("on"); lms(v, ["power", on ? 0 : 1]).then(() => { t.classList.toggle("on", !on); toast(`${roomName(v)} ${on ? "off" : "on"}`); if (v === A.room) setTimeout(poll, 400); }).catch(() => toast(SERVER() + " didn't answer")); },
   sleepSheet: () => {
     const left = +(A.st || {}).will_sleep_in || 0;
-    openSheet(`<div class="kicker">Sleep</div><h3>${esc(roomName(A.room))}</h3>${left ? `<div class="dim">Stops in ${Math.ceil(left / 60)} minutes.</div>` : ""}
+    openSheet(`<div class="kicker">${T("Sleep")}</div><h3>${esc(roomName(A.room))}</h3>${left ? `<div class="dim">Stops in ${Math.ceil(left / 60)} minutes.</div>` : ""}
       <div class="acts col">${[15, 30, 45, 60, 90].map(m => `<button class="btn ghost" data-act="sleepSet" data-v="${m * 60}">${m} minutes</button>`).join("")}
-      <button class="btn ghost" data-act="sleepSet" data-v="end">At the end of this song</button>${left ? `<button class="btn" data-act="sleepSet" data-v="0">Cancel the timer</button>` : ""}</div>`);
+      <button class="btn ghost" data-act="sleepSet" data-v="end">${T("At the end of this song")}</button>${left ? `<button class="btn" data-act="sleepSet" data-v="0">${T("Cancel the timer")}</button>` : ""}</div>`);
   },
   sleepSet: v => {
     closeSheet();
@@ -3654,11 +3672,11 @@ const ACT = {
     lms(A.room, ["sleep", secs]).then(() => { toast(secs ? `Stops in ${Math.ceil(secs / 60)} minutes` : "Timer off"); setTimeout(poll, 400); }).catch(() => toast(SERVER() + " didn't answer"));
   },
   shuffleSet: v => send(["playlist", "shuffle", v]),
-  queueClear: () => openSheet(`<div class="kicker">The queue</div><h3>Clear it?</h3><div class="dim">Everything in ${esc(roomName(A.room))}'s queue goes, the song playing too.</div>
-    <div class="acts col"><button class="btn danger-solid" data-act="queueClearDo">${icon("trash")} Clear the queue</button><button class="btn ghost" data-act="closeSheet">Keep it</button></div>`),
-  queueClearDo: () => { closeSheet(); send(["playlist", "clear"]); toast("Queue cleared"); },
+  queueClear: () => openSheet(`<div class="kicker">${T("The queue")}</div><h3>${T("Clear it?")}</h3><div class="dim">Everything in ${esc(roomName(A.room))}'s queue goes, the song playing too.</div>
+    <div class="acts col"><button class="btn danger-solid" data-act="queueClearDo">${icon("trash")} Clear the queue</button><button class="btn ghost" data-act="closeSheet">${T("Keep it")}</button></div>`),
+  queueClearDo: () => { closeSheet(); send(["playlist", "clear"]); toast(T("Queue cleared")); },
   queueAll: () => { // the whole queue, not only what Now Playing shows
-    openSheet(`<div class="kicker">The queue</div><h3>${esc(roomName(A.room))}</h3><div class="nx-all">${gathering("small")}</div>`);
+    openSheet(`<div class="kicker">${T("The queue")}</div><h3>${esc(roomName(A.room))}</h3><div class="nx-all">${gathering("small")}</div>`);
     lms(A.room, ["status", 0, 1000, "tags:aAlKcdjJNtyeu"]).then(st => { const box = $("#sheet .nx-all"); if (box) box.innerHTML = (st.playlist_loop || []).map(x => nxRow(x).replace('class="nx"', `class="nx ${+x["playlist index"] === +st.playlist_cur_index ? "now" : ""}"`)).join(""); }).catch(() => toast(SERVER() + " didn't answer"));
   },
   lmChoice: v => {
@@ -3669,7 +3687,7 @@ const ACT = {
   lmMore: v => {
     const got = lmItem(v), x = got[0]; if (!x) return;
     const a = lmAction(x, got[1], "more"); if (!a) return;
-    openSheet(`<div class="kicker">More</div><h3>${esc(String(x.text || "").split("\n")[0])}</h3><div id="lm-sheet">${gathering("small")}</div>`);
+    openSheet(`<div class="kicker">${T("More")}</div><h3>${esc(String(x.text || "").split("\n")[0])}</h3><div id="lm-sheet">${gathering("small")}</div>`);
     lmItems(a.cmd, a.params, 0, 100)
       .then(r => { const box = $("#lm-sheet"); if (box) lmDraw(box, "sheet", r, "", /^(trackinfo|albuminfo|artistinfo|genreinfo|yearinfo)$/.test(a.cmd[0])); }).catch(() => { const box = $("#lm-sheet"); if (box) box.innerHTML = `<p class="dim">${SERVER()} didn't answer.</p>`; });
   },
@@ -3693,9 +3711,9 @@ const ACT = {
   recentAll: () => { store.set("sq-sort", "added"); store.set("sq-genre", ""); const v = A.views.get("#/albums"); if (v) { v.el.remove(); A.views.delete("#/albums"); } location.hash = "#/albums"; },
   versions: v => {
     const a = A.byId.get(+v); if (!a) return;
-    openSheet(`<div class="kicker">Pressings</div><h3>${esc(a[1])}</h3><div class="dim">${esc(a[2])}</div>
+    openSheet(`<div class="kicker">${T("Pressings")}</div><h3>${esc(a[1])}</h3><div class="dim">${esc(a[2])}</div>
       <div class="rooms">${versionsOf(a).map((x, i) => versionRow(x, i, +v)).join("")}</div>
-      <p class="plan-note">The best-sounding pressing is the one shown; the others are kept and play from here.</p>`);
+      <p class="plan-note">${T("The best-sounding pressing is the one shown; the others are kept and play from here.")}</p>`);
   },
   focusOpen: () => { (A.heard ? Promise.resolve() : loadHeard()).then(openFocus); },
   focusPick: (v, t) => {
@@ -3707,10 +3725,10 @@ const ACT = {
   focusClear: () => { A.focus = {}; focusChanged(); openFocus(); },
   focusPlay: () => {
     const ids = focusList().filter(a => !a.archive).map(a => a[0]), room = A.room; closeSheet();
-    if (!ids.length) return toast("Nothing in the dig to play");
-    toast("Making a mix…");
+    if (!ids.length) return toast(T("Nothing in the dig to play"));
+    toast(T("Making a mix…"));
     inOrder().then(() => (A.radio[room] ? null : setRadio(true))).then(() => api("/api/play-albums", { ids, player: room }))
-      .then(r => { toast(r.error || `A mix from ${nn(ids.length, "album")} in ${roomName(room)}; the radio carries on`); setTimeout(poll, 500); }).catch(() => toast("The server didn't answer"));
+      .then(r => { toast(r.error || `A mix from ${nn(ids.length, "album")} in ${roomName(room)}; the radio carries on`); setTimeout(poll, 500); }).catch(() => toast(T("The server didn't answer")));
   },
   focusSave: () => {
     const name = ($("#focus-name").value || "").trim(); if (!name) return;
@@ -3740,7 +3758,7 @@ const ACT = {
       return stationEdit({ what: "add", key: r.key, artist: v }, `${v} seeds ${title}`).then(() => {
         seedSheet(v); Array.from(document.querySelectorAll(".seed-btn")).forEach(b => b.classList.toggle("on", isSeed(b.dataset.v)));
       });
-    }).catch(() => toast("The server didn't answer"));
+    }).catch(() => toast(T("The server didn't answer")));
   },
   seedToggle: (v, t) => {
     const name = t.parentNode.dataset.artist, add = !t.classList.contains("on");
@@ -3770,20 +3788,20 @@ const ACT = {
       if (r.error || !r.ok) return toast(r.error || "The station didn't start");
       toast(`${st.name} is on in ${roomName(A.room)}` + (r.seeds && r.seeds.length ? `: ${r.seeds.join(", ")}, then the radio` : ""));
       setTimeout(poll, 600);
-    }).catch(() => toast("Home Assistant didn't answer"));
+    }).catch(() => toast(T("Home Assistant didn't answer")));
   },
   restore: (v, t) => {
     t.disabled = true; t.textContent = "Putting back…";
     api("/api/restore", { id: +v, player: A.room }).then(r => {
-      if (r.error) { toast("Couldn't put it back"); t.disabled = false; t.textContent = "Put back"; return; }
+      if (r.error) { toast(T("Couldn't put it back")); t.disabled = false; t.textContent = "Put back"; return; }
       toast(`${r.album} is going back on the shelves` + (r.kept ? ` (${r.kept} ${r.kept === 1 ? "file was" : "files were"} already there again, left as they are)` : "") + "; " + SERVER() + " shows it in a minute or two");
       VIEWS.removed(current.el);
       setTimeout(() => loadLibrary().then(() => Array.from(A.views.keys()).forEach(h => { const view = A.views.get(h); if (view !== current) { view.el.remove(); A.views.delete(h); } })), 90000);
-    }).catch(() => { toast("The server didn't answer"); t.disabled = false; t.textContent = "Put back"; });
+    }).catch(() => { toast(T("The server didn't answer")); t.disabled = false; t.textContent = "Put back"; });
   },
   // taking an album off the shelves: the first tap says exactly what will happen, the second does it
   removeAsk: v => {
-    openSheet(`<div class="kicker">Remove from the library</div><h3>Looking&hellip;</h3>`);
+    openSheet(`<div class="kicker">${T("Remove from the library")}</div><h3>${T("Looking&hellip;")}</h3>`);
     api("/api/removal?id=" + v).then(r => {
       if (r.error) { closeSheet(); return toast(`Couldn't find that album in ${SERVER()}`); }
       const what = [];
@@ -3791,9 +3809,9 @@ const ACT = {
       if (r.qobuz && !r.ma) what.push(`Takes it out of your ${SVC()} favourites.`);
       if (r.files) what.push(`Moves its ${r.files} ${r.files === 1 ? "file" : "files"}${r.copies > 1 ? ` (${r.copies} copies)` : ""} to <b>${esc(r.to)}</b>, out of Lyrion's sight. Nothing is deleted: they can be put back.`);
       if (!what.length) what.push(`${SERVER()} holds nothing for it that this can remove.`);
-      openSheet(`<div class="kicker">Remove from the library</div><h3>${esc(r.album)}</h3><div class="dim">${esc(r.artist)}</div>
-        <ul class="plan">${what.map(w => `<li>${w}</li>`).join("")}${r.versions_left ? `<li>Only this pressing goes: ${r.versions_left === 1 ? "the other pressing stays" : `the other ${r.versions_left} pressings stay`} on the shelves.</li>` : ""}<li>Its rating is kept.</li></ul>
-        <div class="acts col">${r.ma || r.qobuz || r.files ? `<button class="btn danger-solid" data-act="removeDo" data-v="${v}">${icon("trash")} Remove it</button>` : ""}<button class="btn ghost" data-act="closeSheet">Keep it</button></div>`);
+      openSheet(`<div class="kicker">${T("Remove from the library")}</div><h3>${esc(r.album)}</h3><div class="dim">${esc(r.artist)}</div>
+        <ul class="plan">${what.map(w => `<li>${w}</li>`).join("")}${r.versions_left ? `<li>Only this pressing goes: ${r.versions_left === 1 ? "the other pressing stays" : `the other ${r.versions_left} pressings stay`} on the shelves.</li>` : ""}<li>${T("Its rating is kept.")}</li></ul>
+        <div class="acts col">${r.ma || r.qobuz || r.files ? `<button class="btn danger-solid" data-act="removeDo" data-v="${v}">${icon("trash")} Remove it</button>` : ""}<button class="btn ghost" data-act="closeSheet">${T("Keep it")}</button></div>`);
     }).catch(() => { closeSheet(); toast(SERVER() + " didn't answer"); });
   },
   removeDo: v => {
@@ -3854,21 +3872,21 @@ const ACT = {
   },
   playPlaylist: v => { const p = v.split(":"); inOrder().then(() => send(["playlistcontrol", "cmd:load", "playlist_id:" + p[0], "play_index:" + p[1]], "Spinning the playlist")); },
   plRemove: v => { const p = v.split(":"); api("/api/playlist-do", { what: "remove", playlist_id: +p[0], index: +p[1] }).then(() => { forgetPlaylists(); VIEWS.playlist(current.el, p[0]); }); },
-  playlistMenu: v => openSheet(`<div data-pl="${v}"><div class="kicker">Playlist</div><h3>${esc(((A.playlists || []).find(p => String(p.id) === v) || {}).name || "")}</h3>
-    <div class="acts col"><button class="btn ghost" data-act="plRename" data-v="${v}">Rename</button><button class="btn ghost danger" data-act="plDelete" data-v="${v}">Delete the playlist</button></div></div>`),
+  playlistMenu: v => openSheet(`<div data-pl="${v}"><div class="kicker">${T("Playlist")}</div><h3>${esc(((A.playlists || []).find(p => String(p.id) === v) || {}).name || "")}</h3>
+    <div class="acts col"><button class="btn ghost" data-act="plRename" data-v="${v}">${T("Rename")}</button><button class="btn ghost danger" data-act="plDelete" data-v="${v}">${T("Delete the playlist")}</button></div></div>`),
   plRename: v => {
     const name = (prompt("A new name:") || "").trim(); if (!name) return; closeSheet();
     api("/api/playlist-do", { what: "rename", playlist_id: +v, name: name }).then(() => { forgetPlaylists(); (A.playlists || []).forEach(p => { if (String(p.id) === v) p.name = name; }); VIEWS.playlist(current.el, v); });
   },
   plDelete: v => {
     if (!confirm("Delete this playlist? Its tracks stay in the library.")) return; closeSheet();
-    api("/api/playlist-do", { what: "delete", playlist_id: +v }).then(() => { forgetPlaylists(); toast("Playlist deleted"); location.hash = "#/playlists"; });
+    api("/api/playlist-do", { what: "delete", playlist_id: +v }).then(() => { forgetPlaylists(); toast(T("Playlist deleted")); location.hash = "#/playlists"; });
   },
   plNew: () => {
     const name = (prompt("Name the new playlist:") || "").trim(); if (!name) return;
     api("/api/playlist-do", { what: "new", name: name }).then(r => {
       if (r.error && !r.playlist_id) return toast(SERVER() + " wouldn't make it");
-      if (r.error) toast("There's one by that name already: here it is");
+      if (r.error) toast(T("There's one by that name already: here it is"));
       forgetPlaylists(); playlistsList().then(() => { location.hash = "#/playlist/" + r.playlist_id; });
     }).catch(() => toast(SERVER() + " didn't answer"));
   },
@@ -3894,7 +3912,7 @@ const ACT = {
       if (r.error) return toast(r.error);
       toast(`${name} radio in ${roomName(room)}${r.kin.length ? `, with ${r.kin.slice(0, 3).join(", ")}${r.kin.length > 3 ? " and more" : ""}` : ""}`);
       setTimeout(poll, 500);
-    }).catch(() => toast("The server didn't answer"));
+    }).catch(() => toast(T("The server didn't answer")));
   },
   radioToggle: () => setRadio(!A.radio[A.room]),
   repeat: () => { const r = +(A.st && A.st["playlist repeat"]) || 0; send(["playlist", "repeat", r === 0 ? 2 : r === 2 ? 1 : 0], ["Repeat the one track", "Repeat off", "Repeat the queue"][r === 0 ? 2 : r === 2 ? 0 : 1]); },
@@ -3990,7 +4008,7 @@ function titleDone(album, body) {
     // the page shows it at once; Lyrion's own list catches up when its scan is done
     albumData(album).then(d => d.tracks.forEach(x => { if (x.id === body.id) x.title = r.title; })).catch(() => {}).then(loadMarks).then(redraw);
     toast(r.problems.length ? `Not every copy took it: ${r.problems[0]}` : `“${r.title}”, written into ${r.written} ${r.written === 1 ? "file" : "files"}; Lyrion is looking again`);
-  }).catch(() => toast("The server didn't answer"));
+  }).catch(() => toast(T("The server didn't answer")));
 }
 // a picture from the device, made no larger than it needs to be before it is sent
 function artOwn(file) { shrinkPicture(file, data => artDone({ id: A.artFor, data })); }
@@ -4003,7 +4021,7 @@ function shrinkPicture(file, done) {
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
     done(c.toDataURL("image/jpeg", 0.9));
   };
-  img.onerror = () => toast("That picture couldn't be read");
+  img.onerror = () => toast(T("That picture couldn't be read"));
   img.src = url;
 }
 function whoDone(body) {
@@ -4012,7 +4030,7 @@ function whoDone(body) {
     if (r.error) return toast(r.error);
     A.profiles.delete(norm(body.artist)); redraw();
     toast(body.reset ? "Soundsquatch chooses who they are again" : "Their page is theirs now, and stays that way");
-  }).catch(() => toast("The server didn't answer"));
+  }).catch(() => toast(T("The server didn't answer")));
 }
 function picDone(body) {
   closeSheet(); toast(body.reset ? "Letting Soundsquatch choose…" : "Saving their picture…");
@@ -4020,7 +4038,7 @@ function picDone(body) {
     if (r.error) return toast(r.error);
     A.profiles.delete(norm(body.artist)); redraw(); loadLibrary().catch(() => {});
     toast(body.reset ? "Soundsquatch chooses their picture again" : "Their picture is saved");
-  }).catch(() => toast("The server didn't answer"));
+  }).catch(() => toast(T("The server didn't answer")));
 }
 function artDone(body) {
   const id = body.id;
@@ -4029,7 +4047,7 @@ function artDone(body) {
     if (r.error) return toast(r.error);
     toast(r.problems.length ? `${r.written} of ${r.files} files took it; ${r.problems[0]}` : `${body.undo ? "Old cover put back" : "New cover saved"}; it appears in a minute or two, once Lyrion has looked`);
     [35, 95, 245].forEach(s => setTimeout(() => loadLibrary().then(() => { if (current && current.kind === "album" && location.hash === "#/album/" + id) redraw(); }).catch(() => {}), s * 1000));
-  }).catch(() => toast("The server didn't answer"));
+  }).catch(() => toast(T("The server didn't answer")));
 }
 function genresDone(v, body) {
   closeSheet(); toast(body.undo ? "Putting them back…" : "Saving…");
@@ -4041,7 +4059,7 @@ function genresDone(v, body) {
       : r.written ? `${body.undo ? "Put back" : "Saved"}, and written into ${r.written} ${r.written === 1 ? "file" : "files"}; Lyrion is looking again`
       : body.undo ? "Put back" : "Saved");
     setTimeout(() => loadLibrary().catch(() => {}), 1500);
-  }).catch(() => toast("The server didn't answer"));
+  }).catch(() => toast(T("The server didn't answer")));
 }
 function closeSheet() { const s = $("#sheet"); s.classList.remove("on"); setTimeout(() => { s.hidden = true; s.innerHTML = ""; }, 220); }
 function openQobuz(r) {
@@ -4066,7 +4084,7 @@ function openRooms() {
     const states = {}; r[2].forEach((p, i) => { states[p.playerid] = r[1][i] || {}; });
     const st = states[A.room] || {}, group = [st.sync_master].concat(String(st.sync_slaves || "").split(",")).filter(Boolean), playing = +st.playlist_tracks > 0;
     const here = r[2].filter(p => p.playerid === A.room), others = r[2].filter(p => p.playerid !== A.room);
-    openSheet(`<div class="kicker">Play in</div><h3>Rooms</h3><div class="rooms">${here.concat(others).map(p => {
+    openSheet(`<div class="kicker">${T("Play in")}</div><h3>${T("Rooms")}</h3><div class="rooms">${here.concat(others).map(p => {
       const me = p.playerid === A.room, joined = group.indexOf(p.playerid) >= 0, s2 = states[p.playerid] || {};
       const t = (s2.playlist_loop || [])[0] || s2.remoteMeta || {}, on = +s2.power !== 0 && p.power;
       const vinylHere = ttOn() && A.tt.room === p.playerid && s2.mode !== "play"; // the record player in this room, the room's own player quiet
@@ -4082,13 +4100,13 @@ function openRooms() {
       const kind = isGroup(p) ? `<span class="room-group">${members.length ? esc(members.join(" + ")) : "a group"}</span> ` : "";
       return `<div class="room ${me ? "on" : ""} st-${vinylHere ? "playing" : mode}"><button class="room-go" data-act="room" data-v="${p.playerid}">${mode === "playing" || vinylHere ? `<span class="eq"><i></i><i></i><i></i></span>` : icon("speaker")}<span><b>${esc(roomName(p.playerid))}</b><em>${kind}<span class="state">${label}</span>${what}</em></span></button>
         <button class="room-power ${on ? "on" : ""}" data-act="roomPower" data-v="${p.playerid}" aria-label="${on ? "Switch off" : "Switch on"}">${icon("power")}</button>
-        ${me ? "" : `<span class="room-acts">${joined ? `<button data-act="syncLeave" data-v="${p.playerid}" aria-label="Leave">${icon("close")}<span class="lb">Leave</span></button>` : inStep(p) && inStep(here[0]) ? `<button data-act="syncJoin" data-v="${p.playerid}" aria-label="Join">${icon("link")}<span class="lb">Join</span></button>` : ""}
-          ${playing && !joined ? `<button data-act="moveTo" data-v="${p.playerid}" aria-label="Move music here">${icon("move")}<span class="lb">Move music here</span></button>` : ""}</span>`}</div>`;
+        ${me ? "" : `<span class="room-acts">${joined ? `<button data-act="syncLeave" data-v="${p.playerid}" aria-label="${T("Leave")}">${icon("close")}<span class="lb">Leave</span></button>` : inStep(p) && inStep(here[0]) ? `<button data-act="syncJoin" data-v="${p.playerid}" aria-label="${T("Join")}">${icon("link")}<span class="lb">Join</span></button>` : ""}
+          ${playing && !joined ? `<button data-act="moveTo" data-v="${p.playerid}" aria-label="${T("Move music here")}">${icon("move")}<span class="lb">Move music here</span></button>` : ""}</span>`}</div>`;
     }).join("")}</div>
     ${isGroup(here[0]) ? `<p class="plan-note">${esc(roomName(A.room))} is a group: the rooms in it play together, and which rooms they are is set in ${isMA() ? "Music Assistant's own Settings (its sync groups)" : "Lyrion's Groups plugin"}.</p>`
       : here[0] && !inStep(here[0]) ? `<p class="plan-note">${esc(roomName(A.room))} plays through a bridge (a Chromecast or the like), which can't keep in step with other rooms, so it can't be grouped.</p>`
-      : r[2].some(p => p.playerid !== A.room && !inStep(p) && !isGroup(p)) ? `<p class="plan-note">Rooms without Join play through a bridge (a Chromecast or the like) and can't keep in step with others.</p>` : ""}
-    ${has("radio") ? `<button class="radio-row radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioToggle">${icon("radio")}<span><b>Radio in ${esc(roomName(A.room))}</b><em>When the queue runs out, more like it follows</em></span><i class="sw"></i></button>` : ""}`);
+      : r[2].some(p => p.playerid !== A.room && !inStep(p) && !isGroup(p)) ? `<p class="plan-note">${T("Rooms without Join play through a bridge (a Chromecast or the like) and can't keep in step with others.")}</p>` : ""}
+    ${has("radio") ? `<button class="radio-row radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioToggle">${icon("radio")}<span><b>Radio in ${esc(roomName(A.room))}</b><em>${T("When the queue runs out, more like it follows")}</em></span><i class="sw"></i></button>` : ""}`);
   });
 }
 
@@ -4179,10 +4197,10 @@ function paintPlayer() {
     const changedArtist = !A.curKey || (A.curKey.split("|")[2] !== (t && t.artist));
     A.curKey = k;
     // three parts, the transport always in the middle: what is playing; the buttons; its quality, the room and the volume
-    const right = `<div class="bar-right"><button class="bar-room" data-act="rooms">${icon("speaker")}<span class="room-label">${esc(groupLabel())}</span></button>${t && !fixedVolume(A.room) ? `<input class="vol" type="range" min="0" max="100" aria-label="Volume">` : ""}${volEachBtn()}</div>`;
+    const right = `<div class="bar-right"><button class="bar-room" data-act="rooms">${icon("speaker")}<span class="room-label">${esc(groupLabel())}</span></button>${t && !fixedVolume(A.room) ? `<input class="vol" type="range" min="0" max="100" aria-label="${T("Volume")}">` : ""}${volEachBtn()}</div>`;
     bar.innerHTML = t ? `<div class="bar-prog"><i></i></div><div class="bar-left"><button class="bar-art" data-act="openNp">${trackArt(t, 150) ? `<img src="${esc(trackArt(t, 150))}" alt="">` : ""}</button>
       <button class="bar-what" data-act="openNp"><b>${esc(t.title)}</b><em>${esc(t.artist || "")}${t.album ? " &middot; " + esc(t.album) : ""}</em></button><span class="bar-q" data-act="signalPath">${quality(t)}</span></div>
-      <div class="bar-ctl"><button data-act="prev" aria-label="Previous">${icon("prev")}</button><button class="pp" data-act="toggle" aria-label="Play or pause"></button><button data-act="next" aria-label="Next">${icon("next")}</button></div>${right}`
+      <div class="bar-ctl"><button data-act="prev" aria-label="${T("Previous")}">${icon("prev")}</button><button class="pp" data-act="toggle" aria-label="${T("Play or pause")}"></button><button data-act="next" aria-label="${T("Next")}">${icon("next")}</button></div>${right}`
       : `<div class="bar-left"><div class="bar-what idle"><b>Nothing playing</b><em>${A.room ? "in " + esc(roomName(A.room)) : "the squatch can't find a speaker"}</em></div></div><div class="bar-ctl"></div>${right}`;
     const vol = $(".vol", bar); if (vol) bindVolume(vol);
     const img = $(".bar-art img", bar); if (img) tint(img, document.body);
@@ -4205,11 +4223,11 @@ function volRooms(st) {
   const members = String(st.members || "").split(",").filter(Boolean);
   return members.length > 1 ? members : groupRooms(st).length > 1 ? groupRooms(st) : [];
 }
-const volEachBtn = () => `<button class="vol-each" data-act="volEach" aria-label="Each room's volume"${volRooms().length > 1 ? "" : " hidden"}>${icon("mixer")}</button>`;
+const volEachBtn = () => `<button class="vol-each" data-act="volEach" aria-label="${T("Each room's volume")}"${volRooms().length > 1 ? "" : " hidden"}>${icon("mixer")}</button>`;
 function volEachSheet() {
   const ids = volRooms(); if (ids.length < 2) return;
-  const row = id => `<div class="vol-room"><b>${esc(roomName(id))}</b>${fixedVolume(id) ? `<em>Set on the device</em>` : `<input class="vol" type="range" min="0" max="100" data-room="${esc(id)}" aria-label="${esc(roomName(id))}'s volume">`}<span class="vol-n"></span></div>`;
-  openSheet(`<div class="kicker">Each room's volume</div><h3>${esc(groupLabel())}</h3><div class="vol-rooms">${ids.map(row).join("")}</div>`);
+  const row = id => `<div class="vol-room"><b>${esc(roomName(id))}</b>${fixedVolume(id) ? `<em>${T("Set on the device")}</em>` : `<input class="vol" type="range" min="0" max="100" data-room="${esc(id)}" aria-label="${esc(roomName(id))}'s volume">`}<span class="vol-n"></span></div>`;
+  openSheet(`<div class="kicker">${T("Each room's volume")}</div><h3>${esc(groupLabel())}</h3><div class="vol-rooms">${ids.map(row).join("")}</div>`);
   const box = $("#sheet .vol-rooms");
   box.querySelectorAll(".vol").forEach(input => {
     let t; const n = input.nextElementSibling;
@@ -4267,8 +4285,8 @@ function ttAlertSheet() {
   if (!a || store.get("sq-tt-later", "") === a.id || A.ttShowing === a.id || !$("#sheet") || !$("#sheet").hidden) return;
   A.ttShowing = a.id;
   openSheet(`<div class="kicker">${icon("disc")} The signal check</div><h3>${esc(a.title)}</h3><p class="tt-alert-text">${esc(a.text)}</p>
-    <div class="dim">${new Date(a.at * 1000).toLocaleDateString(undefined, { month: "long", day: "numeric" })}</div>
-    <div class="acts col"><button class="btn" data-act="ttDismiss" data-v="${esc(a.id)}">Got it</button><button class="btn ghost" data-act="ttLater" data-v="${esc(a.id)}">Later</button></div>`);
+    <div class="dim">${new Date(a.at * 1000).toLocaleDateString(LOCALE, { month: "long", day: "numeric" })}</div>
+    <div class="acts col"><button class="btn" data-act="ttDismiss" data-v="${esc(a.id)}">${T("Got it")}</button><button class="btn ghost" data-act="ttLater" data-v="${esc(a.id)}">${T("Later")}</button></div>`);
 }
 const ttOn = () => !!(A.tt && A.tt.state !== "idle" && (A.tt.record || A.tt.unnamed));
 const ttLeads = () => ttOn() && !(A.st && A.st.mode === "play");
@@ -4280,7 +4298,7 @@ function paintTt() {
   A.curKey = k;
   bar.innerHTML = `<div class="bar-left"><button class="bar-art" data-act="openNp">${ttArt(t, 150) ? `<img src="${esc(ttArt(t, 150))}" alt="">` : icon("disc")}</button>
     <button class="bar-what" data-act="openNp"><b>${esc(song ? song.title : t.unnamed ? "A song not yet named" : t.state === "side over" ? "The side is over" : t.state === "record over" ? "That's the record" : "On the turntable")}</b><em>${esc((t.record ? t.record.artist : "") + (ttWhere(t) ? " · " + ttWhere(t) : ""))}</em></button><span class="bar-q tt-q">Vinyl</span></div>
-    <div class="bar-ctl"><canvas class="tt-vis mini" width="180" height="36"></canvas></div><div class="bar-right"><button class="bar-room" data-act="ttRooms">${icon("speaker")}<span>Hear it in a room</span></button></div>`;
+    <div class="bar-ctl"><canvas class="tt-vis mini" width="180" height="36"></canvas></div><div class="bar-right"><button class="bar-room" data-act="ttRooms">${icon("speaker")}<span>${T("Hear it in a room")}</span></button></div>`;
   ttVisual();
   if (!$("#np").hidden) drawNp();
 }
@@ -4403,7 +4421,7 @@ function npVizFrame(c, ts, dt) {
 }
 function drawTtNp() {
   const t = A.tt, np = $("#np"), song = t.song, art = ttArt(t, 800), r = t.record || {};
-  np.innerHTML = `<div class="np-bg">${art ? `<img src="${esc(art)}" alt="">` : ""}</div><button class="np-close" data-act="closeNp" aria-label="Close">${icon("down")}</button>
+  np.innerHTML = `<div class="np-bg">${art ? `<img src="${esc(art)}" alt="">` : ""}</div><button class="np-close" data-act="closeNp" aria-label="${T("Close")}">${icon("down")}</button>
     <div class="np-main"><div class="np-left"><div class="np-art sq">${art ? `<img src="${esc(art)}" alt="">` : ""}</div><div class="np-transport"><canvas class="tt-vis" width="600" height="120"></canvas></div></div>
       <div class="np-right"><div class="np-info"><div class="kicker">${icon("disc")} On the turntable</div><h1>${esc(song ? song.title : t.unnamed ? "Not named yet" : t.state === "side over" ? "The side is over" : t.state === "record over" ? "That's the record" : "Listening…")}</h1>
         <div class="byline">${r.artist ? `<a class="by" href="${artistHref(r.artist)}" data-close="1">${esc(r.artist)}</a>` : ""}</div>
@@ -4411,7 +4429,7 @@ function drawTtNp() {
         <div class="np-q tt-q">Vinyl${song && song.pos ? " &middot; side " + esc(song.side) + ", " + esc(song.pos) : ""}${r.plays ? ` &middot; played ${r.plays} ${r.plays === 1 ? "time" : "times"}` : ""}</div>
         <div class="np-extra"><button class="pill" data-act="ttRooms">${icon("speaker")} Hear it in a room</button><button class="pill" data-act="ttNew">${icon("disc")} New record</button></div></div>
         ${ttAsk(t)}
-        <div class="np-next">${ttTracklist(t) || (t.songs.length ? `<div class="tt-heard"><div class="kicker">Heard so far</div><ol>${t.songs.map(s => `<li><span>${esc(s[1] || "")}</span>${esc(s[0])}</li>`).join("")}</ol></div>` : "")}${ttSuggest(t)}</div></div>${npVizHtml()}</div>`;
+        <div class="np-next">${ttTracklist(t) || (t.songs.length ? `<div class="tt-heard"><div class="kicker">${T("Heard so far")}</div><ol>${t.songs.map(s => `<li><span>${esc(s[1] || "")}</span>${esc(s[0])}</li>`).join("")}</ol></div>` : "")}${ttSuggest(t)}</div></div>${npVizHtml()}</div>`;
   const img = $(".np-art img", np); if (img) tint(img, np);
   ttVisual(); npVizStart();
 }
@@ -4447,16 +4465,16 @@ function ttSuggest(t) {
 // rest is asked in a sheet as wide as the phone: the record's songs as rows, or another record found by name
 function ttAsk(t) {
   const r0 = t.record || {};
-  if (!t.unnamed) return t.song ? `<div class="tt-wrong">${r0.new ? `<span>Not in your Discogs collection yet; this pressing${r0.label ? ` (${esc(r0.label)})` : ""} is added once it has played.</span>` : r0.master ? `<span>Added to your Discogs collection${r0.label ? `: ${esc(r0.label)}` : ""}.</span>` : ""}${r0.master ? `<button class="pill" data-act="ttPressings" data-v="${r0.master}|swap">Change pressing</button>` : ""}<button class="pill" data-act="ttAskSheet" data-v="${r0.id || ""}">Not this song?</button><button class="pill" data-act="ttNew">New record</button></div>` : "";
+  if (!t.unnamed) return t.song ? `<div class="tt-wrong">${r0.new ? `<span>Not in your Discogs collection yet; this pressing${r0.label ? ` (${esc(r0.label)})` : ""} is added once it has played.</span>` : r0.master ? `<span>Added to your Discogs collection${r0.label ? `: ${esc(r0.label)}` : ""}.</span>` : ""}${r0.master ? `<button class="pill" data-act="ttPressings" data-v="${r0.master}|swap">${T("Change pressing")}</button>` : ""}<button class="pill" data-act="ttAskSheet" data-v="${r0.id || ""}">${T("Not this song?")}</button><button class="pill" data-act="ttNew">${T("New record")}</button></div>` : "";
   const g = t.unnamed.guess, r = t.record || {};
-  return `<div class="tt-ask"><div class="kicker">What's this song?</div><p>The squatch heard it, but can't place it${g ? `. Is it ${esc(g.pos)}, &ldquo;${esc(g.title)}&rdquo;?` : r.title ? ` &mdash; which song from ${esc(r.title)} is it?` : ` &mdash; which record is on?`}</p>
-    <div class="acts">${g ? `<button class="btn" data-act="ttName" data-v="${r.id}|${esc(g.pos)}">Yes, ${esc(g.title)}</button><button class="btn ghost" data-act="ttAskSheet" data-v="${r.id}">Something else</button>`
+  return `<div class="tt-ask"><div class="kicker">${T("What's this song?")}</div><p>The squatch heard it, but can't place it${g ? `. Is it ${esc(g.pos)}, &ldquo;${esc(g.title)}&rdquo;?` : r.title ? ` &mdash; which song from ${esc(r.title)} is it?` : ` &mdash; which record is on?`}</p>
+    <div class="acts">${g ? `<button class="btn" data-act="ttName" data-v="${r.id}|${esc(g.pos)}">Yes, ${esc(g.title)}</button><button class="btn ghost" data-act="ttAskSheet" data-v="${r.id}">${T("Something else")}</button>`
       : `<button class="btn" data-act="ttAskSheet" data-v="${r.id || ""}">${r.id ? "Choose the song" : "Choose the record"}</button>`}</div></div>`;
 }
 function ttRecordList(q) {
   const n = norm(q || "");
   const rs = (A.physical || []).filter(r => !n || norm(r[1]).indexOf(n) >= 0 || norm(r[2]).indexOf(n) >= 0).slice(0, 40);
-  return rs.length ? rs.map(r => `<button class="tt-rec" data-act="ttAskSheet" data-v="${r[0]}">${r[4] ? `<img src="${esc(pic(r[4], 150))}" alt="">` : `<span class="noart"></span>`}<span><b>${esc(r[1].trim())}</b><i>${esc(r[2])}</i></span></button>`).join("") : `<p class="dim">No record by that name.</p>`;
+  return rs.length ? rs.map(r => `<button class="tt-rec" data-act="ttAskSheet" data-v="${r[0]}">${r[4] ? `<img src="${esc(pic(r[4], 150))}" alt="">` : `<span class="noart"></span>`}<span><b>${esc(r[1].trim())}</b><i>${esc(r[2])}</i></span></button>`).join("") : `<p class="dim">${T("No record by that name.")}</p>`;
 }
 Object.assign(ACT, {
   // the rooms as the room picker shows them (each with what it's doing now); a tap sends the turntable there
@@ -4464,13 +4482,13 @@ Object.assign(ACT, {
     A.rooms = (r0.players_loop || []).filter(p => p.connected);
     const listed = A.rooms.filter(p => p.modelname !== "Group");
     return Promise.all(listed.map(p => lms(p.playerid, ["status", "-", 1, "tags:a"]).catch(() => ({})))).then(sts => [listed, sts]);
-  }).then(r => openSheet(`<div class="kicker">${icon("disc")} The turntable</div><h3>Hear it in</h3><div class="rooms">${r[0].map((p, i) => {
+  }).then(r => openSheet(`<div class="kicker">${icon("disc")} The turntable</div><h3>${T("Hear it in")}</h3><div class="rooms">${r[0].map((p, i) => {
     const s2 = r[1][i] || {}, t = (s2.playlist_loop || [])[0] || s2.remoteMeta || {}, on = +s2.power !== 0 && p.power;
     const vinyl = /turntable\.(flac|mp3)/.test(t.url || "") || t.title === "The turntable", home = A.tt && A.tt.room === p.playerid;
     const mode = home && s2.mode !== "play" ? "the turntable is here" : vinyl && s2.mode === "play" ? "playing the turntable" : s2.mode === "play" ? "playing" : s2.mode === "pause" && +s2.playlist_tracks ? "paused" : !on ? "off" : "idle";
     const what = mode === "playing" || mode === "paused" ? (t.title ? ` &middot; ${esc(t.title)}${t.artist ? " &mdash; " + esc(t.artist) : ""}` : "") : "";
     return `<div class="room st-${/turntable/.test(mode) ? "playing" : mode} ${vinyl || (home && s2.mode !== "play") ? "on" : ""}"><button class="room-go" data-act="ttPlay" data-v="${esc(p.playerid)}">${mode.indexOf("playing") === 0 || /is here/.test(mode) ? `<span class="eq"><i></i><i></i><i></i></span>` : icon("speaker")}<span><b>${esc(roomName(p.playerid))}</b><em><span class="state">${mode}</span>${what}</em></span></button></div>`;
-  }).join("")}</div><p class="plan-note">The record plays on in the room it's in; a room chosen here hears it a few seconds behind, so pick one out of earshot of the turntable.</p>`)),
+  }).join("")}</div><p class="plan-note">${T("The record plays on in the room it's in; a room chosen here hears it a few seconds behind, so pick one out of earshot of the turntable.")}</p>`)),
   // the turntable sent to a room, and the app follows it there, so Now Playing shows that room playing the record
   ttPlay: v => api("/api/turntable/play", { player: v }).then(r => {
     closeSheet(); toast(r.ok ? `The turntable is playing in ${roomName(v)}` : r.error);
@@ -4483,7 +4501,7 @@ Object.assign(ACT, {
     const t = A.tt || {}, same = t.record && +t.record.id === +v, r = same ? t.record : (A.physical || []).find(x => +x[0] === +v), f = A.ttChosen && +A.ttChosen.id === +v ? A.ttChosen : null;
     const title = same ? r.title : r ? r[1].trim() : f ? f.title : "", artist = same ? r.artist : r ? r[2] : f ? f.artist : "";
     openSheet(`<div class="tt-sheet"><div class="kicker">${icon("disc")} What's this song?</div><h3>${esc(title || "The record")}</h3>${artist ? `<div class="dim">${esc(artist)}</div>` : ""}
-      <div class="tt-songs"><p class="dim">Reading its songs&hellip;</p></div><button class="btn ghost wide" data-act="ttPickRecord">It's another record</button></div>`);
+      <div class="tt-songs"><p class="dim">${T("Reading its songs&hellip;")}</p></div><button class="btn ghost wide" data-act="ttPickRecord">${T("It's another record")}</button></div>`);
     api("/api/record?id=" + v).then(d => {
       const box = $("#sheet .tt-songs"); if (!box) return;
       const ts = (d.tracks || []).filter(x => x.type === "track"), playing = same && t.side ? t.side.toUpperCase() : "", heard = {};
@@ -4493,14 +4511,14 @@ Object.assign(ACT, {
       let side = null;
       box.innerHTML = order.length ? order.map(x => { const sd = sideOf(x), head = sd && sd !== side ? `<div class="disc">Side ${esc(sd)}${sd === playing ? " &middot; playing" : ""}</div>` : ""; side = sd || side;
         return `${head}<button class="tt-song ${heard[x.pos] ? "heard" : ""}" data-act="ttName" data-v="${v}|${esc(x.pos)}"><span class="n">${esc(x.pos)}</span><span>${esc(x.title)}</span>${heard[x.pos] ? icon("check") : `<span class="d">${esc(x.dur || "")}</span>`}</button>`; }).join("")
-        : `<button class="btn wide" data-act="ttName" data-v="${v}|">It's this record</button>`;
-    }).catch(() => { const box = $("#sheet .tt-songs"); if (box) box.innerHTML = `<button class="btn wide" data-act="ttName" data-v="${v}|">It's this record</button>`; });
+        : `<button class="btn wide" data-act="ttName" data-v="${v}|">${T("It's this record")}</button>`;
+    }).catch(() => { const box = $("#sheet .tt-songs"); if (box) box.innerHTML = `<button class="btn wide" data-act="ttName" data-v="${v}|">${T("It's this record")}</button>`; });
   },
   // a new record on: the last one closed, then which it is
   ttNew: () => api("/api/turntable/new", {}).then(() => { A.curKey = "\u0000"; ttPoll(); ACT.ttPickRecord(); }),
   // which record: the collection's first, then (once a name is typed) Discogs's, for one bought and not yet added there
   ttPickRecord: () => {
-    openSheet(`<div class="tt-sheet"><div class="kicker">${icon("disc")} Which record is on?</div><input class="tt-find" type="search" placeholder="The record or the artist" autocomplete="off"><div class="tt-recs">${ttRecordList("")}</div><div class="tt-found"></div></div>`);
+    openSheet(`<div class="tt-sheet"><div class="kicker">${icon("disc")} Which record is on?</div><input class="tt-find" type="search" placeholder="${T("The record or the artist")}" autocomplete="off"><div class="tt-recs">${ttRecordList("")}</div><div class="tt-found"></div></div>`);
     const i = $("#sheet .tt-find"); let timer = 0, asked = "";
     i.addEventListener("input", () => {
       $("#sheet .tt-recs").innerHTML = ttRecordList(i.value);
@@ -4508,14 +4526,14 @@ Object.assign(ACT, {
       const q = i.value.trim(), box = $("#sheet .tt-found");
       if (q.length < 3) { box.innerHTML = ""; return; }
       timer = setTimeout(() => {
-        asked = q; box.innerHTML = `<div class="disc">On Discogs</div><p class="dim">The squatch is flipping through the crates&hellip;</p>`;
+        asked = q; box.innerHTML = `<div class="disc">${T("On Discogs")}</div><p class="dim">${T("The squatch is flipping through the crates&hellip;")}</p>`;
         api("/api/turntable/find?q=" + encodeURIComponent(q)).then(d => {
           if (asked !== q || !$("#sheet .tt-found")) return;
           A.ttFound = d.records || [];
-          box.innerHTML = d.discogs === false ? "" : `<div class="disc">On Discogs</div>` + (A.ttFound.length ? A.ttFound.map((r, n) =>
+          box.innerHTML = d.discogs === false ? "" : `<div class="disc">${T("On Discogs")}</div>` + (A.ttFound.length ? A.ttFound.map((r, n) =>
             `<button class="tt-rec" data-act="ttFoundPick" data-v="${n}">${r.image ? `<img src="${esc(pic(r.image, 150))}" alt="">` : `<span class="noart"></span>`}<span><b>${esc(r.title)}</b><i>${esc([r.artist, r.year || ""].filter(Boolean).join(" · "))}</i></span></button>`).join("")
             : `<p class="dim">${esc(d.error || "Nothing on Discogs by that name either.")}</p>`);
-        }).catch(() => { if (asked === q && $("#sheet .tt-found")) box.innerHTML = `<p class="dim">Discogs didn't answer.</p>`; });
+        }).catch(() => { if (asked === q && $("#sheet .tt-found")) box.innerHTML = `<p class="dim">${T("Discogs didn't answer.")}</p>`; });
       }, 600);
     });
   },
@@ -4529,8 +4547,8 @@ Object.assign(ACT, {
   // pressing of the record playing, "name" names the record now
   ttPressings: v => {
     const p = v.split("|"), master = p[0], mode = p[1] || "name";
-    openSheet(`<div class="tt-sheet"><div class="kicker">${icon("disc")} Which pressing?</div><p class="dim">The catalogue number is on the spine and the label. Not sure? The first is the one most people own.</p>
-      <input class="tt-find" type="search" placeholder="Catalogue number, label, country or year" autocomplete="off"><div class="tt-press"><p class="dim">Pulling the pressings&hellip;</p></div></div>`);
+    openSheet(`<div class="tt-sheet"><div class="kicker">${icon("disc")} Which pressing?</div><p class="dim">${T("The catalogue number is on the spine and the label. Not sure? The first is the one most people own.")}</p>
+      <input class="tt-find" type="search" placeholder="${T("Catalogue number, label, country or year")}" autocomplete="off"><div class="tt-press"><p class="dim">${T("Pulling the pressings&hellip;")}</p></div></div>`);
     api("/api/turntable/pressings?master=" + master).then(d => {
       const all = d.pressings || [], i = $("#sheet .tt-find"), box = $("#sheet .tt-press"); if (!box) return;
       const draw = () => { const n = norm(i.value || "").replace(/[^a-z0-9]/g, ""), cur = A.tt && A.tt.record ? +A.tt.record.id : 0;
@@ -4538,7 +4556,7 @@ Object.assign(ACT, {
         box.innerHTML = rs.length ? rs.map(x => `<button class="tt-rec ${mode === "swap" && x.id === cur ? "on" : ""}" data-act="ttPressingPick" data-v="${x.id}|${mode}">${x.image ? `<img src="${esc(pic(x.image, 150))}" alt="">` : `<span class="noart"></span>`}<span><b>${esc([x.label, x.catno].filter(y => y && y !== "none").join(" · ") || "Unlabelled")}</b><i>${esc([x.country, x.year, x.format].filter(Boolean).join(" · "))}${x === all[0] ? " &middot; most owned" : x.have ? ` &middot; ${x.have} have it` : ""}</i></span></button>`).join("")
           : `<p class="dim">${all.length ? "No pressing with that on it." : esc(d.error || "Discogs lists no vinyl pressings of it.")}</p>`; };
       i.addEventListener("input", draw); draw();
-    }).catch(() => { const box = $("#sheet .tt-press"); if (box) box.innerHTML = `<p class="dim">Discogs didn't answer.</p>`; });
+    }).catch(() => { const box = $("#sheet .tt-press"); if (box) box.innerHTML = `<p class="dim">${T("Discogs didn't answer.")}</p>`; });
   },
   ttPressingPick: v => {
     const p = v.split("|");
@@ -4552,20 +4570,20 @@ function closeNp() { const np = $("#np"); np.classList.remove("on"); setTimeout(
 function drawNp() {
   if (ttLeads()) return drawTtNp();
   const t = curTrack(), np = $("#np");
-  if (!t) { np.innerHTML = `<button class="np-close" data-act="closeNp">${icon("down")}</button><div class="empty-state"><h1>Silence</h1><p>Even the squatch is holding his breath. Nothing is playing in ${esc(roomName(A.room))}.</p></div>`; return; }
+  if (!t) { np.innerHTML = `<button class="np-close" data-act="closeNp">${icon("down")}</button><div class="empty-state"><h1>${T("Silence")}</h1><p>Even the squatch is holding his breath. Nothing is playing in ${esc(roomName(A.room))}.</p></div>`; return; }
   const art = trackArt(t, 800), artist = splitArtist(t.artist || ""), libAlbum = A.albums.find(a => norm(a[1]) === norm(t.album) && norm(a[2]) === norm(t.artist));
   // one screen, nothing to scroll: the cover with the time and the buttons under it; beside it the song, then tabs (up
   // next, the words, who made it, about the artist) filling the rest. The phone keeps its one long page.
-  np.innerHTML = `<div class="np-bg">${art ? `<img src="${esc(art)}" alt="">` : ""}</div><button class="np-close" data-act="closeNp" aria-label="Close">${icon("down")}</button>
+  np.innerHTML = `<div class="np-bg">${art ? `<img src="${esc(art)}" alt="">` : ""}</div><button class="np-close" data-act="closeNp" aria-label="${T("Close")}">${icon("down")}</button>
     <div class="np-main"><div class="np-left"><div class="np-art">${art ? `<img src="${esc(art)}" alt="">` : ""}</div>
       <div class="np-transport"><div class="np-prog"><div class="track"><i></i></div><div class="times"><span class="at"></span><span class="left"></span></div></div>
-        <div class="np-ctl"><button class="sm shuf" data-act="shuffleMode" aria-label="Shuffle">${icon("shuffle")}</button><button data-act="prev">${icon("prev")}</button><button class="pp big" data-act="toggle"></button><button data-act="next">${icon("next")}</button><button class="sm rep" data-act="repeat" aria-label="Repeat">${icon("repeat")}<i></i></button></div>
-        ${fixedVolume(A.room) ? (volRooms().length > 1 ? `<div class="np-vol">${volEachBtn()}</div>` : "") : `<div class="np-vol">${icon("vol")}<input class="vol" type="range" min="0" max="100" aria-label="Volume">${volEachBtn()}</div>`}</div></div>
+        <div class="np-ctl"><button class="sm shuf" data-act="shuffleMode" aria-label="${T("Shuffle")}">${icon("shuffle")}</button><button data-act="prev">${icon("prev")}</button><button class="pp big" data-act="toggle"></button><button data-act="next">${icon("next")}</button><button class="sm rep" data-act="repeat" aria-label="${T("Repeat")}">${icon("repeat")}<i></i></button></div>
+        ${fixedVolume(A.room) ? (volRooms().length > 1 ? `<div class="np-vol">${volEachBtn()}</div>` : "") : `<div class="np-vol">${icon("vol")}<input class="vol" type="range" min="0" max="100" aria-label="${T("Volume")}">${volEachBtn()}</div>`}</div></div>
       <div class="np-right"><div class="np-info"><div class="kicker">${t.turntable ? `${icon("disc")} The turntable, in` : "Now playing in"} <span class="room-label">${esc(groupLabel())}</span></div><h1>${hearted(t.title, mk("track", trackKey(t), "heart"))}</h1>
         <div class="byline">${artist ? hearted(t.artist || artist, mk("artist", norm(artist), "heart"), `<a class="by" href="${artistHref(artist)}" data-close="1">`, "</a>") : ""}</div>${t.album ? (t.href || libAlbum ? `<a class="alb" href="${t.href || albumHref(libAlbum[0])}" data-close="1">${esc(t.album)}${t.year && +t.year ? " &middot; " + t.year : ""}</a>` : `<div class="alb">${esc(t.album)}${t.year && +t.year ? " &middot; " + t.year : ""}</div>`) : ""}
-        <button class="np-q" data-act="signalPath" aria-label="Playing through">${t.turntable ? "" : trackSource(t)}${quality(t)}</button>${t.turntable && A.tt ? ttAsk(A.tt) : ""}
-        <div class="np-extra">${banBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0 }).replace('class="ban-of"', 'class="pill ban-of"')}${addToBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0, cover: /^https?:/.test(t.artwork_url || "") ? t.artwork_url : "" }).replace('class="add-to"', 'class="pill add-to" aria-label="Add to…"')}${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioToggle">${icon("radio")} Radio</button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button>${isMA() ? "" : `<button class="pill ${+(A.st || {}).sleep ? "on" : ""}" data-act="sleepSheet" aria-label="Sleep">${icon("moon")}${+(A.st || {}).sleep ? ` ${Math.ceil(+(A.st || {}).will_sleep_in / 60 || +(A.st || {}).sleep / 60)} min` : ""}</button>`}${qobuzLink(t.artwork_url) ? `<button class="pill" data-act="share" data-v="${esc(JSON.stringify({ title: (t.album || t.title) + " by " + (t.artist || ""), url: qobuzLink(t.artwork_url) }))}">${icon("share")} Share</button>` : ""}</div></div>
-      <div class="np-tabs"><button data-act="npTab" data-v="next">Up next</button>${on("features", "lyrics") ? `<button data-act="npTab" data-v="lyrics">Lyrics</button>` : ""}${on("features", "credits") ? `<button data-act="npTab" data-v="credits">Credits</button>` : ""}<button data-act="npTab" data-v="about">The artist</button><button class="np-save" data-act="saveQueue">Save queue</button></div>
+        <button class="np-q" data-act="signalPath" aria-label="${T("Playing through")}">${t.turntable ? "" : trackSource(t)}${quality(t)}</button>${t.turntable && A.tt ? ttAsk(A.tt) : ""}
+        <div class="np-extra">${banBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0 }).replace('class="ban-of"', 'class="pill ban-of"')}${addToBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0, cover: /^https?:/.test(t.artwork_url || "") ? t.artwork_url : "" }).replace('class="add-to"', 'class="pill add-to" aria-label="Add to…"')}${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioToggle">${icon("radio")} Radio</button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button>${isMA() ? "" : `<button class="pill ${+(A.st || {}).sleep ? "on" : ""}" data-act="sleepSheet" aria-label="${T("Sleep")}">${icon("moon")}${+(A.st || {}).sleep ? ` ${Math.ceil(+(A.st || {}).will_sleep_in / 60 || +(A.st || {}).sleep / 60)} min` : ""}</button>`}${qobuzLink(t.artwork_url) ? `<button class="pill" data-act="share" data-v="${esc(JSON.stringify({ title: (t.album || t.title) + " by " + (t.artist || ""), url: qobuzLink(t.artwork_url) }))}">${icon("share")} Share</button>` : ""}</div></div>
+      <div class="np-tabs"><button data-act="npTab" data-v="next">${T("Up next")}</button>${on("features", "lyrics") ? `<button data-act="npTab" data-v="lyrics">${T("Lyrics")}</button>` : ""}${on("features", "credits") ? `<button data-act="npTab" data-v="credits">${T("Credits")}</button>` : ""}<button data-act="npTab" data-v="about">${T("The artist")}</button><button class="np-save" data-act="saveQueue">${T("Save queue")}</button></div>
       <div class="np-next"></div></div>${npVizHtml()}</div>`;
   drawNpSide(); npVizStart();
   readRadio(A.room).then(paintRadio).catch(() => {});
@@ -4585,12 +4603,12 @@ function whoIs(full) {
   return ask(0).then(p => known(p) ? [full, p] : profile(first).then(q => [first, q]));
 }
 // a song in the queue: jump to it, drag it, take it out, or Lyrion's own menu for it
-const nxRow = x => `<div class="nx" data-i="${x["playlist index"]}"><span class="grip" aria-label="Drag to reorder">${icon("grip")}</span><button class="nx-go" data-act="jump" data-v="${x["playlist index"]}">${trackArt(x, 100) ? `<img loading="lazy" src="${esc(trackArt(x, 100))}" alt="">` : `<span class="noimg"></span>`}<span><b>${esc(x.title)}</b><em>${esc(x.artist || "")}</em></span></button>${isMA() ? "" : `<button class="nx-x nx-more" data-act="lmInfo" data-v="queue:${x["playlist index"]}" aria-label="More">${icon("more")}</button>`}<button class="nx-x" data-act="drop" data-v="${x["playlist index"]}" aria-label="Remove">${icon("close")}</button></div>`;
+const nxRow = x => `<div class="nx" data-i="${x["playlist index"]}"><span class="grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span><button class="nx-go" data-act="jump" data-v="${x["playlist index"]}">${trackArt(x, 100) ? `<img loading="lazy" src="${esc(trackArt(x, 100))}" alt="">` : `<span class="noimg"></span>`}<span><b>${esc(x.title)}</b><em>${esc(x.artist || "")}</em></span></button>${isMA() ? "" : `<button class="nx-x nx-more" data-act="lmInfo" data-v="queue:${x["playlist index"]}" aria-label="${T("More")}">${icon("more")}</button>`}<button class="nx-x" data-act="drop" data-v="${x["playlist index"]}" aria-label="${T("Remove")}">${icon("close")}</button></div>`;
 function upNext() {
   const st = A.st || {}, list = (st.playlist_loop || []).slice(1), total = +st.playlist_tracks || 0, cur = +st.playlist_cur_index || 0, left = Math.max(0, total - cur - 1), sh = +st["playlist shuffle"] || 0;
   const ctl = total ? `<div class="nx-ctl"><span>${left ? `${left} to come` : "The last song"}</span><span class="seg">${["Off", "Song", "Album"].map((w, i) => `<button class="${sh === i ? "on" : ""}" data-act="shuffleSet" data-v="${i}">${i ? "Shuffle " + w.toLowerCase() + "s" : "In order"}</button>`).join("")}</span>
-    ${left > list.length ? `<button class="pill" data-act="queueAll">All ${left}</button>` : ""}<button class="pill" data-act="queueClear">Clear</button></div>` : "";
-  return ctl + (list.length ? list.map(nxRow).join("") : `<p class="dim">The queue ends here.</p>`);
+    ${left > list.length ? `<button class="pill" data-act="queueAll">All ${left}</button>` : ""}<button class="pill" data-act="queueClear">${T("Clear")}</button></div>` : "";
+  return ctl + (list.length ? list.map(nxRow).join("") : `<p class="dim">${T("The queue ends here.")}</p>`);
 }
 // a format in words: DSD by its rate (DSD64 is 64 × 44.1 kHz), lossless by bits and rate, the rest by bitrate
 const LOSSLESS_TYPES = ["flc", "wav", "aif", "alc", "wvp", "ape", "pcm"], DSD_TYPES = ["dsf", "dff", "dsd"];
@@ -4630,13 +4648,13 @@ function openSignalPath() {
     const told = !!st.type, out = told ? formatWords(st.type, st.samplesize, st.samplerate, st.bitrate) : "", changed = told && +st.is_transcoded;
     const bridge = /bridge/i.test(p.modelname || ""), device = bridge ? (/cast/i.test(p.modelname) ? "a Chromecast" : "a UPnP player") : (p.modelname || "the player");
     const step = (title, what, note) => `<div class="sp-step"><i></i><div><div class="kicker">${title}</div><b>${what}</b>${note ? `<em>${note}</em>` : ""}</div></div>`;
-    openSheet(`<div class="kicker">Playing through</div><h3>${esc(t.title || "")}</h3><div class="dim">${esc(t.artist || "")}</div>
+    openSheet(`<div class="kicker">${T("Playing through")}</div><h3>${esc(t.title || "")}</h3><div class="dim">${esc(t.artist || "")}</div>
       <div class="sp">${step("Source", esc(from), esc(format) + (lossless ? " &middot; lossless" : " &middot; compressed"))}
       ${isMA() ? step("Music Assistant", "Streams it to the speaker", "In the form that kind of speaker takes (a Chromecast, AirPlay, a WiiM…): Music Assistant speaks to each natively") : step("Lyrion", changed ? `Converts it: sends ${esc(out)}` : told ? "Sends it as it is" : bridge ? "Streams it to a bridge" : "Streams it to the player",
         [changed ? "Lyrion is transcoding or resampling for this player (its own settings: bitrate limit, sample-rate limit, format)" : "", bridge ? `The bridge hands it on to ${device} as its plugin is set up; the bridge can change the format on the way` : changed ? "" : "The player decodes it itself",
          told ? "" : "Lyrion 9.2 and later say here exactly what they send"].filter(Boolean).join(". "))}
       ${step("Room", esc(roomName(room)), esc(p.modelname || ""))}</div>
-      ${isMA() ? `<div class="kicker sp-h">Volume levelling in ${esc(roomName(room))}</div><p class="plan-note">Set in the room's own Music Assistant settings (its volume normalisation): <a href="#/ma/player/${encodeURIComponent(room)}" data-close="1">${esc(roomName(room))}'s settings</a>.</p>` : `<div class="kicker sp-h">Volume levelling in ${esc(roomName(room))}</div>
+      ${isMA() ? `<div class="kicker sp-h">Volume levelling in ${esc(roomName(room))}</div><p class="plan-note">${T("Set in the room's own Music Assistant settings (its volume normalisation):")} <a href="#/ma/player/${encodeURIComponent(room)}" data-close="1">${esc(roomName(room))}'s settings</a>.</p>` : `<div class="kicker sp-h">Volume levelling in ${esc(roomName(room))}</div>
       <div class="seg sp-seg">${LEVELS.map(l => `<button class="${l[0] === level ? "on" : ""}" data-act="levelSet" data-v="${l[0]}">${l[1]}</button>`).join("")}</div>
       <p class="plan-note">Evens out loudness from the ReplayGain tags in the music. Track: every song alike. Album: an album's own ups and downs kept. Smart: album when an album plays through, track otherwise. Music without the tags plays as it is${bridge ? "; bridges may not apply it" : ""}.</p>`}`);
   }).catch(() => toast(SERVER() + " didn't answer"));
@@ -4663,24 +4681,24 @@ function drawNpSide() {
   np.querySelector(".np-save").hidden = A.npTab !== "next";
   if (A.npTab === "next") { paintNp(); return; }
   const t = curTrack(); if (!t) return;
-  if (t.turntable && !(A.tt && A.tt.song)) { box.innerHTML = `<p class="dim">Nothing on the turntable is named yet.</p>`; return; } // not a song called "The turntable"
+  if (t.turntable && !(A.tt && A.tt.song)) { box.innerHTML = `<p class="dim">${T("Nothing on the turntable is named yet.")}</p>`; return; } // not a song called "The turntable"
   const k = A.curKey;
   if (A.npTab === "about") { // the artist: their picture, who they are, the way to their page
-    box.innerHTML = `<p class="dim">Asking after them&hellip;</p>`;
+    box.innerHTML = `<p class="dim">${T("Asking after them&hellip;")}</p>`;
     whoIs(t.artist || "").then(found => {
       const p = found[1], who = found[0], text = (p.qobuz && p.qobuz.bio) || (p.wiki && p.wiki.extract) || "";
       if (A.curKey !== k || A.npTab !== "about") return;
       box.innerHTML = `<a class="np-artist" href="${artistHref(who)}" data-close="1">${p.thumb || p.hero ? `<img src="${esc(pic(p.thumb || p.hero, 320))}" alt="">` : ""}<div><b>${esc((p.qobuz && p.qobuz.name) || who)}</b><div class="dim">${heroMeta(p)}</div></div></a>
-        ${text ? `<div class="np-bio">${prose(paras(text).slice(0, 4), who)}</div>` : ""}<a class="more" href="${artistHref(who)}" data-close="1">Their page</a>`;
-    }).catch(() => { box.innerHTML = `<p class="dim">Nothing known about them.</p>`; });
+        ${text ? `<div class="np-bio">${prose(paras(text).slice(0, 4), who)}</div>` : ""}<a class="more" href="${artistHref(who)}" data-close="1">${T("Their page")}</a>`;
+    }).catch(() => { box.innerHTML = `<p class="dim">${T("Nothing known about them.")}</p>`; });
     return;
   }
   if (A.npTab === "credits") {
-    box.innerHTML = `<p class="dim">Looking up who made it&hellip;</p>`;
+    box.innerHTML = `<p class="dim">${T("Looking up who made it&hellip;")}</p>`;
     npCredits(t).then(html => { if (A.curKey === k && A.npTab === "credits") box.innerHTML = html; });
     return;
   }
-  box.innerHTML = `<p class="dim">Finding the words&hellip;</p>`;
+  box.innerHTML = `<p class="dim">${T("Finding the words&hellip;")}</p>`;
   lyricsFor(t).then(l => {
     if (A.curKey !== k || A.npTab !== "lyrics") return;
     if (l.lines.length) box.innerHTML = l.lines.map(x => `<p data-act="seekTo" data-v="${x[0]}" data-t="${x[0]}">${esc(x[1]) || "&nbsp;"}</p>`).join("");
@@ -4767,7 +4785,7 @@ if (/[?&]lite\b/.test(location.search)) document.documentElement.classList.add("
 if (/[?&]wall\b/.test(location.search)) document.documentElement.classList.add("wall"); // the wall panel's screen: Now Playing drawn larger
 function start() {
   document.querySelectorAll("[data-icon]").forEach(i => { i.outerHTML = icon(i.dataset.icon); });
-  $("#main").innerHTML = `<div class="loading"><img class="load-logo" src="logo.png" alt=""><div class="mast-name"><span>Sound<em>squatch</em></span></div><p>Taking the records off the shelves&hellip;</p></div>`;
+  $("#main").innerHTML = `<div class="loading"><img class="load-logo" src="logo.png" alt=""><div class="mast-name"><span>Sound<em>squatch</em></span></div><p>${T("Taking the records off the shelves&hellip;")}</p></div>`;
   if (device.get("room", "")) A.room = device.get("room", "");
   applyDevice();
   const house = api("/api/settings").then(c => { A.cfg = c;
@@ -4816,7 +4834,7 @@ function loadAll(house) {
    so the page fills in the moment it can instead of waiting for a reload. */
 function unreachable() {
   const head = `<img class="load-logo" src="logo.png" alt=""><div class="mast-name"><span>Sound<em>squatch</em></span></div>`;
-  $("#main").innerHTML = `<div class="loading">${head}<p>Lost the trail. The squatch is sniffing around for the house again&hellip; (Soundsquatch answers at home.)</p></div>`;
+  $("#main").innerHTML = `<div class="loading">${head}<p>${T("Lost the trail. The squatch is sniffing around for the house again&hellip; (Soundsquatch answers at home.)")}</p></div>`;
   clearTimeout(unreachable.t);
   unreachable.t = setTimeout(() => { unreachable.t = 0; loadAll(); }, document.hidden ? 8000 : 2500);
 }
@@ -4824,11 +4842,11 @@ function unreachable() {
    runs Lyrion): which one Soundsquatch reads is the house's to say, asked once. Settings can change it later. */
 function chooseServer() {
   const c = A.cfg, head = `<img class="load-logo" src="logo.png" alt=""><div class="mast-name"><span>Sound<em>squatch</em></span></div>`;
-  $("#main").innerHTML = `<div class="loading">${head}<p>Two music servers answer here. Which one should Soundsquatch read?</p>
-    <p><button class="pill" id="pick-lms">Lyrion</button> <span class="dim">${esc(c.checks.lms_url || "")}</span></p>
-    <p><button class="pill" id="pick-ma">Music Assistant</button> <span class="dim">${/127\.0\.0\.1|localhost/.test(c.ma_guess) ? "on this Home Assistant" : esc(c.ma_guess)}</span></p>
-    <div class="first-run" id="ma-fields" hidden><input id="ma-tok" type="password" placeholder="a long-lived token (its Settings, Profile)" autocomplete="off">
-      <button class="btn" id="ma-go">Use it</button></div><p class="dim" id="pick-said">You can change this later in Settings.</p></div>`;
+  $("#main").innerHTML = `<div class="loading">${head}<p>${T("Two music servers answer here. Which one should Soundsquatch read?")}</p>
+    <p><button class="pill" id="pick-lms">${T("Lyrion")}</button> <span class="dim">${esc(c.checks.lms_url || "")}</span></p>
+    <p><button class="pill" id="pick-ma">${T("Music Assistant")}</button> <span class="dim">${/127\.0\.0\.1|localhost/.test(c.ma_guess) ? "on this Home Assistant" : esc(c.ma_guess)}</span></p>
+    <div class="first-run" id="ma-fields" hidden><input id="ma-tok" type="password" placeholder="${T("a long-lived token (its Settings, Profile)")}" autocomplete="off">
+      <button class="btn" id="ma-go">${T("Use it")}</button></div><p class="dim" id="pick-said">${T("You can change this later in Settings.")}</p></div>`;
   const said = t => { $("#pick-said").textContent = t; };
   $("#pick-lms").addEventListener("click", () => { said("One moment…"); api("/api/settings", { server: "lyrion" }).then(() => location.reload()).catch(() => said("Soundsquatch didn't answer. Try again.")); });
   $("#pick-ma").addEventListener("click", () => { $("#ma-fields").hidden = false; $("#ma-tok").focus(); said("Music Assistant asks for a token: make a long-lived one in its Settings, Profile."); });
@@ -4844,18 +4862,18 @@ function chooseServer() {
 // the shelves didn't come: when it's because Lyrion can't be found (a first start, or it has moved), its address asked for
 function firstRun() {
   const head = `<img class="load-logo" src="logo.png" alt=""><div class="mast-name"><span>Sound<em>squatch</em></span></div>`;
-  const stuck = () => { $("#main").innerHTML = `<div class="loading">${head}<p>The library isn't answering. <button class="btn" onclick="location.reload()">Try again</button></p></div>`; };
+  const stuck = () => { $("#main").innerHTML = `<div class="loading">${head}<p>${T("The library isn't answering.")} <button class="btn" onclick="location.reload()">${T("Try again")}</button></p></div>`; };
   api("/api/settings").catch(() => null).then(c => {
     if (!c) return unreachable(); // Soundsquatch itself isn't answering this device
     if (c.checks && c.checks.lms_ok) return stuck(); // Lyrion answers: the trouble is elsewhere
     const login = c.checks.lms_auth;
     $("#main").innerHTML = `<div class="loading">${head}<p>${login ? "Lyrion asks for a username and password." : "Soundsquatch can't find Lyrion on the network. Where is it?"}</p>
-      <div class="seed-add first-run"><input id="lms-at" type="url" placeholder="192.168.1.20:9000" value="${esc(c.connections.lms_url || "")}" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn" id="lms-go">Look there</button></div>
+      <div class="seed-add first-run"><input id="lms-at" type="url" placeholder="192.168.1.20:9000" value="${esc(c.connections.lms_url || "")}" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn" id="lms-go">${T("Look there")}</button></div>
       ${login ? `<div class="first-run">${loginFields(c)}</div>` : ""}
       <p class="dim" id="lms-said">${login ? "" : esc(c.checks.lms_url || "")}</p>
-      ${login ? "" : `<p><button class="pill" id="ma-show">Use Music Assistant instead</button></p><div class="first-run" id="ma-fields" hidden>
-        <input id="ma-at" type="url" placeholder="192.168.1.8:8095" value="${esc(c.ma_guess || "")}" autocomplete="off" autocapitalize="off" spellcheck="false"><input id="ma-tok" type="password" placeholder="a long-lived token (its Settings, Profile)" autocomplete="off">
-        <button class="btn" id="ma-go">Use it</button><p class="dim" id="ma-said"></p></div>`}</div>`;
+      ${login ? "" : `<p><button class="pill" id="ma-show">${T("Use Music Assistant instead")}</button></p><div class="first-run" id="ma-fields" hidden>
+        <input id="ma-at" type="url" placeholder="192.168.1.8:8095" value="${esc(c.ma_guess || "")}" autocomplete="off" autocapitalize="off" spellcheck="false"><input id="ma-tok" type="password" placeholder="${T("a long-lived token (its Settings, Profile)")}" autocomplete="off">
+        <button class="btn" id="ma-go">${T("Use it")}</button><p class="dim" id="ma-said"></p></div>`}</div>`;
     const ms = $("#ma-show"); if (ms) ms.addEventListener("click", () => { $("#ma-fields").hidden = false; ms.hidden = true; $(c.ma_guess ? "#ma-tok" : "#ma-at").focus(); });
     if (ms && c.ma_guess) ms.click(); // Music Assistant beside it (its add-on): offered first, its address filled in
     const mg = $("#ma-go"); if (mg) mg.addEventListener("click", () => {

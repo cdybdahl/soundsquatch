@@ -5949,12 +5949,28 @@ def trim_pictures():
 
 
 # ───────────────────────── serving ─────────────────────────
-def stamped_index():
+def lang_file(code):
+    """The app's words in a language, app/lang/<code>.json (Lyrion's codes, lower case: nl, de, zh_cn), or None."""
+    code = re.sub(r"[^a-z_]", "", str(code or "").lower())
+    path = os.path.join(APP, "lang", code + ".json")
+    return path if code and code != "en" and os.path.exists(path) else None
+
+
+def stamped_index(lang=None):
+    """The page, its script and styles stamped (kept for good by the browser until they change), and the words of the
+    house's language (Lyrion's, or ?lang= to see another) put before the script."""
     with open(os.path.join(APP, "index.html")) as f:
         html = f.read()
     for name in ("app.js", "app.css"):
         with open(os.path.join(APP, name), "rb") as f:
             html = html.replace(f'"{name}"', f'"{name}?v={hashlib.sha1(f.read()).hexdigest()[:10]}"')
+    path = lang_file(lang or HAVE.get("language"))
+    if path:
+        code = os.path.basename(path)[:-5]
+        with open(path, "rb") as f:
+            stamp = hashlib.sha1(f.read()).hexdigest()[:10]
+        html = html.replace('<script src="app.js', f'<script src="lang/{code}.js?v={stamp}"></script>\n<script src="app.js', 1)
+        html = html.replace('<html lang="en">', f'<html lang="{code.replace("_", "-")}">', 1)
     return html.encode()
 
 
@@ -7317,7 +7333,11 @@ class Handler(BaseHTTPRequestHandler):
         qs = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         try:
             if url.path in ("/", "/index.html"):
-                return self.reply(stamped_index(), "text/html; charset=utf-8")
+                return self.reply(stamped_index(qs.get("lang")), "text/html; charset=utf-8")
+            m = re.match(r"^/lang/([a-z_]{2,8})\.js$", url.path)
+            if m and lang_file(m.group(1)):
+                with open(lang_file(m.group(1)), "rb") as f:
+                    return self.reply(b"window.SQ_LANG = " + f.read() + b";", "text/javascript; charset=utf-8", "max-age=31536000, immutable" if "v" in qs else "no-cache")
             if url.path.startswith("/music/") or url.path.startswith("/imageproxy/"):
                 return self.pass_to_lms("GET")
             if re.match(r"^/(html/images|plugins/[A-Za-z0-9_]+/html)/[A-Za-z0-9_./-]+\.(png|jpe?g|gif|svg|webp)$", url.path) and ".." not in url.path:
