@@ -3148,11 +3148,11 @@ def artist_radio(req):
     if not artist or not lms_qobuz.PLAYER.match(player):
         return {"error": "no artist or room"}
     if backend_ma.ON:  # Music Assistant's radio, from this artist
-        return {"ok": True, "artist": artist, "kin": []} if backend_ma.radio(player, [artist]) else {"error": f"{artist} isn't on the shelves"}
+        return {"ok": True, "artist": artist, "kin": []} if backend_ma.radio(player, [artist]) else {"error": f"{artist} isn't in your library"}
     rng = random.Random()
     theirs = best_tracks(artist, 4, rng)
     if not theirs:
-        return {"error": f"none of {artist}'s songs on the shelves to start from"}
+        return {"error": f"none of {artist}'s songs in your library to start from"}
     with lib_lock:
         shelf = {k: a["name"] for k, a in library["artists"].items()}
     d = profiles.get(key(artist), ({},))[0] or {}
@@ -3881,7 +3881,7 @@ def afterwork(req):
             return {"error": "the listening log can't be read"}
         newest = [v for v in newest if str(v[0]) not in judged and copies(v[2], v[1]) not in heard and v[0] not in passed]
         if not newest:
-            return {"error": "nothing else new and unheard on the shelves" if passed else "nothing new and unheard on the shelves"}
+            return {"error": "nothing else new and unheard in your library" if passed else "nothing new and unheard in your library"}
         a = random.choice(newest)
         kv_set("afterwork_offer", {"id": a[0], "title": a[1], "artist": a[2], "at": time.time(), "passed": sorted(x for x in passed if x)})
     if what == "play":
@@ -4886,7 +4886,7 @@ def remove_album(album_id, player):
                 if streaming.by_url(q).unkeep_track(player, q):
                     done["qobuz"].append(q)  # the streamed copies let go (kept under "qobuz", whichever service)
                 else:
-                    done["problems"].append(f"{streaming.by_url(q).label} offered no way to let it go (not a favourite?)")
+                    done["problems"].append(f"{streaming.by_url(q).label} offered no way to let it go (not a favorite?)")
             except Exception as e:
                 done["problems"].append(f"Qobuz: {type(e).__name__}")
         emptied = set()
@@ -5348,14 +5348,14 @@ def start_station(req):
     names = [n for n in st["seeds"] if ("artist", ban_key("artist", n)) not in ban_keys]  # a banned artist is never a seed
     random.shuffle(names)
     if st["dig"] is not None and not ids:
-        return {"error": "nothing on the shelves fits its dig now"}
+        return {"error": "nothing in your library fits its dig now"}
     if backend_ma.ON:  # Music Assistant's radio, from the station's seeds (a few at a time, as Lyrion's start does)
         if st["dig"] is not None:
             with lib_lock:
                 by = {a[0]: a[2] for a in library["albums"]}
             names = [n for n, _ in collections.Counter(by[i] for i in ids if i in by).most_common(5)]
         got = backend_ma.radio(player, names[:5])
-        return {"ok": True, "station": st["name"], "seeds": names[:5]} if got else {"error": "none of its seed artists are on the shelves"}
+        return {"ok": True, "station": st["name"], "seeds": names[:5]} if got else {"error": "none of its seed artists are in your library"}
     if st["dig"] is not None:
         pool = ["album:" + str(i) for i in ids]
         first = shelf_pick(pool, set(), STATION_TRACKS, ban_keys)
@@ -5370,7 +5370,7 @@ def start_station(req):
             if len(picked) == STATION_SEEDS:
                 break
         if not urls:
-            return {"error": "none of its seed artists are on the shelves"}
+            return {"error": "none of its seed artists are in your library"}
         first = random.sample(urls, min(STATION_TRACKS, len(urls)))
         pool = urls
         if not st["beyond"]:  # its seeds and the shelves' artists like them
