@@ -201,7 +201,11 @@ LIFTED_DB = -75  # far below any groove's own noise (about -55): the needle is o
 QUIET_DB = -48  # below this a block is the run-out groove, the gap between songs, or nothing at all
 GAP = 1.2  # this long below it is a gap between songs
 SIDE_GAP = 20  # this long, the side is over (the run-out groove, the arm lifted)
-BANDS = np.unique(np.geomspace(2, 1024, 33).astype(int))  # the visualiser's bands over a 2048-point spectrum, 40 Hz up
+# the visualiser's bands over a 2048-point spectrum: 40 Hz to 12 kHz (a record has next to nothing above; the top
+# twelve of the old 22 kHz range never moved), spaced evenly to the ear
+BANDS = np.unique(np.geomspace(2, 557, 33).astype(int))
+VIZ_SPAN = 24.0  # a bar's height covers this many dB around its band's own recent level
+VIZ_PACE = 0.02  # how fast that level follows (a frame's share: a few seconds of music)
 
 
 class Ear:
@@ -226,6 +230,7 @@ class Ear:
         self.filled = 0
         self.lock = threading.Lock()
         self.watchers = []  # visualiser queues (each a list the HTTP side drains)
+        self.viz_level = None  # each band's recent level, dB: a bar is measured against its own band, so the quiet top moves too
         self.streams = []  # the live stream's listeners: each a list of raw blocks the HTTP side drains
         self.connected = False
         self.heard_at = 0.0
@@ -334,8 +339,17 @@ class Ear:
             with self.lock:
                 tail = self.ring[-2048:] * np.hanning(2048)
             mag = np.abs(np.fft.rfft(tail))
-            bands = [float(mag[a:b].mean()) for a, b in zip(BANDS[:-1], BANDS[1:])]
-            frame = {"db": round(db, 1), "b": [round(min(1.0, max(0.0, (20 * np.log10(v + 1e-9) + 10) / 60)), 3) for v in bands]}
+            bands = 20 * np.log10(np.array([float(mag[a:b].mean()) for a, b in zip(BANDS[:-1], BANDS[1:])]) + 1e-9)
+            if self.viz_level is None or len(self.viz_level) != len(bands):
+                self.viz_level = bands.copy()
+            # the level follows the music, not the silence between songs (it would sink, and the next song's bars all hit the top)
+            if db > QUIET_DB:
+                self.viz_level += VIZ_PACE * (bands - self.viz_level)
+            # each bar against its own band: its usual level at about two fifths up, louder above, quieter below; and the
+            # whole held down in a quiet passage, so a soft song isn't drawn as loud as a loud one
+            quiet = min(0.0, (db + 30) / 30)
+            lift = (bands - self.viz_level) / VIZ_SPAN + 0.4 + quiet * 0.4
+            frame = {"db": round(db, 1), "b": [round(float(min(1.0, max(0.0, v))), 3) for v in lift]}
             for q in list(self.watchers):
                 q.append(frame)
                 del q[:-8]  # a slow watcher gets the newest
