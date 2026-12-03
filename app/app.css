@@ -1863,3 +1863,8 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
   .hrow.rm .gone-acts { flex: 1 1 100%; }
   .hrow.rm .gone-acts .pill { flex: 1 1 0; }
 }
+
+/* Lyrion's settings, in a frame inside Soundsquatch (VIEWS.lyrion) */
+.lyrion-frame { padding: 0 var(--gut) 24px; }
+.lyrion-frame iframe { display: block; width: 100%; height: calc(100vh - var(--barh, 80px) - 170px); min-height: 480px; border: 1px solid var(--rule); border-radius: 14px; background: var(--bg2); }
+.set-row.plugin .plug-set { flex: none; margin-left: 10px; text-decoration: none; }

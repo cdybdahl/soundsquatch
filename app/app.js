@@ -205,7 +205,7 @@ const has = k => !A.cfg || !A.cfg.have || A.cfg.have[k] !== false;
 const NEEDS = { archive: "archive", stations: "radio" };
 // what a Music Assistant house can't have: changing its files (Soundsquatch finds them through Lyrion), the turntable's
 // captures filed into Lyrion's folders, the Internet Archive (a Lyrion plugin)
-const MA_NOT = ["write_files", "turntable_capture", "prefer_captured", "capture_level", "archive"];
+const MA_NOT = ["write_files", "turntable_capture", "prefer_captured", "capture_level", "archive", "netradio"];
 const on = (group, k) => !(group === "features" && A.cfg && A.cfg.backend === "ma" && MA_NOT.indexOf(k) >= 0)
   && (group !== "features" || !NEEDS[k] || has(NEEDS[k])) && (!A.cfg || !A.cfg[group] || A.cfg[group][k] !== false);
 const device = { get: (k, d) => store.get("sq-dev-" + k, d), set: (k, v) => store.set("sq-dev-" + k, v) };
@@ -2479,11 +2479,14 @@ const CONN = [["lms_url", T("Lyrion"), T("its address, as the server reaches it"
   ["ma_url", T("Music Assistant"), T("to use it as the music server instead of Lyrion: its address and a long-lived token (its Settings, Profile). Empty: Lyrion"), "ma_ok"],
   ["listening_db", T("Listening log"), T("a recorder of the house's own, if there is one; otherwise Soundsquatch keeps the log itself"), "listening_ok"]];
 const FEATS = [["squatches", T("Rate in squatches"), T("a walking sasquatch for each star; off, plain stars")], ["stations", T("Stations"), T("radio seeded from artists you choose")], ["archive", T("Internet Archive"), T("shows from the ArchiveLMA plugin")],
-  ["history", T("History"), T("the History tab, from the listening log")], ["credits", T("Credits"), T("who made each album, from MusicBrainz")], ["lyrics", T("Lyrics"), T("synced lyrics in Now Playing (LRCLIB)")],
+  ["history", T("History"), T("the History tab, from the listening log")], ["netradio", T("Internet radio"), T("a Radio tab: Lyrion's internet radio stations and your Lyrion favourites")], ["credits", T("Credits"), T("who made each album, from MusicBrainz")], ["lyrics", T("Lyrics"), T("synced lyrics in Now Playing (LRCLIB)")],
   ["write_files", T("Change music files"), T("genres, titles and covers written into the files; Remove from the library moves them to music-removed. Off, genres are Soundsquatch's own and the files are never touched")],
   ["turntable_capture", T("Keep the turntable's songs"), T("each song the record player plays written as a tagged FLAC into the music folder (From vinyl), so the library has it")],
   ["prefer_captured", T("Your vinyl first"), T("an album with a take captured from the turntable opens and spins that take; off, the best-sounding copy does")],
   ["capture_level", T("Even out quiet captures"), T("a captured side recorded quietly is raised to full level as it's filed (how much is worked out from each side; a stray click may clip); off, each capture is kept exactly as it was recorded")]];
+// Lyrion's folder for each plugin Soundsquatch uses: its own settings page opens from Settings' list (VIEWS.lyrion)
+const PLUGIN_DIR = { qobuz: "Qobuz", a1001: "1001Albums", bliss: "BlissMixer", kexp: "KEXP", tidal: "TIDAL", mai: "MusicArtistInfo", archive: "ArchiveLMA", radio: "LastMix",
+  listenlater: "ListenLater", lbf: "ListenBrainzFreshReleases", pfr: "PitchforkReviews" };
 const PLUGINS = [["qobuz", T("Qobuz"), T("Qobuz's releases and similar artists on artist pages, artists' short biographies, and search beyond your shelves (with a Qobuz subscription)")],
   ["a1001", T("1001 Albums"), T("today's album from your 1001albumsgenerator.com project, on Discover (its username in the plugin's settings)"), 1],
   ["bliss", T("Bliss Mixer"), T("\"Sounds like this\" on album pages and Discover, from how your own files sound (your files only, not streamed albums)"), 1],
@@ -2594,7 +2597,8 @@ function drawSettings(el) {
       <div class="set-row"><span><b>${T("Look")}</b><em>${T("Classic, or set like a printed music magazine")}</em></span><div class="seg">${[["classic", T("Classic")], ["magazine", T("Magazine")]].map(l => `<button class="${(magOn() ? "magazine" : "classic") === l[0] ? "on" : ""}" data-act="setLook" data-v="${l[0]}">${l[1]}</button>`).join("")}</div></div>
       ${toggle("setOsk", "", oskOn(), T("On-screen keyboard"), T("for a screen without a keyboard of its own, such as one on a wall"))}
       ${document.documentElement.classList.contains("wall") ? toggle("setNpViz", "", npVizOn(), T("Now Playing visual"), T("the record turning, its tonearm crossing the side, and the side as a timeline, in Now Playing's empty space")) : ""}`))}
-    ${isMA() ? "" : inTab("house", section(T("For every screen in the house"), T("Lyrion's own settings"), lyrionLinks()))}
+    ${isMA() ? "" : inTab("house", section(T("For every screen in the house"), T("Lyrion"), `<div id="set-lyrion-room">${gathering("small")}</div>
+      <div class="lm-list lm-web"><a class="lm-row lm-go" href="#/lyrion"><span class="lm-noart">${icon("gear")}</span><span class="lm-w"><b>${T("Lyrion's settings")}</b><em>${T("its plugins, music folders, players' audio and the rest, as Lyrion sets them out")}</em></span></a></div>`))}
     ${inTab("house", section(T("For every screen in the house"), T("Connections"), `${CONN.map(k => { const good = !!c.checks[k[3]];
         return `<div class="set-field conn ${good ? "" : "open"}" data-k="${k[0]}"><span><b>${k[1]}</b><em>${k[2]}</em></span>
         <span class="conn-now"><span class="check ${good ? "good" : "bad"}">${esc(c.checks[k[0]] || "")}</span><button class="pill" data-act="connEdit">${T("Change")}</button></span>
@@ -2606,7 +2610,7 @@ function drawSettings(el) {
       <div class="acts conn-save"><button class="btn" data-act="saveConn">${T("Save and check")}</button></div>`))}
     ${inTab("house", section(T("For every screen in the house"), T("Your records"), discogsRow(c) + ttRow(c) + scrobbleRow(c)))}
     ${isMA() ? "" : inTab("house", section(T("What Lyrion adds"), T("Lyrion's plugins <span id=\"set-plugins\"></span>"), `<p class="plan-note">${T("Soundsquatch needs only Lyrion. Each of these plugins adds to it, and is found by itself; what one would add is left out while it isn't there. Install them from Lyrion's own Settings, under Manage Plugins.")}</p>
-      ${PLUGINS.map(x => `<div class="set-row plugin ${has(x[0]) ? "" : "absent"}"><span><b>${esc(x[1])}</b><em>${x[2]}</em></span><span class="check ${has(x[0]) ? "good" : "bad"}">${has(x[0]) ? T("installed") : T("not installed")}</span></div>`).join("")}`))}
+      ${PLUGINS.map(x => `<div class="set-row plugin ${has(x[0]) ? "" : "absent"}" data-dir="${PLUGIN_DIR[x[0]] || ""}"><span><b>${esc(x[1])}</b><em>${x[2]}</em></span><span class="check ${has(x[0]) ? "good" : "bad"}">${has(x[0]) ? T("installed") : T("not installed")}</span></div>`).join("")}`))}
     ${inTab("house", section(T("For every screen in the house"), T("PIN"), `<div class="set-row"><span><b>${c.pin ? T("A PIN is set") : T("No PIN")}</b><em>${c.pin ? T("settings and changes to music files ask for it, once on each device") : T("anyone on the network can change settings and music files")}</em></span><button class="pill" data-act="pinEdit">${c.pin ? T("Change") : T("Set one")}</button></div>`))}
     ${inTab("help", section(T("When something's wrong"), T("Diagnostics"), `<div class="set-row"><span><b>${T("A report for the forum thread")}</b><em>${T("versions, what was found, the last errors; no names, addresses or listening")}</em></span><button class="pill" data-act="diagnostics">${T("Show it")}</button></div>
       <div class="set-row"><span><b>${T("MusicBrainz use")}</b><em>${T("how often this house asks MusicBrainz, day by day, and what for")}</em></span><button class="pill" data-act="mbStats">${T("Show it")}</button></div>`))}
@@ -2634,6 +2638,30 @@ function drawSettings(el) {
       ${arts.length ? `<div class="kicker ban-h">${T("Artists")}</div><div class="bans">${arts.map(row).join("")}</div>` : ""}${tracks.length ? `<div class="kicker ban-h">${T("Tracks")}</div><div class="bans">${tracks.map(row).join("")}</div>` : ""}`);
   }).catch(() => {});
   $("#set-room", el).addEventListener("change", e => { device.set("room", e.target.value); toast(e.target.value ? `This screen starts in ${roomName(e.target.value)}` : T("This screen starts in the last room used")); });
+  lyrionRoomSettings(el);
+  pluginPages(el);
+}
+// beside each installed plugin in Settings, its own settings page (Lyrion's), opened inside Soundsquatch
+function pluginPages(el) {
+  if (isMA()) return;
+  (A.lyrionPages ? Promise.resolve(A.lyrionPages) : api("/api/lyrion-pages").then(p => (A.lyrionPages = p))).then(pages => {
+    el.querySelectorAll(".set-row.plugin[data-dir]").forEach(row => {
+      const href = pages[row.dataset.dir]; if (!href || row.classList.contains("absent") || $(".plug-set", row)) return;
+      row.insertAdjacentHTML("beforeend", `<a class="pill plug-set" href="#/lyrion${esc(href)}">${T("Its settings")}</a>`);
+    });
+  }).catch(() => {});
+}
+// the room's own settings as Lyrion keeps them (its alarm, sleep, audio, display…), as a Squeezebox Touch lists them
+function lyrionRoomSettings(el) {
+  const box = $("#set-lyrion-room", el); if (!box) return;
+  lmMenu().then(menu => {
+    if (!box.isConnected) return;
+    const kids = n => menu.filter(x => (x.node || "") === n).sort((a, b) => (+a.weight || 0) - (+b.weight || 0));
+    const list = kids("settings").concat(menu.filter(x => x.id === "playerpower")), adv = kids("advancedSettings");
+    LMV.setroom = { items: list, base: null, title: roomName(A.room) }; LMV.setadv = { items: adv, base: null, title: T("Advanced") };
+    box.innerHTML = (list.length ? `<div class="kicker lm-k2">${T("{room}, in Lyrion", { room: esc(roomName(A.room)) })}</div><div class="lm-list">${list.map((x, i) => lmRow(x, null, i, "setroom")).join("")}</div>` : "")
+      + (adv.length ? `<div class="kicker lm-k2">${T("Advanced")}</div><div class="lm-list">${adv.map((x, i) => lmRow(x, null, i, "setadv")).join("")}</div>` : "");
+  }).catch(() => { box.innerHTML = `<p class="dim">Lyrion didn't answer${A.room ? "" : T(": choose a room first")}.</p>`; });
 }
 function saveSettings(change, words) {
   return api("/api/settings", change).then(r => { A.cfg = r; if (current && current.kind === "settings") drawSettings(current.el); toast(words || T("Saved"));
@@ -2642,7 +2670,15 @@ function saveSettings(change, words) {
 }
 // what the house's settings change outside the pages that ask: the History tab, the Archive's shelf
 function applyHouse() {
-  const lm = $('#rail a[data-tab="lms"] span'); if (lm) lm.innerHTML = isMA() ? `<em class="srv1">${"Music "}</em>Assistant` : "Lyrion"; // the music server's own page (two lines in the rail; "Assistant" on the phone's tabs)
+  // the rail's last tab: Music Assistant's own page in a Music Assistant house; with Lyrion, Radio (internet radio and
+  // Lyrion's favourites), only when the house has it on. Lyrion's settings live in Settings, its library on the shelves
+  const srv = $("#rail a.rail-srv"), lm = srv && $("span", srv);
+  if (srv) {
+    srv.hidden = !isMA() && !on("features", "netradio");
+    srv.setAttribute("href", isMA() ? "#/lms" : "#/radio"); srv.dataset.tab = isMA() ? "lms" : "radio";
+    lm.innerHTML = isMA() ? `<em class="srv1">${"Music "}</em>Assistant` : T("Radio"); fitTab(lm);
+    const i = $(".ic", srv); if (i && !isMA()) i.outerHTML = icon("radio");
+  }
   const hist = $('#rail a[data-tab="history"]'); if (hist) hist.hidden = !on("features", "history");
   if (!on("features", "archive")) A.archive = [];
 }
@@ -2798,20 +2834,39 @@ function lmDraw(box, where, r, title, info) {
   box.innerHTML = text + (LMV[where].items.length ? `<div class="lm-list">${LMV[where].items.map((x, i) => lmRow(x, r.base, i, where)).join("")}</div>`
     : text ? "" : `<p class="dim">${T("Nothing here.")}</p>`) + (+r.count > LMV[where].items.length ? `<p class="dim center">${LMV[where].items.length} of ${r.count}</p>` : "");
 }
+VIEWS.radio = function (el) {
+  el.innerHTML = `${pageBar(T("Radio"), [T("Internet radio"), esc(roomName(A.room))])}<div class="lm-page" id="lm-body">${gathering("small")}</div>`;
+  lmMenu().then(menu => {
+    const box = $("#lm-body", el); if (!box || !el.isConnected) return;
+    const kids = n => menu.filter(x => (x.node || "") === n).sort((a, b) => (+a.weight || 0) - (+b.weight || 0));
+    const part = (where, title, list) => { if (!list.length) return ""; LMV[where] = { items: list, base: null, title }; return `${title ? `<div class="kicker lm-k2">${esc(title)}</div>` : ""}<div class="lm-list">${list.map((x, i) => lmRow(x, null, i, where)).join("")}</div>`; };
+    const favs = kids("home").filter(x => /favorites/i.test(x.id || ""));
+    box.innerHTML = (part("radio", "", kids("radios")) + part("favs", T("Your Lyrion favourites"), favs)) || `<p class="dim">${T("Nothing here.")}</p>`;
+  }).catch(() => { const box = $("#lm-body", el); if (box) box.innerHTML = `<p class="dim">Lyrion didn't answer${A.room ? "" : T(": choose a room first")}.</p>`; });
+};
+/* Lyrion's own settings (its plugins, music folders, each player's audio…), inside Soundsquatch: Lyrion's settings pages
+   in a frame, opened at Manage Plugins (their menu at the top reaches every page). The browser reaches Lyrion itself, so
+   at home only: off the network, or from a secure page, it says so. */
+VIEWS.lyrion = function (el, arg) {
+  // the page: Manage Plugins, or one plugin's own (#/lyrion/<its settings page>, from Settings' list of plugins)
+  const page = arg && /^\/?(plugins|settings)\//.test(arg) ? "/" + arg.replace(/^\//, "") : "/plugins/Extensions/settings/basic.html";
+  const dir = (/^\/plugins\/(\w+)\//.exec(page) || [])[1], key = Object.keys(PLUGIN_DIR).find(k => PLUGIN_DIR[k] === dir), named = key && PLUGINS.find(p => p[0] === key);
+  const title = dir && dir !== "Extensions" ? (named ? named[1] : dir) : T("Lyrion's settings");
+  const pin = store.get("sq-pin", ""); try { document.cookie = "sq_pin=" + encodeURIComponent(pin) + "; path=/lyrion-web; SameSite=Strict"; } catch (e) {} // a house with a PIN lets these pages through with it
+  el.innerHTML = `${pageBar(esc(title), [T("Lyrion"), dir && dir !== "Extensions" ? T("its settings") : T("plugins, music folders and the rest")], "", true)}
+    <div class="lyrion-frame"><iframe src="${R("/lyrion-web" + page)}" title="${esc(title)}"></iframe></div>`;
+};
 VIEWS.lms = function (el, arg) {
   if (isMA()) return maPage(el);
   const o = arg ? lmDec(arg) : null;
-  if (!o || o.n) { // Lyrion's home menu for this room (as a Squeezebox Touch has it): My Music, Favorites, Apps, Radio, Settings
-    el.innerHTML = o ? `${pageBar(esc(o.t || "Lyrion"), ["Lyrion", "&nbsp;"], "", true)}<div class="lm-page" id="lm-body">${gathering("small")}</div>`
-      : `${pageBar(T("Lyrion"), [T("Everything Lyrion has"), esc(roomName(A.room))])}<div class="lm-page" id="lm-body">${gathering("small")}</div>`;
+  if (!o) { location.replace(on("features", "netradio") ? "#/radio" : "#/settings"); return; } // the Lyrion tab is gone: its radio is Radio, its settings in Settings
+  if (o.n) { // a node of Lyrion's menu (one level of its radio, say)
+    el.innerHTML = `${pageBar(esc(o.t || "Lyrion"), ["Lyrion", "&nbsp;"], "", true)}<div class="lm-page" id="lm-body">${gathering("small")}</div>`;
     lmMenu().then(menu => {
       const box = $("#lm-body", el); if (!box || !el.isConnected) return;
-      const kids = n => menu.filter(x => (x.node || "") === n).sort((a, b) => (+a.weight || 0) - (+b.weight || 0));
-      const part = (where, title, list) => { if (!list.length) return ""; LMV[where] = { items: list, base: null, title }; return `${title ? `<div class="kicker lm-k2">${esc(title)}</div>` : ""}<div class="lm-list">${list.map((x, i) => lmRow(x, null, i, where)).join("")}</div>`; };
-      if (o) { box.innerHTML = part("node-" + o.n, "", kids(o.n)) || `<p class="dim">${T("Nothing here.")}</p>`; return; }
-      const home = kids("home").filter(x => !x.isANode && x.id !== "playerpower"), power = menu.filter(x => x.id === "playerpower");
-      box.innerHTML = part("mm", "My Music", kids("myMusic")) + part("lh", "Lyrion", home) + part("apps", "Apps", kids("")) + part("radio", T("Radio"), kids("radios"))
-        + part("set", `Settings for ${roomName(A.room)}`, kids("settings").concat(power)) + part("adv", T("Advanced"), kids("advancedSettings")) + `<div class="kicker lm-k2">${T("Lyrion's own pages")}</div>` + lyrionLinks();
+      const list = menu.filter(x => (x.node || "") === o.n).sort((a, b) => (+a.weight || 0) - (+b.weight || 0));
+      LMV["node-" + o.n] = { items: list, base: null, title: "" };
+      box.innerHTML = list.length ? `<div class="lm-list">${list.map((x, i) => lmRow(x, null, i, "node-" + o.n)).join("")}</div>` : `<p class="dim">${T("Nothing here.")}</p>`;
     }).catch(() => { const box = $("#lm-body", el); if (box) box.innerHTML = `<p class="dim">Lyrion didn't answer${A.room ? "" : T(": choose a room first")}.</p>`; });
     return;
   }
@@ -2853,8 +2908,6 @@ function lyrionWeb(path) {
   const host = /^(127\.|localhost$|\[?::1)/.test(u.hostname) ? location.hostname : u.hostname;
   return `${u.protocol}//${host}:${u.port || 9000}${path}`;
 }
-const lyrionLinks = () => `<div class="lm-list lm-web"><a class="lm-row lm-go" href="${esc(lyrionWeb("/settings/index.html?playerid=" + encodeURIComponent(A.room || "")))}" target="_blank" rel="noopener"><span class="lm-noart">${icon("speaker")}</span><span class="lm-w"><b>Every setting for ${esc(roomName(A.room))}</b><em>${T("In Lyrion's own pages: bitrate and sample-rate limits, audio, display…")}</em></span></a>
-  <a class="lm-row lm-go" href="${esc(lyrionWeb("/settings/index.html"))}" target="_blank" rel="noopener"><span class="lm-noart">${icon("gear")}</span><span class="lm-w"><b>${T("Lyrion's server and plugin settings")}</b><em>${T("In Lyrion's own pages: the library, plugins and their settings, the network")}</em></span></a></div>`;
 // the home menu, as Lyrion gives it for the room on screen (a menu of nodes and items), kept a minute
 function lmMenu() {
   const k = A.room || "", hit = A.lmMenu;

@@ -125,7 +125,8 @@ DEFAULTS = {
                  "write_files": False,  # changing music files (genres, titles, covers, removing): off until the house says so
                  "turntable_capture": False,  # each song the turntable plays kept as a file (in CAPTURE_DIR, outside the library)
                  "prefer_captured": True,  # an album with a take from the turntable shows and spins that take first
-                 "capture_level": True},  # a quiet captured side raised to full level as it's filed (off: the recording as it came)
+                 "capture_level": True,  # a quiet captured side raised to full level as it's filed (off: the recording as it came)
+                 "netradio": False},  # a Radio tab: Lyrion's internet radio and favourites (off: no tab)
     "discover": {k: True for k in DISCOVER_SECTIONS},
     "house": {"rooms": {}, "pin": "", "discover_order": [], "turntable_lid": "", "turntable_room": "", "scrobble_url": ""},  # scrobble_url: a ListenBrainz-style API the plays go to ("" none)  # turntable_lid: Home Assistant's sensor, on (open) while a record plays  # rooms: player id → {"name": the app's own, "fixed": volume set on the device}; pin: a hash
 }
@@ -7432,6 +7433,30 @@ def screen_do(req):
     return {"ok": True}
 
 
+LYRION_WEB = "/lyrion-web"  # Lyrion's own settings pages, passed through (Handler.lyrion_web)
+# a page's addresses of Lyrion's (in its markup, scripts and styles) pointed back through here; /jsonrpc.js stays: it's passed through already
+LW_PATHS = re.compile(r"""(["'(=])/(html|plugins|settings|material|Default|imageproxy|music|server|player|skin\.css|slimserver\.css|[\w-]+\.html)(?=[/"'?.)])""")
+LW_STYLE = """<style>/* Soundsquatch: Lyrion's chooser of settings pages left out (Settings lists them) */
+#choose_setting, label[for=choose_setting] { display: none !important; } div:has(> #choose_setting), td:has(> #choose_setting) { display: none !important; }</style>"""
+
+
+def lyrion_pages():
+    """Each installed plugin's own settings page, by its folder (Qobuz, ListenLater…), from the links on Lyrion's Manage
+    Plugins page: Settings opens a plugin's page from its own list, never by Lyrion's chooser."""
+    if backend_ma.ON:
+        return {}
+    try:
+        with urllib.request.urlopen(LMS + "/plugins/Extensions/settings/basic.html", timeout=20) as r:
+            page = r.read().decode("utf-8", "replace")
+    except Exception:
+        return {}
+    out = {}
+    for m in re.finditer(r'href="(/plugins/(\w+)/settings[^"?]*)"', page):
+        if m.group(2) != "Extensions":
+            out.setdefault(m.group(2), m.group(1))
+    return out
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -7472,6 +7497,35 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def lyrion_web(self, method, body=None):
+        """Lyrion's own settings pages (its plugins and theirs, its music folders, a player's audio), passed through
+        Soundsquatch so they open inside it: from its address (so off the network too, and Lyrion's login is
+        Soundsquatch's), each page's own addresses pointed back through here, and Lyrion's chooser of settings pages left
+        out (Settings lists each plugin and opens its page itself). A house with a PIN asks for it first (the app sets it
+        as a cookie for these pages)."""
+        if backend_ma.ON:
+            return self.reply(b"", "text/plain", "no-store", 404)
+        if settings["house"]["pin"]:
+            given = re.search(r"(?:^|;\s*)sq_pin=([^;]*)", self.headers.get("Cookie") or "")
+            if not pin_ok(urllib.parse.unquote(given.group(1)) if given else ""):
+                return self.reply(b"<p style='font:16px sans-serif;color:#999'>This house has a PIN: open Lyrion's settings from Soundsquatch's Settings.</p>", "text/html; charset=utf-8", "no-store", 403)
+        path = self.path[len(LYRION_WEB):] or "/"
+        headers = {"Content-Type": self.headers.get("Content-Type") or "application/x-www-form-urlencoded"} if body is not None else {}
+        req = urllib.request.Request(LMS + path, data=body, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                data, kind = r.read(), r.headers.get("Content-Type") or "application/octet-stream"
+        except urllib.error.HTTPError as e:
+            return self.reply(b"", "text/plain", "no-store", e.code)
+        except Exception:
+            return self.reply(b"", "text/plain", "no-store", 502)
+        if re.search(r"text/html|javascript|text/css", kind):
+            text = LW_PATHS.sub(lambda m: m.group(1) + LYRION_WEB + "/" + m.group(2), data.decode("utf-8", "replace"))
+            if "text/html" in kind:
+                text = text.replace("</head>", LW_STYLE + "</head>", 1)
+            data = text.encode()
+        return self.reply(data, kind, "no-store")
+
     def pass_to_lms(self, method, body=None):
         headers = {"Content-Type": self.headers.get("Content-Type") or "application/json"} if body is not None else {}
         req = urllib.request.Request(LMS + self.path, data=body, headers=headers, method=method)
@@ -7489,6 +7543,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
         qs = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+        if url.path == LYRION_WEB or url.path.startswith(LYRION_WEB + "/"):
+            return self.lyrion_web("GET")
         try:
             if url.path in ("/", "/index.html"):
                 return self.reply(stamped_index(qs.get("lang")), "text/html; charset=utf-8")
@@ -7587,6 +7643,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"error": "not in this release"}, status=404)
             if url.path == "/api/mb-search":
                 return self.reply(mb_search(qs.get("q", "")))
+            if url.path == "/api/lyrion-pages":  # each plugin's own settings page, as Lyrion's Manage Plugins links them: {its folder: page}
+                return self.reply(lyrion_pages())
             if url.path == "/api/found":
                 return self.reply(found_list())
             if url.path == "/api/explored":
@@ -7715,6 +7773,8 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin and urllib.parse.urlparse(origin).netloc not in (self.headers.get("Host"), self.headers.get("X-Forwarded-Host")):
             return self.reply({"error": "another site"}, status=403)  # a page elsewhere on the web posting to the house's Soundsquatch
+        if self.path.startswith(LYRION_WEB + "/"):  # a form on one of Lyrion's settings pages, saved
+            return self.lyrion_web("POST", body)
         if self.path == "/jsonrpc.js":
             if backend_ma.ON:  # Lyrion's commands, answered from Music Assistant
                 try:

@@ -35,9 +35,9 @@ except ImportError:
     sys.exit("pages.py needs websocket-client: pip install websocket-client")
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-TABS = ["#/", "#/albums", "#/vinyl", "#/artists", "#/genres", "#/playlists", "#/history", "#/settings", "#/search", "#/found", "#/missing", "#/removed", "#/lms"]
+TABS = ["#/", "#/albums", "#/vinyl", "#/artists", "#/genres", "#/playlists", "#/history", "#/settings", "#/search", "#/found", "#/missing", "#/removed", "#/lyrion"]
 KINDS = ["discover", "albums", "album", "away", "artist", "artists", "genres", "genre", "label", "person", "show", "record", "vinyl",
-         "playlists", "playlist", "history", "settings", "search", "found", "missing", "removed", "lms"]
+         "playlists", "playlist", "history", "settings", "search", "found", "missing", "removed", "lms", "lyrion"]
 FAILING = re.compile(r"Couldn't reach|Couldn't load|presses jammed|didn't answer|isn't answering|went wrong|knocked twice", re.I)
 # a link that names nothing: "#/artist/", "#/album/undefined", "#/genre/null"
 EMPTY_LINK = re.compile(r"^#/(artist|album|genre|label|person|show|record|playlist|away)/(undefined|null|NaN)?$")
@@ -103,7 +103,7 @@ PAGE_STATE = r"""(function () {
   if (!v) return { empty: true, text: "", links: [], hash: location.hash };
   const links = Array.from(v.querySelectorAll("a[href^='#/']")).map(a => a.getAttribute("href"));
   const loose = typeof A !== "undefined" && A.artistInfo ? n => A.artistInfo.has(ak(n)) : () => true;
-  return { hash: location.hash, text: v.innerText.slice(0, 20000), links: links,
+  return { hash: location.hash, text: v.innerText.slice(0, 20000) + (v.querySelector("iframe") ? " [a page of Lyrion's own, framed]" : ""), links: links,
            offShelf: links.filter(h => /^#\/artist\//.test(h) && !loose(decodeURIComponent(h.slice(9)))) };
 })()"""
 
