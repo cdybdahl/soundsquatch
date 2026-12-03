@@ -2303,7 +2303,7 @@ VIEWS.playlist = function (el, id) {
     const total = r.tracks.reduce((s, t) => s + t.duration, 0);
     $(".mast-line span:last-child", el).innerHTML = `${nn(r.tracks.length, "track")} &middot; ${total >= 3600 ? Math.floor(total / 3600) + " hr " : ""}${Math.round(total % 3600 / 60)} min`;
     $(".pltracks", el).innerHTML = r.tracks.length ? r.tracks.map((t, i) => `<div class="nx plrow" data-i="${i}"><span class="grip">${icon("grip")}</span>
-      <button class="nx-go" data-act="playPlaylist" data-v="${id}:${i}">${t.art ? `<img loading="lazy" src="${cover(t.art, 150)}" alt="">` : t.remote_art ? `<img loading="lazy" src="${esc(t.pic(t.remote_art, 160))}" alt="">` : `<span class="noimg"></span>`}
+      <button class="nx-go" data-act="playPlaylist" data-v="${id}:${i}">${t.art ? `<img loading="lazy" src="${cover(t.art, 150)}" alt="">` : t.remote_art ? `<img loading="lazy" src="${esc(pic(t.remote_art, 160))}" alt="">` : `<span class="noimg"></span>`}
       <span><b>${esc(t.title)}</b><em>${esc(t.artist)}${t.album ? " &middot; " + esc(t.album) : ""}</em></span></button><span class="pd">${mmss(t.duration)}</span>
       <button class="nx-x" data-act="plRemove" data-v="${id}:${i}" aria-label="Remove">${icon("close")}</button></div>`).join("") : `<p class="dim">This playlist is empty.</p>`;
   }).catch(() => { $(".pltracks", el).innerHTML = `<p class="dim">${SERVER()} didn't answer.</p>`; });
