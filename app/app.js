@@ -1718,7 +1718,7 @@ function loadArchive() { return api("/api/archive/favorites").then(r => { A.arch
 // a favourite added since Soundsquatch has been watching leads Recently added (newest first); the older ones, undated, close it
 function archRow(x, i) { const r = ["arch:" + i, T("Live at ") + x.venue, x.artist, +(x.date || "").slice(0, 4) || 0, "", 1e6 + i, "Archive", 0, [], "archive", [], Math.round(x.added || 0)]; r.archive = x; return r; } // [11]: when it was made a favourite
 // a record only on the shelf, as an album row for the Albums page (its cover and page from Discogs)
-function vinylRow(r, i) { const row = ["vinyl:" + r[0], r[1], r[2], r[3], "", 2e6 + i, r[5], 0, [], "vinyl", [], Math.round(Date.parse(r[7] || "") / 1000) || 0]; row.vinyl = r; return row; }
+function vinylRow(r, i) { const row = ["vinyl:" + r[0], r[1], r[2], recordYear(r), "", 2e6 + i, r[5], 0, [], "vinyl", [], Math.round(Date.parse(r[7] || "") / 1000) || 0]; row.vinyl = r; return row; }
 const formatWord = r => (r[5] || "Vinyl").replace(/^\d+× /, "").split(" ")[0];
 // the format, short: LP, 2×LP, 12" EP, Box set (less "Vinyl", "Album" and "Compilation")
 const shortFormat = r => (r[5] || "").replace(/\b(Vinyl|Album|Compilation)\b/g, "").replace(/× +/, "×").replace(/\s+/g, " ").trim() || formatWord(r);
@@ -1747,7 +1747,7 @@ function vinylCard(r, cls) {
   const img = r[4] ? `<img loading="lazy" decoding="async" src="${esc(pic(r[4], 300))}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`;
   const fmt = shortFormat(r);
   return `<a class="card q ${cls || ""}" href="${recordHref(r)}"><div class="art">${img}<span class="badge">${esc(fmt)}</span>${r[8] ? `<button class="chip" data-act="playAlbum" data-v="${r[8]}" aria-label="${T("Spin it")}">${icon("play")}</button>` : ""}</div>
-    <div class="t">${esc(r[1])}</div><div class="s">${esc(r[2])}${r[3] ? " &middot; " + r[3] : ""}</div></a>`;
+    <div class="t">${esc(r[1])}</div><div class="s">${esc(r[2])}${recordYear(r) ? " &middot; " + recordYear(r) : ""}</div></a>`;
 }
 // the physical collection as a tab of its own: every record, newest first (or by artist or year); those also among the
 // digital albums open (and play) as those albums do, the rest open their own page
@@ -1782,7 +1782,8 @@ const VINYL_FACETS = [
   ["decade", T("Decade"), () => Array.from(new Set(A.physical.map(recordYear).filter(y => y > 1900).map(y => y - y % 10))).sort().map(d => [String(d), d + "s"]),
     (r, v) => { const y = recordYear(r); return y > 1900 && String(y - y % 10) === v; }]];
 // the year the music came out: the digital album's, when it's among them (a reissue's pressing year says less), else the pressing's
-const recordYear = r => (r[8] && A.byId.get(r[8]) && A.byId.get(r[8])[3]) || r[3];
+// when the music came out (MusicBrainz's year, else the digital album's; the server's "fy"), else the pressing's own year
+const recordYear = r => pressDetails(r).fy || (r[8] && A.byId.get(r[8]) && A.byId.get(r[8])[3]) || r[3];
 VIEWS.vinyl = function (el) {
   if (!A.physical.length) { // not connected yet (or an empty collection): how to bring it in, here
     el.innerHTML = `${pageBar(T("Let's get physical"), [T("The collection"), T("not connected yet")])}<div class="vinyl-empty">${icon("disc")}
@@ -2026,7 +2027,7 @@ const azLetter = n => { const c = azKey(n).charAt(0).toUpperCase(); return c >= 
 // when a record first came out: an album's from MusicBrainz or its own year; a record on the shelf the year of the album
 // it matches (the original, not this pressing), else its own
 function firstOut(a) {
-  if (a.vinyl) { const d = a.vinyl[8] && A.byId.get(a.vinyl[8]); return d ? firstOut(d) : +a[3] || 0; }
+  if (a.vinyl) { const d = a.vinyl[8] && A.byId.get(a.vinyl[8]); return pressDetails(a.vinyl).fy || (d ? firstOut(d) : +a[3] || 0); }
   return (A.firsts && A.firsts[a[0]]) || +a[3] || 0;
 }
 // a list already in the Artist sort, as the bins: a heading per letter (each a way to jump: the letters beside them on a

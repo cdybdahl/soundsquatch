@@ -601,6 +601,18 @@ def physical_records(albums):
         # the house's genres (as the Albums page files them): the digital album's when it has one, else from Discogs's
         # styles (Post Rock, Shoegaze…), its broad genres only to break a tie
         det["h"] = house.get(m) or house_genres.pick([[x, 3] for x in det.get("s") or []] + [[x, 0] for x in det.get("g") or []], house_genres.DISCOGS)
+        # when the music first came out (a 2016 reissue of Meddle is 1971): MusicBrainz's year for the title in the artist's
+        # records (the profile already held), else the digital album's; the pressing's own year stays r[3]
+        try:
+            g, _ = rg_of([0, r[1], re.sub(r"\s*\(\d+\)$", "", r[2] or ""), 0], tags=False)
+        except Exception:
+            g = None
+        fy = int(g["date"][:4]) if g and str(g.get("date") or "")[:4].isdigit() else 0
+        if m:
+            ay = next((int(a[3] or 0) for a in albums if a[0] == m), 0)
+            fy = min(x for x in (fy, ay) if x) if (fy or ay) else 0
+        if fy:
+            det["fy"] = fy
         out.append(r[:8] + [m, det])
     return out
 
@@ -1864,7 +1876,7 @@ def library_payload():
 
 
 # ───────────────────────── the profile ─────────────────────────
-MB_WHY = {"crawler": "artist profiles", "credits_loop": "album credits", "lifedates_loop": "life dates", "genres_loop": "genres",
+MB_WHY = {"refresh_rgs_loop": "release dates refreshed", "crawler": "artist profiles", "credits_loop": "album credits", "lifedates_loop": "life dates", "genres_loop": "genres",
           "vet_kept_similar": "vetting kindred spirits", "trail": "a person's trail", "label_page_of": "label pages", "mb_search": "search",
           "person": "person pages", "build": "artist pages opened", "credits_for": "album credits", "connections": "connections"}
 
@@ -2069,6 +2081,40 @@ def part_rgs(mb):
             "extra": g.get("secondary-types") or [], "tags": [[t["name"], t.get("count", 0)] for t in sorted(g.get("tags") or [], key=lambda t: -t.get("count", 0))[:8]]}
            for g in got.get("release-groups", [])]
     return sorted(out, key=lambda g: g["date"], reverse=True)[:100]  # enough to know every record on the shelves by its kind
+
+
+def refresh_rgs_loop():
+    """Once, slowly: each artist profile kept before the release groups carried their tags (and, for some, before the
+    list was a full page, oldest first) gets today's list, so every record finds when it first came out (a 2016 reissue
+    of Meddle is 1971) and its genres. One MusicBrainz browse every half minute, the artists with records on the shelf
+    first; nothing else in the profile changes, and it isn't stamped as fetched anew."""
+    time.sleep(300)  # after the start's own work
+    while True:
+        with lib_lock:
+            albums = list(library["albums"])
+        shelf = [r[2] for r in (kv_get("discogs", {}) or {}).get("records", [])]
+        names = list(dict.fromkeys([re.sub(r"\s*\(\d+\)$", "", n or "") for n in shelf] + [a[2] for a in albums]))
+        todo = []
+        for n in names:
+            d = get_profile(n)[0] or {}
+            g = d.get("rgs")
+            if (d.get("mb") or {}).get("mbid") and g and "tags" not in g[0]:
+                todo.append(n)
+        if not todo:
+            return
+        for n in todo:
+            try:
+                d, fetched, comp = get_profile(n)
+                got = part_rgs(d.get("mb"))
+                if got:
+                    d = dict(d, rgs=got)
+                    profiles[key(n)] = (d, fetched, comp)
+                    payload["version"] += 1  # the library's years and the records' come again
+                    with db_lock, db() as c:
+                        c.execute("update artists set data = ? where k = ?", (json.dumps(d, ensure_ascii=False), key(n)))
+            except Exception as e:
+                note_error(f"release dates for {n}: {type(e).__name__}: {e}"[:200])
+            time.sleep(30)
 
 
 GENRE_FILLER = {"music", "and", "the", "of", "n"}
@@ -7901,7 +7947,7 @@ if __name__ == "__main__":
     start_recorder()
     start_turntable()
     lapsed_local_artwork()
-    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), stall_watch, lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, shelf_keeper, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
+    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), stall_watch, lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, shelf_keeper, refresh_rgs_loop, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
         threading.Thread(target=job, name=job.__name__, daemon=True).start()
     threading.Thread(target=credits_loop, name="credits", daemon=True).start()
     threading.Thread(target=lifedates_loop, name="credits", daemon=True).start()  # stands aside at MusicBrainz as the credits pass does
