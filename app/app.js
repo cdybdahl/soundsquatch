@@ -2597,7 +2597,7 @@ function drawSettings(el) {
       <div class="set-row"><span><b>${T("Look")}</b><em>${T("Classic, or set like a printed music magazine")}</em></span><div class="seg">${[["classic", T("Classic")], ["magazine", T("Magazine")]].map(l => `<button class="${(magOn() ? "magazine" : "classic") === l[0] ? "on" : ""}" data-act="setLook" data-v="${l[0]}">${l[1]}</button>`).join("")}</div></div>
       ${toggle("setOsk", "", oskOn(), T("On-screen keyboard"), T("for a screen without a keyboard of its own, such as one on a wall"))}
       ${document.documentElement.classList.contains("wall") ? toggle("setNpViz", "", npVizOn(), T("Now Playing visual"), T("the record turning, its tonearm crossing the side, and the side as a timeline, in Now Playing's empty space")) : ""}`))}
-    ${isMA() ? "" : inTab("house", section(T("The room this screen plays in"), esc(roomName(A.room)), `<div id="set-lyrion-room">${gathering("small")}</div>`))}
+    ${isMA() ? "" : inTab("house", section(T("Player settings"), esc(roomName(A.room)), `<div id="set-lyrion-room">${gathering("small")}</div>`))}
     ${inTab("house", section(T("For every screen in the house"), T("Connections"), `${CONN.map(k => { const good = !!c.checks[k[3]];
         return `<div class="set-field conn ${good ? "" : "open"}" data-k="${k[0]}"><span><b>${k[1]}</b><em>${k[2]}</em></span>
         <span class="conn-now"><span class="check ${good ? "good" : "bad"}">${esc(c.checks[k[0]] || "")}</span><button class="pill" data-act="connEdit">${T("Change")}</button></span>
@@ -4124,7 +4124,8 @@ const ACT = {
       ACT.room(v); toast(`Now playing in ${roomName(v)}`);
     }).catch(() => toast(SERVER() + T(" didn't answer")));
   },
-  room: v => { A.room = v; store.set("sq-room", v); closeSheet(); A.st = null; A.curKey = "\u0000"; poll(); loadView().then(() => { if (current && /^(albums|artists)$/.test(current.kind)) redraw(); }); },
+  room: v => { A.room = v; store.set("sq-room", v); closeSheet(); A.st = null; A.curKey = "\u0000"; poll(); loadView().then(() => { if (current && /^(albums|artists)$/.test(current.kind)) redraw(); });
+    if (current && current.kind === "settings") { A.lmMenu = null; drawSettings(current.el); } }, // Player settings: the room now playing
   rooms: () => openRooms(),
   toggle: () => { if (A.st) { A.st.mode = A.st.mode === "play" ? "pause" : "play"; A.st.time = position(); A.stAt = Date.now(); paintPlayer(); } send(["pause"]); },
   next: () => send(["playlist", "index", "+1"]),
