@@ -1755,19 +1755,15 @@ VIEWS.vinyl = function (el) {
       ${(A.cfg && A.cfg.discogs && A.cfg.discogs.error) ? `<p class="check bad">${esc(A.cfg.discogs.error)}</p>` : ""}</div>`;
     return;
   }
-  const sort = store.get("sq-vsort", "added"), pick = store.get("sq-vf", {});
-  const facets = VINYL_FACETS.map(f => [f[0], f[1], f[2]().filter(o => A.physical.some(r => f[3](r, o[0]))), f[3]]).filter(f => f[2].length > 1 || pick[f[0]]);
-  const capture = pick.digital === "capture";
-  const rows = A.physical.filter(r => facets.every(f => !pick[f[0]] || f[3](r, pick[f[0]]))).map(vinylRow).sort(SORTS[sort][1]);
+  const sort = store.get("sq-vsort", "added"), st = digState("vinyl");
+  const capture = (st.digital || []).indexOf("capture") >= 0;
+  const rows = A.physical.filter(r => digMatch("vinyl", r)).map(vinylRow).sort(SORTS[sort][1]);
   if (capture) rows.sort((x, y) => captureRank(x.vinyl) - captureRank(y.vinyl)); // stable: the chosen order within each
   if (!A.vinylQobuz && streams()) api("/api/vinyl-qobuz").then(q => { A.vinylQobuz = q; if (capture && el.isConnected && current && current.el === el) VIEWS.vinyl(el); }).catch(() => {});
-  const both = A.physical.filter(r => r[8]).length, picked = Object.keys(pick).filter(k => pick[k]).length;
+  const both = A.physical.filter(r => r[8]).length, picked = digCount("vinyl");
   A.vinylShown = rows.map(x => x.vinyl);
-  el.innerHTML = `${pageBar(T("Let's get physical"), [T("The collection"), picked ? `${rows.length.toLocaleString()} of ${nn(A.physical.length, "record")}` : `${nn(A.physical.length, "record")} &middot; ${both.toLocaleString()} also digital`],
-      `<div class="seg">${Object.keys(SORTS).map(k => `<button class="${k === sort ? "on" : ""}" data-act="vinylSort" data-v="${k}">${SORTS[k][0]}</button>`).join("")}</div>`)}
-    <div class="vfacets">${facets.map(f => `<div class="vfacet"><span class="vf-h">${f[1]}</span><div class="chips">${f[2].map(o =>
-      `<button class="${pick[f[0]] === o[0] ? "on" : ""}" data-act="vinylPick" data-v="${esc(f[0] + "|" + o[0])}">${esc(o[1])}</button>`).join("")}</div></div>`).join("")}
-      ${picked ? `<button class="vf-clear" data-act="vinylPick" data-v="">${T("Clear the filters")}</button>` : ""}</div>
+  el.innerHTML = `${pageBar(T("Let's get physical"), [T("The collection"), picked ? T("{n} of {all}", { n: rows.length.toLocaleString(LOCALE), all: nn(A.physical.length, "record") }) : `${nn(A.physical.length, "record")} &middot; ${both.toLocaleString(LOCALE)} ${T("also digital")}`])}
+    ${digBar("vinyl", sort, "vinylSort")}
     ${ttOn() ? ttPanel() : ""}${rows.length ? `${ttOn() ? "" : vinylPull()}${(card => sort === "artist" && !capture ? azShelves(rows, card) : `<div class="grid">${rows.map(card).join("")}</div>`)(x => capture ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-${captureRank(x.vinyl)}">${captureWords(x.vinyl)}</div><div class="t">`) : vinylCard(x.vinyl))}` : `<p class="dim center">${T("None of the records are all of those.")}</p>`}
     <section class="sec tt-signal" id="tt-signal"></section>`;
   signalCheck(el);
@@ -2017,22 +2013,19 @@ const inView = a => !A.view || A.view.ids.has(+a[0]) || (a[10] || []).some(v => 
 const viewChip = () => A.view ? `<span class="view-chip" title="${T("Chosen for this room in Lyrion")}">${icon("list")} ${T("A library view:")} ${nn(A.view.ids.size, "album")}</span>` : "";
 VIEWS.albums = function (el) {
   loadMissing(); // what the service dropped, asked again each visit (the link fills in when it answers)
-  const sort = store.get("sq-sort", "added"), genre = store.get("sq-genre", "");
-  const liveRows = genre === "" || genre === "@archive" ? A.archive.map(archRow) : [], vinylRows = genre === "" || genre === "@vinyl" ? A.vinylOnly.map(vinylRow) : [];
-  const shows = liveRows.concat(vinylRows);
-  if (!A.heard && focusOn()) loadHeard().then(() => { if (current && current.el === el) VIEWS.albums(el); });
-  const list = (genre === "@archive" ? [] : A.albums.filter(a => albumIn(a, genre) && inView(a))).concat(shows).filter(focusMatch).sort(SORTS[sort][1]);
-  const tags = {}; Object.keys(A.marks.album).forEach(k => A.marks.album[k][2].forEach(t => { tags[t] = 1; }));
-  const filters = [["@top", rateIcon(true) + (squatches() ? T(" Five squatches") : T(" Five stars"))], ["@rated", rateIcon(true) + (squatches() ? " Four squatches and up" : T(" Four stars and up"))]].concat(A.archive.length ? [["@archive", T("Live from the Archive")]] : []).concat(A.physical.length ? [["@vinyl", icon("disc") + (A.physWord === "vinyl" ? " On vinyl" : T(" Physical copies"))]] : []).concat(A.albums.some(a => (a[10] || []).length) ? [["@versions", T("With other pressings")]] : []).concat(Object.keys(tags).sort().map(t => ["#" + t, "#" + esc(t)]));
-  const label = genre === "@vinyl" ? A.physWord + " " : genre === "@versions" ? "multi-pressing " : genre === "@top" ? "top-rated " : genre === "@rated" ? "four-and-up " : genre === "@archive" ? "Archive " : genre ? esc(genre) + " " : "";
-  // the library's albums counted as Discover counts them; the records only on vinyl and the Archive's shows beside them
-  const inList = rows => rows.length ? list.filter(a => rows.indexOf(a) >= 0).length : 0, nv = inList(vinylRows), nl = inList(liveRows), extra = nv + nl, own = list.length - extra;
-  const countText = (genre === "" && extra ? `${nn(own, "album")} + ${[nv ? nv.toLocaleString() + " vinyl" : "", nl ? nl.toLocaleString() + " live" : ""].filter(Boolean).join(", ")}`
-    : `${list.length.toLocaleString()} ${label}album${list.length === 1 ? "" : "s"}`) + (focusOn() ? " in the dig" : "") + (A.view ? " &middot; " + viewChip() : "");
-  el.innerHTML = `${pageBar(T("Albums"), [T("The library"), countText],
-      `<button class="pill focus-btn ${focusOn() ? "on" : ""}" data-act="focusOpen">${icon("tag")}<span class="pl">Dig${focusOn() ? ` &middot; ${focusOn()}` : ""}</span></button><div class="seg">${Object.keys(SORTS).map(k => `<button class="${k === sort ? "on" : ""}" data-act="sortAlbums" data-v="${k}">${SORTS[k][0]}</button>`).join("")}</div>`, false, "segs grow albums-acts")}
-    <div class="toolbar"><div class="chips"><button class="${genre ? "" : "on"}" data-act="genreAlbums" data-v="">${T("Every album")}</button>${filters.map(f => `<button class="${f[0] === genre ? "on" : ""}" data-act="genreAlbums" data-v="${esc(f[0])}">${f[1]}</button>`).join("")}${focusSaved().map((f, i) => `<button class="saved-focus" data-act="focusUse" data-v="${i}">${icon("tag")} ${esc(f.name)}</button>`).join("")}<a class="chip-link" href="#/removed">${T("Recently removed")}</a><span class="gone-link">${goneLink()}</span><span class="chip-gap"></span>${A.genres.map(g => `<button class="${g[0] === genre ? "on" : ""}" data-act="genreAlbums" data-v="${esc(g[0])}">${esc(g[0])}</button>`).join("")}</div></div>
-    ${sort === "artist" ? azShelves(list, a => albumCard(a)) : `<div class="grid">${list.map(a => albumCard(a)).join("")}</div>`}`;
+  const sort = store.get("sq-sort", "added");
+  if (!A.heard && digState("albums").heard) loadHeard().then(() => { if (current && current.el === el) VIEWS.albums(el); });
+  // the shelves' albums, and beside them the records only on vinyl and the Archive's shows: Dig narrows them all
+  const liveRows = A.archive.map(archRow), vinylRows = A.vinylOnly.map(vinylRow);
+  const all = A.albums.filter(inView).concat(liveRows, vinylRows), list = all.filter(focusMatch).sort(SORTS[sort][1]);
+  A.digShown = list;
+  const nv = list.filter(a => a.vinyl).length, nl = list.filter(a => a.archive).length, own = list.length - nv - nl;
+  const countText = (digCount("albums") ? T("{n} of {all}", { n: list.length.toLocaleString(LOCALE), all: nn(all.length, "album") })
+    : nn(own, "album") + (nv || nl ? " + " + [nv ? nv.toLocaleString(LOCALE) + " " + T("vinyl") : "", nl ? nl.toLocaleString(LOCALE) + " " + T("live") : ""].filter(Boolean).join(", ") : ""))
+    + (A.view ? " &middot; " + viewChip() : "");
+  el.innerHTML = `${pageBar(T("Albums"), [T("The library"), countText], `<a class="chip-link" href="#/removed">${T("Recently removed")}</a><span class="gone-link">${goneLink()}</span>`)}
+    ${digBar("albums", sort, "sortAlbums")}
+    ${!list.length ? `<p class="dim center">${T("None of the records are all of those.")}</p>` : sort === "artist" ? azShelves(list, a => albumCard(a)) : `<div class="grid">${list.map(a => albumCard(a)).join("")}</div>`}`;
 };
 /* ───────────────────────── Focus: the Albums page's filters, combined ─────────────────────────
    Any of the chosen within a facet, all the facets together: post-rock and slowcore, from the nineties, hi-res, not
@@ -2041,20 +2034,77 @@ const FACETS = [
   ["genre", T("Genre"), () => genreFamilies().map(f => [f[0], f[0]])],
   ["decade", T("Decade"), () => Array.from(new Set(A.albums.filter(a => a[3] >= 1900).map(a => a[3] - a[3] % 10))).sort().map(d => [String(d), d + "s"])],
   ["sound", T("Sound"), () => [["hires", "Hi-res"], ["cd", "CD"], ["lossy", T("Lossy")]]],
-  ["source", T("Plays from"), () => [["local", T("The shelves")], ["qobuz", T("Qobuz")], ["tidal", "TIDAL"], ["vinyl", T("Your vinyl")], ["archive", T("The Archive")]]],
+  ["source", T("Plays from"), () => [["local", T("The shelves")], ["qobuz", T("Qobuz")], ["tidal", "TIDAL"], ["vinyl", T("Your vinyl")], ["shelf", T("On the record shelf")], ["archive", T("The Archive")]].filter(o => o[0] !== "shelf" || A.physical.length).filter(o => o[0] !== "archive" || A.archive.length)],
+  ["copies", T("Copies"), () => A.albums.some(a => (a[10] || []).length) ? [["versions", T("With other pressings")]] : []],
   ["marks", T("Rating"), () => [["top", T("Five")], ["rated", T("Four and up")]]],
   ["heard", T("Listening"), () => [["never", T("Never played")], ["year", T("Not in a year")], ["lately", T("In the last month")]]]];
 const FOCUS_TEST = {
   genre: (a, v) => { const fam = v === "Your own" ? ((genreFamilies().find(f => f[0] === v) || [0, []])[1]).map(x => x[0]) : familyOf(v); return (a[8] || []).some(g => fam.indexOf(g) >= 0); },
   decade: (a, v) => a[3] >= 1900 && String(a[3] - a[3] % 10) === v,
   sound: (a, v) => { const q = a[6] || "", m = /^(\d+)\/([\d.]+)/.exec(q); return v === "hires" ? !!m && (+m[1] > 16 || +m[2] > 48) : v === "cd" ? q === "CD" : /^(mp3|aac|ogg|opus|wma)/i.test(q); },
-  source: (a, v) => v === "archive" ? !!a.archive : v === "vinyl" ? !a.archive && (a[9] === v || (a[10] || []).some(x => x[5] === v)) : !a.archive && a[9] === v,
+  copies: a => (a[10] || []).length > 0,
+  source: (a, v) => v === "shelf" ? !!a.vinyl || (!a.archive && A.vinylOf.has(a[0])) : v === "archive" ? !!a.archive : v === "vinyl" ? !a.archive && (a[9] === v || (a[10] || []).some(x => x[5] === v)) : !a.archive && a[9] === v,
   marks: (a, v) => albumRating(a) >= (v === "top" ? 5 : 4),
   heard: (a, v) => { const h = (A.heard || {})[albumKey(a)], now = Date.now() / 1000; return v === "never" ? !h : v === "year" ? !h || h[0] < now - 365 * 86400 : !!h && h[0] > now - 30 * 86400; }
 };
 A.focus = store.get("sq-focus", {});
+(() => { // the old single filter (Every album, Five stars, Live from the Archive…), once, as the dig it now is
+  const old = store.get("sq-genre", null), map = { "@top": ["marks", "top"], "@loved": ["marks", "top"], "@rated": ["marks", "rated"], "@archive": ["source", "archive"], "@vinyl": ["source", "shelf"], "@versions": ["copies", "versions"] };
+  if (old === null) return;
+  if (map[old]) A.focus = { [map[old][0]]: [map[old][1]] }; // a single genre or tag: let go (Dig's genres are its families)
+  store.set("sq-focus", A.focus); try { localStorage.removeItem("sq-genre"); } catch (e) {}
+})();
+/* ───────────────────────── Dig: every page of records filtered the same way ─────────────────────────
+   Albums, Vinyl and a genre's page share one bar: the sorts, Dig (its filters, opened in place under the bar, the
+   records changing behind them as they're picked), each filter on as a chip to take off, and Spin these. Any of the
+   chosen within a group, all the groups together. Each page keeps its own (on this device); a dig kept by name is the
+   house's, and its page's presets. */
+const DIG = {
+  albums: () => FACETS.map(f => [f[0], f[1], f[2], FOCUS_TEST[f[0]]]).filter(f => f[2]().length),
+  genre: () => DIG.albums().filter(f => f[0] !== "genre"),
+  vinyl: () => VINYL_FACETS.map(f => [f[0], f[1], () => f[2]().filter(o => A.physical.some(r => f[3](r, o[0]))), f[3]]).filter(f => f[2]().length > 1)
+};
+const DIG_KEY = { albums: "sq-focus", vinyl: "sq-vfocus", genre: "sq-gfocus" };
+function digState(page) {
+  if (page === "albums") return A.focus;
+  A.digs = A.digs || {};
+  if (!A.digs[page]) {
+    let st = store.get(DIG_KEY[page], null);
+    if (!st && page === "vinyl") { const old = store.get("sq-vf", {}); st = {}; Object.keys(old).forEach(k => { if (old[k]) st[k] = [old[k]]; }); } // its single picks, as a dig
+    A.digs[page] = st || {};
+  }
+  return A.digs[page];
+}
+function digSet(page, st) { if (page === "albums") A.focus = st; else (A.digs = A.digs || {})[page] = st; store.set(DIG_KEY[page], st); }
+const digCount = page => { const st = digState(page); return Object.keys(st).reduce((n, f) => n + (st[f] || []).length, 0); };
+function digMatch(page, x) {
+  const st = digState(page);
+  return DIG[page]().every(f => !(st[f[0]] || []).length || st[f[0]].some(v => f[3](x, v)));
+}
+const stripTags = h => String(h).replace(/<[^>]*>/g, "").trim();
+function digBar(page, sort, sortAct) {
+  const st = digState(page), fs = DIG[page](), open = A.digOpen === page, chips = [];
+  fs.forEach(f => (st[f[0]] || []).forEach(v => { const o = f[2]().find(c => String(c[0]) === String(v)); chips.push(`<button class="dig-chip" data-act="digPick" data-v="${esc(page + "|" + f[0] + "|" + v)}">${esc(o ? stripTags(o[1]) : v)} ${icon("close")}</button>`); }));
+  const kept = focusSaved().map((k, i) => [k, i]).filter(x => (x[0].page || "albums") === page);
+  return `<div class="digbar"><div class="seg">${Object.keys(SORTS).map(k => `<button class="${k === sort ? "on" : ""}" data-act="${sortAct}" data-v="${k}">${SORTS[k][0]}</button>`).join("")}</div>
+    <button class="pill dig-btn ${open || chips.length ? "on" : ""}" data-act="digOpen" data-v="${page}">${icon("tag")}<span>${T("Dig")}${chips.length ? " &middot; " + chips.length : ""}</span></button>
+    ${chips.join("")}${chips.length && page !== "vinyl" || chips.length && A.vinylShown.some(r => r[8]) ? `<button class="pill" data-act="digPlay" data-v="${page}">${icon("shuffle")}<span>${T("Spin these")}</span></button>` : ""}</div>
+    ${open ? `<div class="dig-panel">
+      ${kept.length ? `<div class="facet"><div class="kicker">${T("Kept digs")}</div><div class="gpicks">${kept.map(x => `<span class="gpick kept"><button data-act="digUse" data-v="${page}|${x[1]}">${esc(x[0].name)}</button><button data-act="digForget" data-v="${page}|${x[1]}" aria-label="${T("Forget it")}">${icon("close")}</button></span>`).join("")}</div></div>` : ""}
+      ${fs.map(f => `<div class="facet"><div class="kicker">${f[1]}</div><div class="gpicks">${f[2]().map(o => `<button class="gpick ${(st[f[0]] || []).map(String).indexOf(String(o[0])) >= 0 ? "on" : ""}" data-act="digPick" data-v="${esc(page + "|" + f[0] + "|" + o[0])}">${o[1]}</button>`).join("")}</div></div>`).join("")}
+      <div class="dig-foot">${chips.length ? `<button class="btn ghost" data-act="digClear" data-v="${page}">${T("Clear the dig")}</button>
+        <div class="seed-add"><input class="dig-name" type="text" maxlength="40" placeholder="${T("Name this dig to keep it")}" autocomplete="off" spellcheck="false"><button class="btn ghost" data-act="digKeep" data-v="${page}">${T("Keep")}</button></div>` : ""}
+        <button class="btn" data-act="digOpen" data-v="${page}">${T("Done")}</button></div></div>` : ""}`;
+}
+// the page drawn again where it was (its scroll kept, the panel as it was)
+function digRedraw(page) {
+  const y = main().scrollTop;
+  if (page === "albums") { const v = A.views.get("#/albums"); if (v && v !== current) { v.el.remove(); A.views.delete("#/albums"); } }
+  if (current && current.kind === (page === "genre" ? "genre" : page)) VIEWS[current.kind](current.el, current.arg);
+  main().scrollTop = y;
+}
 const focusOn = () => Object.keys(A.focus).filter(f => (A.focus[f] || []).length).length;
-const focusMatch = a => Object.keys(A.focus).every(f => !(A.focus[f] || []).length || A.focus[f].some(v => FOCUS_TEST[f](a, v)));
+const focusMatch = a => digMatch("albums", a);
 // kept for the whole house (the server's); this device's own, from before, sent up the first time
 const focusSaved = () => A.focusesSaved || [];
 function loadFocuses() {
@@ -2137,14 +2187,15 @@ VIEWS.genres = function (el) {
 };
 VIEWS.genre = function (el, g) {
   const fam = g.charAt(0) === "@" ? (g === "@Your own" ? genreFamilies().filter(f => f[0] === "Your own").map(f => f[1].map(x => x[0]))[0] || [] : familyOf(g.slice(1))) : [g];
-  const gsort = store.get("sq-gsort", "added"), list = A.albums.filter(a => (a[8] || []).some(x => fam.indexOf(x) >= 0)).sort(SORTS[gsort][1]);
+  const gsort = store.get("sq-gsort", "added"), inGenre = A.albums.filter(a => (a[8] || []).some(x => fam.indexOf(x) >= 0)), list = inGenre.filter(a => digMatch("genre", a)).sort(SORTS[gsort][1]);
+  A.digShown = list;
   if (g.charAt(0) === "@") g = g.slice(1);
   const counts = {}; list.forEach(a => { counts[a[2]] = (counts[a[2]] || 0) + 1; });
   const top = Object.keys(counts).filter(n => onShelves(n)).sort((a, b) => counts[b] - counts[a]).slice(0, 24);
   el.innerHTML = `${pageBar(esc(g), [T("Genre"), `${nn(list.length, "album")} &middot; ${nn(Object.keys(counts).length, "artist")}`], `<button class="pill" data-act="shuffleGenre" data-v="${esc(g)}" aria-label="${T("Spin one at random")}">${icon("dice")}<span class="pl">${T("Spin one at random")}</span></button>`, true)}
     ${section(T("Who's in the bin"), T("Artists"), shelf(top.map(n => face(n, "", counts[n] + (counts[n] === 1 ? " album" : " albums")))))}
-    ${section(SORTS[gsort][0], T("Albums"), gsort === "artist" ? azShelves(list, a => albumCard(a)) : `<div class="grid">${list.map(a => albumCard(a)).join("")}</div>`,
-      `<div class="seg">${Object.keys(SORTS).map(k => `<button class="${k === gsort ? "on" : ""}" data-act="genreSort" data-v="${k}">${SORTS[k][0]}</button>`).join("")}</div>`)}
+    ${section(digCount("genre") ? T("{n} of {all}", { n: list.length.toLocaleString(LOCALE), all: nn(inGenre.length, "album") }) : SORTS[gsort][0], T("Albums"), digBar("genre", gsort, "genreSort")
+      + (!list.length ? `<p class="dim center">${T("None of the records are all of those.")}</p>` : gsort === "artist" ? azShelves(list, a => albumCard(a)) : `<div class="grid">${list.map(a => albumCard(a)).join("")}</div>`))}
     <div class="g-beyond">${section(T("Beyond the shelves"), T("More in ") + esc(g), gathering("small", T("The squatch is sniffing out the rest of the scene")))}</div>`;
   // the genre beyond the shelves: who the house's own in it point to most, and aren't on the shelves
   api("/api/genre-beyond", { artists: Object.keys(counts).filter(n => onShelves(n)).sort((a, b) => counts[b] - counts[a]).slice(0, 60) }).then(r => {
@@ -3100,7 +3151,7 @@ const ACT = {
     if (current && current.kind === "discover") { drawDiscover(current.el); main().scrollTop = 0; } else location.hash = "#/";
   },
   sortAlbums: v => { store.set("sq-sort", v); VIEWS.albums(current.el); },
-  genreAlbums: v => { store.set("sq-genre", v); VIEWS.albums(current.el); main().scrollTop = 0; },
+
   letter: v => {
     const h = current && current.el.querySelector(`.az-h[data-l="${v}"]`);
     if (h) { h.scrollIntoView({ block: "start" }); return; } // clear of the page's bar (its scroll-margin, app.css)
@@ -3165,8 +3216,9 @@ const ACT = {
     closeSheet(); toast(`Tagged #${name}`);
   },
   untag: (v, t) => { const m = markAt(t); setMark(m[0], m[1], { tags: markOf(m[0], m[1])[2].filter(x => x !== v) }); },
-  tagFilter: v => {
-    store.set("sq-genre", v.charAt(0) === "@" ? v : "#" + v); closeSheet();
+  tagFilter: v => { // Discover's "All of them": the Albums page dug to that
+    const map = { "@top": ["marks", "top"], "@rated": ["marks", "rated"], "@archive": ["source", "archive"], "@vinyl": ["source", "shelf"], "@versions": ["copies", "versions"] };
+    digSet("albums", map[v] ? { [map[v][0]]: [map[v][1]] } : {}); closeSheet();
     const view = A.views.get("#/albums"); if (view) { A.views.delete("#/albums"); view.el.remove(); if (current === view) current = null; }
     if (location.hash === "#/albums") route(); else location.hash = "#/albums";
   },
@@ -3493,11 +3545,6 @@ const ACT = {
   genreSort: v => { store.set("sq-gsort", v); const y = main().scrollTop; VIEWS.genre(current.el, current.arg); main().scrollTop = y; },
   recTab: v => { store.set("sq-rec-tab", v); document.querySelectorAll(".rec-tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); document.querySelectorAll(".rec-pane").forEach(p => { p.hidden = p.dataset.tab !== v; }); },
   vinylPull: () => { const box = $(".vpull", current.el); if (box) box.outerHTML = vinylPull(); },
-  vinylPick: v => { // a facet's choice ("format|lp"), tapped again to let it go; empty clears them all
-    const pick = v ? store.get("sq-vf", {}) : {}, i = v.indexOf("|"), k = v.slice(0, i), o = v.slice(i + 1);
-    if (v) pick[k] = pick[k] === o ? "" : o;
-    store.set("sq-vf", pick); VIEWS.vinyl(current.el);
-  },
   ttSave: () => { const lid = $("[data-tt-lid]"), room = $("[data-tt-room]"); saveSettings({ turntable_lid: lid ? lid.value.trim() : "", turntable_room: room ? room.value : "" }, T("Saved")); },
   discogsSave: () => {
     const i = $("[data-discogs]"); if (i && !i.value.trim() && !(A.cfg && A.cfg.discogs && A.cfg.discogs.set)) return toast(T("Paste the token first"));
@@ -3740,7 +3787,7 @@ const ACT = {
     art.querySelectorAll(".mag-tabs button").forEach(b => b.classList.toggle("on", b === t));
     art.querySelectorAll(".mag-page").forEach(p => { p.hidden = p.dataset.tab !== v; });
   },
-  recentAll: () => { store.set("sq-sort", "added"); store.set("sq-genre", ""); const v = A.views.get("#/albums"); if (v) { v.el.remove(); A.views.delete("#/albums"); } location.hash = "#/albums"; },
+  recentAll: () => { store.set("sq-sort", "added"); digSet("albums", {}); const v = A.views.get("#/albums"); if (v) { v.el.remove(); A.views.delete("#/albums"); } location.hash = "#/albums"; },
   versions: v => {
     const a = A.byId.get(+v); if (!a) return;
     openSheet(`<div class="kicker">${T("Pressings")}</div><h3>${esc(a[1])}</h3><div class="dim">${esc(a[2])}</div>
@@ -3748,6 +3795,30 @@ const ACT = {
       <p class="plan-note">${T("The best-sounding pressing is the one shown; the others are kept and play from here.")}</p>`);
   },
   focusOpen: () => { (A.heard ? Promise.resolve() : loadHeard()).then(openFocus); },
+  digOpen: v => { A.digOpen = A.digOpen === v ? "" : v; (A.heard ? Promise.resolve() : loadHeard()).then(() => digRedraw(v)); },
+  digPick: v => {
+    const a = v.indexOf("|"), b = v.indexOf("|", a + 1), page = v.slice(0, a), f = v.slice(a + 1, b), val = v.slice(b + 1);
+    const st = JSON.parse(JSON.stringify(digState(page))), l = st[f] = st[f] || [], i = l.map(String).indexOf(val);
+    if (i >= 0) l.splice(i, 1); else l.push(val);
+    if (!l.length) delete st[f];
+    digSet(page, st);
+    (f === "heard" && !A.heard ? loadHeard() : Promise.resolve()).then(() => digRedraw(page));
+  },
+  digClear: v => { digSet(v, {}); digRedraw(v); },
+  digKeep: v => {
+    const box = current && current.el.querySelector(".dig-name"), name = box ? box.value.trim() : ""; if (!name) return box && box.focus();
+    const saved = focusSaved().filter(f => !(norm(f.name) === norm(name) && (f.page || "albums") === v)); saved.push({ name, f: JSON.parse(JSON.stringify(digState(v))), page: v });
+    keepFocuses(saved); toast(T("Dig kept as {name}, on every screen", { name })); digRedraw(v);
+  },
+  digUse: v => { const i = v.indexOf("|"), f = focusSaved()[+v.slice(i + 1)]; if (f) { digSet(v.slice(0, i), JSON.parse(JSON.stringify(f.f))); digRedraw(v.slice(0, i)); } },
+  digForget: v => { const i = v.indexOf("|"), saved = focusSaved().slice(); saved.splice(+v.slice(i + 1), 1); keepFocuses(saved).then(() => digRedraw(v.slice(0, i))); },
+  digPlay: v => {
+    const ids = v === "vinyl" ? A.vinylShown.filter(r => r[8]).map(r => r[8]) : (A.digShown || []).filter(a => !a.archive && !a.vinyl).map(a => a[0]), room = A.room;
+    if (!ids.length) return toast(T("Nothing in the dig to play"));
+    toast(T("Making a mix…"));
+    inOrder().then(() => (A.radio[room] ? null : setRadio(true))).then(() => api("/api/play-albums", { ids, player: room }))
+      .then(r => { toast(r.error || T("A mix from {n} in {room}; the radio carries on", { n: nn(ids.length, "album"), room: roomName(room) })); setTimeout(poll, 500); }).catch(() => toast(T("The server didn't answer")));
+  },
   focusPick: (v, t) => {
     const f = t.dataset.f, list = A.focus[f] = A.focus[f] || [], i = list.indexOf(v);
     if (i >= 0) list.splice(i, 1); else list.push(v);

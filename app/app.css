@@ -1309,12 +1309,6 @@ html.mag .mast-line span { letter-spacing: .24em; }
 .vinyl-empty h2 { font: 700 30px/1.1 var(--display); margin: 14px 0 10px; }
 .vinyl-empty p { color: var(--dim); font: 17px/1.5 var(--serif); }
 .vinyl-empty .seed-add { margin-top: 20px; }
-.vfacets { padding: 6px var(--gut) 18px; display: grid; gap: 8px; }
-.vfacet { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 12px; }
-.vf-h { font: 700 11px var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--dim); }
-.vfacet .chips { flex-wrap: wrap; margin: 0; padding: 0; }
-.vf-clear { justify-self: start; margin-left: 108px; background: none; border: 0; padding: 4px 0; font: 600 13px var(--sans); color: var(--accent); cursor: pointer; }
-@media (max-width: 760px) { .vfacet { grid-template-columns: minmax(0, 1fr); gap: 6px; } .vfacet .chips { flex-wrap: nowrap; } .vf-clear { margin-left: 0; } }
 /* the Vinyl page's record pulled at random: the cover large, what it is beside it */
 .vpull { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 32px; align-items: center; margin: 4px var(--gut) 28px; padding-bottom: 28px; border-bottom: 1px solid var(--line, rgba(236, 228, 214, .15)); }
 .vpull-art { display: block; aspect-ratio: 1; background: var(--bg3); border-radius: 4px; overflow: hidden; box-shadow: 0 24px 50px rgba(0, 0, 0, .55); }
@@ -1837,3 +1831,23 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .found-chip { color: var(--accent); text-decoration: none; white-space: nowrap; }
 .found-chip svg { width: 1.1em; height: 1.1em; vertical-align: -.2em; margin-right: .15em; }
 .found-grid .fw { color: var(--faint); font-style: italic; white-space: normal; }
+
+/* Dig: the one filter bar of Albums, Vinyl and a genre's page; its filters open in place under it, the records changing
+   behind them as they're picked; each filter on shows as a chip to take off */
+.digbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 var(--gut) 18px; margin-top: -6px; }
+.sec .digbar { padding-left: 0; padding-right: 0; margin-top: 0; }
+.digbar .seg { margin-right: 4px; }
+.dig-btn.on { border-color: var(--accent); color: var(--accent); }
+.dig-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px 6px 13px; border-radius: 16px; border: 0; background: var(--accent); color: #14110f; font: 600 13px var(--sans); cursor: pointer; }
+.dig-chip .ic { width: 13px; height: 13px; }
+.dig-panel { margin: -6px var(--gut) 22px; padding: 4px 18px 16px; border: 1px solid var(--rule); border-radius: 16px; background: var(--bg2); }
+.sec .dig-panel { margin-left: 0; margin-right: 0; }
+.dig-panel .facet { margin-top: 14px; }
+.dig-panel .gpicks { margin: 8px 0 0; max-height: none; overflow: visible; }
+.dig-panel .gpick.kept { display: inline-flex; align-items: center; gap: 2px; padding: 0 4px 0 0; }
+.dig-panel .gpick.kept button { background: none; border: 0; color: inherit; font: inherit; padding: 7px 4px 7px 13px; cursor: pointer; }
+.dig-panel .gpick.kept button + button { padding: 7px 6px; }
+.dig-panel .gpick.kept .ic { width: 12px; height: 12px; }
+.dig-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 18px; }
+.dig-foot .seed-add { flex: 1 1 260px; margin: 0; }
+.dig-foot > .btn:last-child { margin-left: auto; }
