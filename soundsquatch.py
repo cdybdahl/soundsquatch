@@ -6689,7 +6689,7 @@ def tt_side(path, s0, s1, gaps):
                 songs.insert(0, (s0, dict(first, title=prev[1], pos=prev[0])))
         if songs and songs[0][0] - s0 > 30:  # a stretch nothing named, long enough to be a song
             songs.insert(0, (s0, None))
-        safe = lambda t: re.sub(r'[\\/:*?"<>|]+', "-", t).strip(" .")[:120] or "-"
+        safe = lambda t: re.sub(r'[\\/:*?"<>|\t\r\n]+', "-", t.strip()).strip(" .")[:120] or "-"
         lengths = {}
         try:
             gain = tt_side_gain(path) if settings["features"].get("capture_level", True) else 0.0
@@ -6714,7 +6714,7 @@ def tt_side(path, s0, s1, gaps):
             rec = (m or {}).get("rec") or (songs[-1][1] or {}).get("rec")
             artist = rec[2] if rec else (m or {}).get("artist") or "Unknown"
             album = rec[1] if rec else (m or {}).get("album") or time.strftime("Heard %Y-%m-%d")
-            title = m["title"] if m else time.strftime("Unnamed %H.%M")
+            title = m["title"].strip() if m else time.strftime("Unnamed %H.%M")  # Discogs's titles can end in a tab
             pos = (m or {}).get("pos") or ""
             folder = os.path.join(capture_dir(), safe(f"{artist} - {album}"))
             have = [f for f in os.listdir(folder) if f.endswith(".flac")] if os.path.isdir(folder) else []
@@ -6734,7 +6734,11 @@ def tt_side(path, s0, s1, gaps):
                 f = FLAC(tmp)
                 f.update(dict(capture_tags(), title=title, artist=(m or {}).get("artist") or artist, albumartist=artist, album=album))
                 if pos:  # "B3": side B as the second disc, the third song on it (Lyrion keeps only numbers); the position kept as it is
-                    f.update(vinyl_numbers(pos))
+                    try:
+                        sides = record_sides(rec[0]) if rec else 0
+                    except Exception:
+                        sides = 0
+                    f.update(vinyl_numbers(pos, sides))
                 if rec:
                     f.update(record_tags(rec[0]))
                 f.save()
@@ -6971,15 +6975,29 @@ def record_cover(rid, folder):
         note_error(f"turntable cover: {e}")
 
 
-def vinyl_numbers(pos):
+def vinyl_numbers(pos, sides=0):
     """A record's position ("B3", "A", "C12", "4") as the tags Lyrion orders by: the side as the disc (A 1, B 2…), the
-    song's number on it, and the position itself."""
+    song's number on it, and the position itself. With the record's number of sides as the disc total: without it, a
+    capture added to a library that already has the album (same title and artist, another folder, no disc tags) is put
+    in that album by Lyrion's changes-only scan, every song twice (Tortoise, 2026-12-02)."""
     m = re.match(r"^([A-Za-z]*)(\d*)", pos or "")
     side, n = m.group(1).upper(), m.group(2)
     out = {"tracknumber": n or "1", "vinyl_position": pos}
     if side:
         out["discnumber"] = str(ord(side[0]) - 64)
+        if sides:
+            out["disctotal"] = out["totaldiscs"] = str(max(sides, int(out["discnumber"])))
     return out
+
+
+def record_sides(rid):
+    """How many sides a record's tracklist has (A and B: 2), or 0 when its positions name none."""
+    sides = set()
+    for t in discogs_release(rid).get("tracks") or []:
+        m = re.match(r"^([A-Za-z])", t.get("pos") or "")
+        if m and t.get("type", "track") == "track":
+            sides.add(m.group(1).upper())
+    return len(sides)
 
 
 def capture_dir():
