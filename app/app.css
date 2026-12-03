@@ -219,7 +219,15 @@ h4.sub { margin: 1.4em 0 .5em; font: 600 12px var(--sans); letter-spacing: .18em
 .letters { position: fixed; right: 6px; top: 120px; bottom: calc(var(--barh) + var(--safe-b) + 20px); display: flex; flex-direction: column; justify-content: space-between; z-index: 3; }
 .letters button { font: 700 11px var(--sans); color: var(--faint); padding: 1px 8px; }
 .v-artists:not([hidden]) .letters { display: flex; }
-.view:not(.v-artists) .letters { display: none; }
+.view:not(.v-artists):not(.v-albums):not(.v-vinyl):not(.v-genre) .letters { display: none; }
+/* the bins (the Artist sort): a letter for each, the records under it; the letters beside the page to jump to */
+.az-h { margin: 38px 0 12px; font: 700 26px/1 var(--display); scroll-margin-top: calc(var(--safe-t, 0px) + 96px); }
+.az-h button { font: inherit; color: var(--ink); padding: 0; }
+.az-h + .grid { margin-bottom: 8px; }
+.v-albums .grid, .v-vinyl .grid, .v-genre .az-h ~ .grid { margin-right: 18px; } /* clear of the letters */
+.mag .az-h { font: 400 64px/0.9 var(--serif); letter-spacing: -.02em; border-top: 2px solid var(--ink); padding-top: 12px; margin-top: 34px; }
+.az-pick { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 12px; }
+.az-pick button { font: 700 20px/1 var(--display); padding: 12px 0; border-radius: 10px; background: var(--bg3); color: var(--ink); }
 .gtiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px; padding: 0 var(--gut); }
 .gtile { position: relative; display: block; border-radius: 8px; overflow: hidden; background: var(--bg2); aspect-ratio: 1; }
 .gm { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; }

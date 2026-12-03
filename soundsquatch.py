@@ -858,13 +858,13 @@ def import_genres():
     load_library(force=True)  # the shelves with their genres
 
 
-def rg_of(a):
+def rg_of(a, tags=True):
     """An album's MusicBrainz release group, from its artist's profile (one browse for all their records, not a search
     each): (the group or None, whether the profile's groups can answer at all). Two of the name: the copy's year's, else
     the one with fewest extra types ("Dig": the 1956 album, not the 1975 compilation)."""
     rgs = (get_profile(a[2])[0] or {}).get("rgs")
-    if not rgs or "tags" not in rgs[0]:
-        return None, False  # not fetched yet, or kept before the groups carried their tags
+    if not rgs or (tags and "tags" not in rgs[0]):
+        return None, False  # not fetched yet, or (for genres) kept before the groups carried their tags
     t = lms_qobuz.plain(a[1])
     same = [g for g in rgs if lms_qobuz.plain(g["title"]) == t]
     yr = lambda g: int(g["date"][:4]) if g["date"][:4].isdigit() else 9999
@@ -1828,7 +1828,18 @@ def library_payload():
     for k, a in sorted(artists.items(), key=lambda x: re.sub(r"^the ", "", x[0])):
         d = profiles.get(k, ({},))[0] or {}
         out.append([a["name"], a["id"], a["albums"], pick_photo(d, "thumb") if d else "", (d.get("mb") or {}).get("type") or ""])
-    body = json.dumps({"albums": joining_rows() + albums, "rated": library.get("rated") or {}, "joint": library.get("joint") or {}, "appears": library.get("appears") or {}, "types": library.get("types") or {}, "artists": out}, ensure_ascii=False, separators=(",", ":")).encode()
+    # when each album first came out, where MusicBrainz says earlier than its own year (a 2011 remaster of a 1975 record
+    # is 1975): the Artist sort's shelves file it there. From the artist profiles already held; none fetched for it
+    firsts = {}
+    for a in albums:
+        try:
+            g, _ = rg_of(a, tags=False)  # a date wants no tags
+        except Exception:
+            g = None
+        y = int(g["date"][:4]) if g and str(g.get("date") or "")[:4].isdigit() else 0
+        if y and (not a[3] or y < int(a[3])):
+            firsts[a[0]] = y
+    body = json.dumps({"albums": joining_rows() + albums, "firsts": firsts, "rated": library.get("rated") or {}, "joint": library.get("joint") or {}, "appears": library.get("appears") or {}, "types": library.get("types") or {}, "artists": out}, ensure_ascii=False, separators=(",", ":")).encode()
     # the record shelf (Discogs) apart: a third of it, wanted by the Vinyl page and the records' chips, and its own tag, so
     # a new scan doesn't send the records again nor a new record the shelves
     phys = json.dumps({"physical": physical_records(albums)}, ensure_ascii=False, separators=(",", ":")).encode()

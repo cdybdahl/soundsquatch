@@ -439,7 +439,7 @@ function shelvesTag(tag) {
 }
 function useLibrary(lib) {
   {
-    A.albums = lib.albums; A.rated = lib.rated || {}; A.types = lib.types || {}; A.byId = new Map(lib.albums.map(a => [a[0], a]));
+    A.albums = lib.albums; A.firsts = lib.firsts || {}; A.rated = lib.rated || {}; A.types = lib.types || {}; A.byId = new Map(lib.albums.map(a => [a[0], a]));
     lib.albums.forEach(a => (a[10] || []).forEach(v => { if (!A.byId.has(v[0])) A.byId.set(v[0], [v[0], v[1], a[2], v[3], v[4], a[5], v[2], a[7], a[8], v[5], [], v[6] || 0, a[0]]); })); // [11] when added, [12]: the album it is a pressing of
     A.byArtist = new Map();
     lib.albums.forEach(a => { const k = norm(a[2]); if (!A.byArtist.has(k)) A.byArtist.set(k, []); A.byArtist.get(k).push(a); });
@@ -840,7 +840,7 @@ function drawDiscover(el) {
   PLUG_SHELVES.forEach(p => { if (on("discover", p.k) && A.cfg && A.cfg.have && A.cfg.have[p.have]) put(p.k, `<div id="d-${p.k}"></div>`); });
   if (on("discover", "spotlight") && h.spotlight && (A.heroPick || A.heroAlbum || (on("discover", "cover") && coverStories().length))) put("spotlight", `<div id="d-spot"></div>`); // the artist of the day, when something else leads
   if (on("discover", "vinyl") && physicalShelf()) put("vinyl", section(T("Let's get physical"), T("From the record shelf"), physicalShelf(), `<a class="more" href="#/vinyl">${T("All of them")}</a>`));
-  if (on("discover", "found") && foundAlbums().length) put("found", section(T("Found by the squatch"), T("Lately found"), shelf(foundAlbums().slice(0, 20).map(x => albumCard(x[0]))), `<a class="more" href="#/found">${T("All of them")}</a>`));
+  if (on("discover", "found") && foundAlbums().length) put("found", section(T("Found by the squatch"), T("Recent discoveries"), shelf(foundAlbums().slice(0, 20).map(x => albumCard(x[0]))), `<a class="more" href="#/found">${T("All of them")}</a>`));
   if (on("discover", "fresh")) put("fresh", section(T("Just in"), T("Fresh on the shelves"), shelf(newArrivals(20).map(arrivalCard)), `<a class="more" href="#/albums">${T("All albums")}</a>`));
   if (on("discover", "rediscover") && h.rediscover.length) put("rediscover", section(T("Not heard lately"), T("Rediscover"), `<div class="mosaic">${h.rediscover.slice(0, 12).map((id, i) => albumCard(A.byId.get(id), i === 0 ? "big" : "")).join("")}</div>`));
   if (on("discover", "connections") && h.connections.length) put("connections", section(T("Who played with whom"), T("Connections"), `<div class="links">${h.connections.slice(0, 6).map(linkCard).join("")}</div>`));
@@ -1443,7 +1443,7 @@ VIEWS.front = function (el) {
     // the sections in the house's order (Settings, Discover), each only while it's on and has something to show
     const P = {}, D = k => on("discover", k);
     if (D("fresh") && newArrivals(1).length) P.fresh = sec(T("Just in"), `${T("Recently added")} <a class="fp-all" href="#/albums" data-act="recentAll">${T("All of them")}</a>`, shelf(newArrivals(20).map(arrivalCard)));
-    if (D("found") && foundAlbums().length) P.found = sec(T("Found by the squatch"), `${T("Lately found")} <a class="fp-all" href="#/found">${T("All of them")}</a>`, shelf(foundAlbums().slice(0, 20).map(x => albumCard(x[0]))));
+    if (D("found") && foundAlbums().length) P.found = sec(T("Found by the squatch"), `${T("Recent discoveries")} <a class="fp-all" href="#/found">${T("All of them")}</a>`, shelf(foundAlbums().slice(0, 20).map(x => albumCard(x[0]))));
     const top = shuffled(A.albums.filter(a => albumRating(a) >= 5), seeded(h.date || ""));
     if (D("loved") && top.length) P.loved = sec(T("Rated the highest"), `${squatches() ? T("Five squatches") : T("Five stars")} <a class="fp-all" href="#/albums" data-act="tagFilter" data-v="@top">${T("All of them")}</a>`, shelf(top.slice(0, 20).map(a => albumCard(a))));
     if (D("vinyl") && physicalShelf()) P.vinyl = sec(T("Let's get physical"), `${T("From the record shelf")} <a class="fp-all" href="#/vinyl">${T("All of them")}</a>`, physicalShelf());
@@ -1768,7 +1768,7 @@ VIEWS.vinyl = function (el) {
     <div class="vfacets">${facets.map(f => `<div class="vfacet"><span class="vf-h">${f[1]}</span><div class="chips">${f[2].map(o =>
       `<button class="${pick[f[0]] === o[0] ? "on" : ""}" data-act="vinylPick" data-v="${esc(f[0] + "|" + o[0])}">${esc(o[1])}</button>`).join("")}</div></div>`).join("")}
       ${picked ? `<button class="vf-clear" data-act="vinylPick" data-v="">${T("Clear the filters")}</button>` : ""}</div>
-    ${ttOn() ? ttPanel() : ""}${rows.length ? `${ttOn() ? "" : vinylPull()}<div class="grid">${rows.map(x => capture ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-${captureRank(x.vinyl)}">${captureWords(x.vinyl)}</div><div class="t">`) : vinylCard(x.vinyl)).join("")}</div>` : `<p class="dim center">${T("None of the records are all of those.")}</p>`}
+    ${ttOn() ? ttPanel() : ""}${rows.length ? `${ttOn() ? "" : vinylPull()}${(card => sort === "artist" && !capture ? azShelves(rows, card) : `<div class="grid">${rows.map(card).join("")}</div>`)(x => capture ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-${captureRank(x.vinyl)}">${captureWords(x.vinyl)}</div><div class="t">`) : vinylCard(x.vinyl))}` : `<p class="dim center">${T("None of the records are all of those.")}</p>`}
     <section class="sec tt-signal" id="tt-signal"></section>`;
   signalCheck(el);
   setTimeout(ttAlertSheet, 400);
@@ -1977,8 +1977,28 @@ const newStationCard = () => `<div class="card q station new-station" data-act="
 
 /* ───────────────────────── albums, artists, genres ───────────────────────── */
 // by when each joined the shelves (albums and Archive shows alike), by artist, title or year
-const SORTS = { added: [T("Recently added"), (a, b) => (b[11] || 0) - (a[11] || 0) || a[5] - b[5]], artist: [T("Artist"), (a, b) => byName(a[2], b[2]) || (a[3] - b[3])], title: [T("Title"), (a, b) => byName(a[1], b[1])],
+const SORTS = { added: [T("Recently added"), (a, b) => (b[11] || 0) - (a[11] || 0) || a[5] - b[5]], artist: [T("Artist"), (a, b) => azCmp(azKey(a[2]), azKey(b[2])) || (firstOut(a) || 9999) - (firstOut(b) || 9999) || byName(a[1], b[1])], title: [T("Title"), (a, b) => byName(a[1], b[1])],
   year: [T("Year"), (a, b) => (b[3] - a[3]) || byName(a[2], b[2])] };
+/* The Artist sort as a record shop's bins: by artist ("The Smiths" under S, Ásgeir under A, "65daysofstatic" under #),
+   each artist's records in the order they first came out (MusicBrainz's year where it's earlier than the album's own: a
+   2011 remaster of a 1975 record sits in 1975), a heading for each letter and the letters to jump to beside them. */
+const azKey = n => fold(String(n || "")).replace(/^the\s+/, "").trim();
+const azCmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const azLetter = n => { const c = azKey(n).charAt(0).toUpperCase(); return c >= "A" && c <= "Z" ? c : "#"; };
+// when a record first came out: an album's from MusicBrainz or its own year; a record on the shelf the year of the album
+// it matches (the original, not this pressing), else its own
+function firstOut(a) {
+  if (a.vinyl) { const d = a.vinyl[8] && A.byId.get(a.vinyl[8]); return d ? firstOut(d) : +a[3] || 0; }
+  return (A.firsts && A.firsts[a[0]]) || +a[3] || 0;
+}
+// a list already in the Artist sort, as the bins: a heading per letter (each a way to jump: the letters beside them on a
+// wide screen, a tap on a heading on a phone) and the records under it
+function azShelves(list, card) {
+  const groups = [];
+  list.forEach(a => { const L = azLetter(a[2]); if (!groups.length || groups[groups.length - 1].L !== L) groups.push({ L, items: [] }); groups[groups.length - 1].items.push(a); });
+  const jump = groups.length > 3 ? `<div class="letters">${groups.map(g => `<button data-act="letter" data-v="${g.L}">${g.L}</button>`).join("")}</div>` : "";
+  return jump + groups.map(g => `<h2 class="az-h" data-l="${g.L}"><button data-act="azPick" aria-label="${T("Jump to a letter")}">${g.L}</button></h2><div class="grid">${g.items.map(card).join("")}</div>`).join("");
+}
 function byName(a, b) { a = norm(a).replace(/^the /, ""); b = norm(b).replace(/^the /, ""); return a < b ? -1 : a > b ? 1 : 0; }
 /* a library view (Lyrion's Library Views, or the Virtual Library Creator's): chosen per room in Lyrion; when the room on
    screen has one, the Albums and Artists pages show only what's in it, and say so */
@@ -2012,7 +2032,7 @@ VIEWS.albums = function (el) {
   el.innerHTML = `${pageBar(T("Albums"), [T("The library"), countText],
       `<button class="pill focus-btn ${focusOn() ? "on" : ""}" data-act="focusOpen">${icon("tag")}<span class="pl">Dig${focusOn() ? ` &middot; ${focusOn()}` : ""}</span></button><div class="seg">${Object.keys(SORTS).map(k => `<button class="${k === sort ? "on" : ""}" data-act="sortAlbums" data-v="${k}">${SORTS[k][0]}</button>`).join("")}</div>`, false, "segs grow albums-acts")}
     <div class="toolbar"><div class="chips"><button class="${genre ? "" : "on"}" data-act="genreAlbums" data-v="">${T("Every album")}</button>${filters.map(f => `<button class="${f[0] === genre ? "on" : ""}" data-act="genreAlbums" data-v="${esc(f[0])}">${f[1]}</button>`).join("")}${focusSaved().map((f, i) => `<button class="saved-focus" data-act="focusUse" data-v="${i}">${icon("tag")} ${esc(f.name)}</button>`).join("")}<a class="chip-link" href="#/removed">${T("Recently removed")}</a><span class="gone-link">${goneLink()}</span><span class="chip-gap"></span>${A.genres.map(g => `<button class="${g[0] === genre ? "on" : ""}" data-act="genreAlbums" data-v="${esc(g[0])}">${esc(g[0])}</button>`).join("")}</div></div>
-    <div class="grid">${list.map(a => albumCard(a)).join("")}</div>`;
+    ${sort === "artist" ? azShelves(list, a => albumCard(a)) : `<div class="grid">${list.map(a => albumCard(a)).join("")}</div>`}`;
 };
 /* ───────────────────────── Focus: the Albums page's filters, combined ─────────────────────────
    Any of the chosen within a facet, all the facets together: post-rock and slowcore, from the nineties, hi-res, not
@@ -2117,13 +2137,14 @@ VIEWS.genres = function (el) {
 };
 VIEWS.genre = function (el, g) {
   const fam = g.charAt(0) === "@" ? (g === "@Your own" ? genreFamilies().filter(f => f[0] === "Your own").map(f => f[1].map(x => x[0]))[0] || [] : familyOf(g.slice(1))) : [g];
-  const list = A.albums.filter(a => (a[8] || []).some(x => fam.indexOf(x) >= 0));
+  const gsort = store.get("sq-gsort", "added"), list = A.albums.filter(a => (a[8] || []).some(x => fam.indexOf(x) >= 0)).sort(SORTS[gsort][1]);
   if (g.charAt(0) === "@") g = g.slice(1);
   const counts = {}; list.forEach(a => { counts[a[2]] = (counts[a[2]] || 0) + 1; });
   const top = Object.keys(counts).filter(n => onShelves(n)).sort((a, b) => counts[b] - counts[a]).slice(0, 24);
   el.innerHTML = `${pageBar(esc(g), [T("Genre"), `${nn(list.length, "album")} &middot; ${nn(Object.keys(counts).length, "artist")}`], `<button class="pill" data-act="shuffleGenre" data-v="${esc(g)}" aria-label="${T("Spin one at random")}">${icon("dice")}<span class="pl">${T("Spin one at random")}</span></button>`, true)}
     ${section(T("Who's in the bin"), T("Artists"), shelf(top.map(n => face(n, "", counts[n] + (counts[n] === 1 ? " album" : " albums")))))}
-    ${section(T("Newest first"), T("Albums"), `<div class="grid">${list.map(a => albumCard(a)).join("")}</div>`)}
+    ${section(SORTS[gsort][0], T("Albums"), gsort === "artist" ? azShelves(list, a => albumCard(a)) : `<div class="grid">${list.map(a => albumCard(a)).join("")}</div>`,
+      `<div class="seg">${Object.keys(SORTS).map(k => `<button class="${k === gsort ? "on" : ""}" data-act="genreSort" data-v="${k}">${SORTS[k][0]}</button>`).join("")}</div>`)}
     <div class="g-beyond">${section(T("Beyond the shelves"), T("More in ") + esc(g), gathering("small", T("The squatch is sniffing out the rest of the scene")))}</div>`;
   // the genre beyond the shelves: who the house's own in it point to most, and aren't on the shelves
   api("/api/genre-beyond", { artists: Object.keys(counts).filter(n => onShelves(n)).sort((a, b) => counts[b] - counts[a]).slice(0, 60) }).then(r => {
@@ -3080,7 +3101,16 @@ const ACT = {
   },
   sortAlbums: v => { store.set("sq-sort", v); VIEWS.albums(current.el); },
   genreAlbums: v => { store.set("sq-genre", v); VIEWS.albums(current.el); main().scrollTop = 0; },
-  letter: v => { const t = document.getElementById("L-" + v); if (t) main().scrollTop = t.offsetTop - 20; },
+  letter: v => {
+    const h = current && current.el.querySelector(`.az-h[data-l="${v}"]`);
+    if (h) { h.scrollIntoView({ block: "start" }); return; } // clear of the page's bar (its scroll-margin, app.css)
+    const t = document.getElementById("L-" + v); if (t) main().scrollTop = t.offsetTop - 20;
+  },
+  azPick: () => { // on a phone, where the letters don't stand beside the page: the letters to choose from
+    const ls = current ? Array.from(current.el.querySelectorAll(".az-h")).map(h => h.dataset.l) : [];
+    openSheet(`<div class="kicker">${T("Jump to a letter")}</div><div class="az-pick">${ls.map(L => `<button data-act="azGo" data-v="${L}">${L}</button>`).join("")}</div>`);
+  },
+  azGo: v => { closeSheet(); setTimeout(() => ACT.letter(v), 60); },
   story: (v, t) => {
     const box = t.nextElementSibling; t.disabled = true; t.textContent = T("Fetching the story…");
     api("/api/story?name=" + encodeURIComponent(v)).then(r => { t.remove(); box.innerHTML = r.story ? prose(paras(r.story), v) : missingNote(r.why, "story", v); })
@@ -3460,6 +3490,7 @@ const ACT = {
   setDisc: v => { const f = {}; f[v] = !A.cfg.discover[v]; saveSettings({ discover: f }, `${DISC.find(x => x[0] === v)[1]} ${f[v] ? "shown" : "hidden"} on Discover`); },
   connEdit: (v, t) => { t.closest(".conn").classList.add("open"); t.closest(".settings").classList.add("editing"); const i = t.closest(".conn").querySelector("[data-conn]"); if (i) i.focus(); },
   vinylSort: v => { store.set("sq-vsort", v); VIEWS.vinyl(current.el); },
+  genreSort: v => { store.set("sq-gsort", v); const y = main().scrollTop; VIEWS.genre(current.el, current.arg); main().scrollTop = y; },
   recTab: v => { store.set("sq-rec-tab", v); document.querySelectorAll(".rec-tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); document.querySelectorAll(".rec-pane").forEach(p => { p.hidden = p.dataset.tab !== v; }); },
   vinylPull: () => { const box = $(".vpull", current.el); if (box) box.outerHTML = vinylPull(); },
   vinylPick: v => { // a facet's choice ("format|lp"), tapped again to let it go; empty clears them all
