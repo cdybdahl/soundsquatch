@@ -514,7 +514,10 @@ function discItems(mine, p, also) {
     const grp = r.group || "", L = linkOf([who, p.name], r.album);
     if (L && L.same) { hidden.push({ q: r, a: A.albums.find(a => albumKey(a) === L.album), link: true }); seen.add(recordKey(r.album, who)); return; } // the house said it's one of its own
     const owned = !(L && L.same === false) && serviceOwned(seen, r.album, grp, who); // the house said it isn't: listed whatever the matching thinks
-    if (owned) { const k = [recordKey(r.album, who), wholeKey(r.album, who)].concat(singleGroup(grp) ? [] : [subtitleKey(r.album, who)]).find(x => shelfBy.has(x)); if (k) hidden.push({ q: r, a: shelfBy.get(k) }); }
+    if (owned) { // noted only where the titles differ (another wording, a subtitle): the same title needs no second look
+      const k = [recordKey(r.album, who), wholeKey(r.album, who)].concat(singleGroup(grp) ? [] : [subtitleKey(r.album, who)]).find(x => shelfBy.has(x)), a = k && shelfBy.get(k);
+      if (a && plain(bare(a[1])) !== plain(bare(r.album))) hidden.push({ q: r, a });
+    }
     if (owned || (latin && otherScript(r.album))) return; // on the shelves already, or another edition of one Qobuz has listed, or a namesake's
     seen.add(recordKey(r.album, who));
     const g = rgOf(r.album, p.rgs), k = recordKind({ rg: g, exact: g && plain(g.title) === plain(r.album), section: grp, title: r.album });
