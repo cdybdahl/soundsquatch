@@ -640,7 +640,7 @@ const markAt = t => { const el = t.closest(".mk"), i = el.dataset.mark.indexOf("
 const hidden = (what, name) => `<p class="dim hidden-from">Successfully hidden from the squatch: ${what}${name ? ` <button class="look-again" data-act="lookAgain" data-v="${esc(name)}">${T("Look again")}</button>` : ""}</p>`;
 const gathering = (cls, words) => `<div class="gather ${cls || ""}"><img src="disc.png" alt=""><p>${words || T("Squatch is gathering the details")}&hellip;</p></div>`;
 // the disc as a hype sticker on a cover's corner: the album has a take captured from the turntable
-const capSticker = a => a[9] === "joining" ? `<span class="joining-tag">${T("Joining")}</span>` : a[9] === "vinyl" || (a[10] || []).some(v => v[5] === "vinyl") ? `<img class="cap-sticker" src="disc-128.png" alt="Captured from vinyl" title="${T("Vinyl capture")}">` : "";
+const capSticker = a => a[9] === "joining" ? `<span class="joining-tag">${T("Joining")}</span>` : a[9] === "vinyl" || (a[10] || []).some(v => v[5] === "vinyl") ? `<img class="cap-sticker" src="disc-128.png" alt="${T("Vinyl capture")}" title="${T("Vinyl capture")}">` : "";
 function albumCard(a, cls) {
   if (!a) return "";
   if (a.archive) return archCard(a.archive, cls);
