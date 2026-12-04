@@ -167,7 +167,7 @@ def detect():
     be, but keeping and removing Qobuz albums still finds its menu items by their English names."""
     if backend_ma.ON:  # Music Assistant: none of Lyrion's plugins, but radio of its own (radio mode, Don't Stop the Music)
         HAVE.clear()
-        HAVE.update(radio=True, language="EN", ma=True, **backend_ma.spoken_counts())  # podcasts, audiobooks: their tab shows when there are some
+        HAVE.update(radio=True, language="EN", ma=True, archive=True, **backend_ma.spoken_counts())  # the Archive through archive.org itself  # podcasts, audiobooks: their tab shows when there are some
         return HAVE
 
     def can(*cmd):
@@ -5880,6 +5880,71 @@ def sweeper():
 archive_cache = {}
 
 
+# ── the Internet Archive without the plugin (Music Assistant as the music server): archive.org's own search of its Live
+# Music Archive, the house's favourites kept here, a show played from its own files. A show's ctx is {"id": identifier}.
+LMA_FIELDS = ("identifier", "title", "date", "venue", "coverage", "creator", "downloads")
+
+
+def lma_search(q, rows=500):
+    """archive.org's search of the Live Music Archive (its etree collection): its shows, newest first."""
+    u = "https://archive.org/advancedsearch.php?" + urllib.parse.urlencode([("q", f"collection:etree AND ({q})")] + [("fl[]", f) for f in LMA_FIELDS]
+                                                                         + [("rows", str(rows)), ("sort[]", "date desc"), ("output", "json")])
+    return ((get_json(u, timeout=30) or {}).get("response") or {}).get("docs") or []
+
+
+def lma_row(doc):
+    """A show as the app draws them (archive_show_row's shape), from archive.org's own record of it."""
+    one = lambda v: (v[0] if isinstance(v, list) and v else v) or ""
+    ident = one(doc.get("identifier"))
+    return {"ctx": {"id": ident}, "id": ident, "artist": one(doc.get("creator")), "venue": one(doc.get("venue")), "date": str(one(doc.get("date")))[:10],
+            "title": one(doc.get("title")), "image": "https://archive.org/services/img/" + ident, "downloads": int(doc.get("downloads") or 0)}
+
+
+def lma_shows(docs):
+    """One recording a night (a show taped several times: the most downloaded), newest first."""
+    best = {}
+    for r in map(lma_row, docs):
+        k = (key(r["artist"]), r["date"] or r["id"])
+        if r["id"] and (k not in best or r["downloads"] > best[k]["downloads"]):
+            best[k] = r
+    return sorted(best.values(), key=lambda r: r["date"], reverse=True)
+
+
+def lma_quote(term):
+    return '"' + re.sub(r'["\\]', " ", term).strip() + '"'
+
+
+lma_files_cache = {}  # identifier → (when, files)
+
+
+def lma_files(identifier):
+    """A show's songs as files to play, in order: its FLAC originals where it has them (24-bit too), else its MP3s,
+    one of each song: [{title, url}]."""
+    hit = lma_files_cache.get(identifier)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    d = get_json("https://archive.org/metadata/" + identifier, timeout=30)
+    files = d.get("files") or []
+    # one format only (a show with 16- and 24-bit FLAC would otherwise play each song twice): the FLAC originals of
+    # whichever kind has the most files, else the MP3s
+    flac = Counter(f.get("format") for f in files if f.get("source") == "original" and re.search(r"\bflac\b", f.get("format") or "", re.I))
+    want = flac.most_common(1)[0][0] if flac else next((m for m in ("VBR MP3", "MP3", "64Kbps MP3") if any(f.get("format") == m for f in files)), None)
+    chosen = [f for f in files if want and f.get("format") == want]
+    def order(f):
+        n = re.match(r"\d+", str(f.get("track") or ""))
+        return (int(n.group()) if n else 9999, f.get("name") or "")
+    out = []
+    for f in sorted(chosen, key=order):
+        t = re.sub(r"\s+", " ", f.get("title") or os.path.splitext(f.get("name") or "")[0]).strip() or f.get("name") or ""
+        out.append({"title": t, "url": "https://archive.org/download/" + urllib.parse.quote(identifier) + "/" + urllib.parse.quote(f["name"])})
+    lma_files_cache[identifier] = (time.time(), out)
+    return out
+
+
+def lma_favorites():
+    return kv_get("archive_favs", []) or []
+
+
 def archive_items(player, item, term=None, count=300):
     cmd = ["archivelma", "items", "0", str(count), f"item_id:{item}"] + ([f"search:{term}"] if term else [])
     return rpc(player, *cmd, timeout=60).get("loop_loop") or []
@@ -5903,6 +5968,8 @@ def archive_favorites():
     """The plugin's own favourites (its ★ Favorites menu): the Archive's shows on the house's shelves."""
     if not feature("archive"):
         return {"shows": []}
+    if backend_ma.ON:  # kept here: each with when it was added (Recently added)
+        return {"shows": lma_favorites()}
     hit = archive_cache.get("fav")
     if hit and time.time() - hit[0] < 300:
         return hit[1]
@@ -5931,6 +5998,10 @@ def archive_artist(name):
     hit = archive_cache.get(k)
     if hit and time.time() - hit[0] < 6 * 3600:
         return hit[1]
+    if backend_ma.ON:  # archive.org's own search, the artist's shows only (its search finds "Scott Low" for Low)
+        out = {"shows": [r for r in lma_shows(lma_search("creator:" + lma_quote(name))) if key(r["artist"]) == key(name)]}
+        archive_cache[k] = (time.time(), out)
+        return out
     items = archive_items(PLAYER, "0", term=name)
     mine = [it for it in items if (it.get("name") or "").lower().startswith(name.lower() + " live")]
     rows = [archive_show_row(it, {"item": it.get("id"), "term": name}) for it in mine]
@@ -5951,6 +6022,11 @@ def archive_search(term):
         return hit[1]
     m = re.fullmatch(r"(.+?)\s+((?:19|20)\d\d)", term)
     ask, year = (m.group(1), m.group(2)) if m else (term, "")
+    if backend_ma.ON:  # archive.org's own search: the artist or the venue
+        q = f"creator:{lma_quote(ask)} OR venue:{lma_quote(ask)}" + (f") AND (year:{year}" if year else "")
+        out = {"shows": [r for r in lma_shows(lma_search(q, 200)) if r["date"].startswith(year)]}
+        archive_cache[k] = (time.time(), out)
+        return out
     items = [it for it in archive_items(PLAYER, "0", term=ask) if it.get("type") == "link"]
     rows = [archive_show_row(it, {"item": it.get("id"), "term": ask}) for it in items]
     out = {"shows": sorted([r for r in rows if r["date"].startswith(year)], key=lambda r: r["date"], reverse=True)}
@@ -5964,6 +6040,11 @@ def archive_show(ctx, player):
     hit = archive_cache.get(k)
     if hit and time.time() - hit[0] < 600:
         return hit[1]
+    if backend_ma.ON:  # its own files, in the order they'll play (so "play from here" counts the same way)
+        ident = str(ctx.get("id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", ident):
+            return {"title": "", "tracks": [], "favorite": False}
+        return {"title": "", "tracks": [f["title"] for f in lma_files(ident)], "favorite": any(f["id"] == ident for f in lma_favorites())}
     items = archive_items(player, ctx["item"], term=ctx.get("term"), count=200)
     tracks = [it.get("name") or "" for it in items if it.get("type") == "audio"]
     fav = any((it.get("name") or "").startswith("★ Remove") for it in items)
@@ -6049,6 +6130,8 @@ def archive_do(req):
     """A show played, queued, or made (or unmade) a favourite, by opening the plugin's own entry for it; a track from
     the setlist plays the whole show from there."""
     ctx, what, player = req.get("ctx") or {}, req.get("what"), req.get("player") or PLAYER
+    if backend_ma.ON:
+        return lma_do(ctx, what, player, int(req.get("index") or 0))
     if not lms_qobuz.PLAYER.match(player) or not isinstance(ctx.get("item"), str):
         return {"error": "no such show"}
     items = archive_items(player, ctx["item"], term=ctx.get("term"), count=200)
@@ -6063,6 +6146,33 @@ def archive_do(req):
     if what in ("fav", "unfav"):  # the favourites, and this show's own menu, change
         for k in [k for k in archive_cache if k == "fav" or k.startswith("show:")]:
             archive_cache.pop(k, None)
+    return {"ok": True}
+
+
+def lma_do(ctx, what, player, index=0):
+    """A show played, queued, played from one of its songs, or made (or unmade) one of the house's favourites, through
+    Music Assistant: the show's own files, by their archive.org addresses."""
+    ident = str(ctx.get("id") or "")
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", ident):
+        return {"error": "no such show"}
+    if what in ("fav", "unfav"):
+        favs = [f for f in lma_favorites() if f["id"] != ident]
+        if what == "fav":
+            d = archive_details(ident)
+            if d.get("error"):
+                return d
+            favs.insert(0, dict(lma_row({"identifier": ident, "title": d["title"], "date": d["date"], "venue": d["venue"], "creator": d["creator"]}), added=time.time()))
+        kv_set("archive_favs", favs)
+        return {"ok": True}
+    if what not in ("play", "queue", "track") or not lms_qobuz.PLAYER.match(player):
+        return {"error": "no such show"}
+    urls = [f["url"] for f in lma_files(ident)]
+    if not urls:
+        return {"error": "archive.org has no playable files for this show"}
+    backend_ma.play_uri(player, urls, "add" if what == "queue" else "play")
+    if what == "track" and index:
+        time.sleep(1)
+        backend_ma.client().call("player_queues/play_index", queue_id=player, index=index)
     return {"ok": True}
 
 

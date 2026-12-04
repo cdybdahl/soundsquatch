@@ -210,7 +210,7 @@ const has = k => !A.cfg || !A.cfg.have || A.cfg.have[k] !== false;
 const NEEDS = { archive: "archive", stations: "radio" };
 // what a Music Assistant house can't have: changing its files (Soundsquatch finds them through Lyrion), the turntable's
 // captures filed into Lyrion's folders, the Internet Archive (a Lyrion plugin)
-const MA_NOT = ["write_files", "turntable_capture", "prefer_captured", "capture_level", "archive"];
+const MA_NOT = ["write_files", "turntable_capture", "prefer_captured", "capture_level"];
 const on = (group, k) => !(group === "features" && A.cfg && A.cfg.backend === "ma" && MA_NOT.indexOf(k) >= 0)
   && (group !== "features" || !NEEDS[k] || has(NEEDS[k])) && (!A.cfg || !A.cfg[group] || A.cfg[group][k] !== false);
 const device = { get: (k, d) => store.get("sq-dev-" + k, d), set: (k, v) => store.set("sq-dev-" + k, v) };
@@ -247,7 +247,11 @@ function early(path) {
 // the house answered differently from the device's copy: its settings taken quietly (they carry the turntable's last
 // sound), anything else read again and the page drawn again, once the first page is up
 function houseSays(path, text) {
-  if (path === "/api/settings") { try { A.cfg = JSON.parse(text); } catch (e) {} return; }
+  if (path === "/api/settings") { // its tabs follow (Radio, History, Podcasts switched since this copy was kept)
+    try { A.cfg = JSON.parse(text); } catch (e) {}
+    (A.ready || Promise.resolve()).then(applyHouse).catch(() => {});
+    return;
+  }
   snapStale.push(path);
   clearTimeout(snapTimer);
   snapTimer = setTimeout(() => { (A.ready || Promise.resolve()).then(redrawFromHouse); }, 400);
@@ -2519,7 +2523,7 @@ VIEWS.removed = function (el) {
 const CONN = [["lms_url", T("Lyrion"), T("its address, as the server reaches it"), "lms_ok"],
   ["ma_url", T("Music Assistant"), T("to use it as the music server instead of Lyrion: its address and a long-lived token (its Settings, Profile). Empty: Lyrion"), "ma_ok"],
   ["listening_db", T("Listening log"), T("a recorder of the house's own, if there is one; otherwise Soundsquatch keeps the log itself"), "listening_ok"]];
-const FEATS = [["squatches", T("Rate in squatches"), T("a walking sasquatch for each star; off, plain stars")], ["stations", T("Stations"), T("radio seeded from artists you choose")], ["archive", T("Internet Archive"), T("shows from the ArchiveLMA plugin")],
+const FEATS = [["squatches", T("Rate in squatches"), T("a walking sasquatch for each star; off, plain stars")], ["stations", T("Stations"), T("radio seeded from artists you choose")], ["archive", T("Internet Archive"), T("shows from the ArchiveLMA plugin"), T("live shows from the Internet Archive's Live Music Archive: your favorites, each artist's shows, and On this night")],
   ["history", T("History"), T("the History tab, from the listening log")], ["netradio", T("Internet radio"), T("a Radio tab: Lyrion's internet radio stations and your Lyrion favorites"), T("a Radio tab: the stations saved in Music Assistant, and its radio sources (TuneIn, Radio Browser…) to find more")], ["credits", T("Credits"), T("who made each album, from MusicBrainz")], ["lyrics", T("Lyrics"), T("synced lyrics in Now Playing (LRCLIB)")],
   ["write_files", T("Change music files"), T("genres, titles and covers written into the files; Remove from the library moves them to music-removed. Off, genres are Soundsquatch's own and the files are never touched")],
   ["turntable_capture", T("Keep the turntable's songs"), T("each song the record player plays written as a tagged FLAC into the music folder (From vinyl), so the library has it")],
@@ -3848,7 +3852,7 @@ const ACT = {
         loadArchive().then(() => { Array.from(A.views.keys()).forEach(h => { const view = A.views.get(h); if (view !== current) { view.el.remove(); A.views.delete(h); } }); });
         const b = (holder.closest(".view") || document).querySelector(".arch-fav") || $("#sheet .arch-fav");
         if (b) { b.dataset.v = v === "fav" ? "unfav" : "fav"; b.innerHTML = b.closest("#sheet") ? `${icon(v === "fav" ? "check" : "plus")} ${v === "fav" ? T("In your library") : T("Add to your library")}` : icon(v === "fav" ? "check" : "plus"); b.setAttribute("aria-label", v === "fav" ? T("In your library") : T("Add to your library")); }
-        toast(v === "fav" ? T("In your library (the plugin's favorites)") : T("Not in your library"));
+        toast(v === "fav" ? (isMA() ? T("In your library") : T("In your library (the plugin's favorites)")) : T("Not in your library"));
       } else { toast(v === "queue" ? T("Queued") : `Playing in ${roomName(A.room)}`); setTimeout(poll, 800); }
     }).catch(() => toast(T("The Archive didn't answer")));
   },
