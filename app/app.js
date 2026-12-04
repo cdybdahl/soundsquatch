@@ -2149,10 +2149,11 @@ const withSub = (fs, sub) => { const i = fs.findIndex(f => f[0] === "genre"); re
 const DIG = {
   albums: () => withSub(FACETS.map(f => [f[0], f[1], f[2], FOCUS_TEST[f[0]]]), ["sub", T("Within it"), () => subGenres("albums", A.albums.map(a => a[8])), (a, v) => (a[8] || []).indexOf(v) >= 0]).filter(f => f[2]().length),
   genre: () => DIG.albums().filter(f => f[0] !== "genre" && f[0] !== "sub"),
+  artists: () => DIG.albums(), // an artist is shown when any album of theirs fits: the albums' own filters, asked of each
   vinyl: () => withSub(VINYL_FACETS.map(f => [f[0], f[1], () => f[2]().filter(o => A.physical.some(r => f[3](r, o[0]))), f[3]]),
     ["sub", T("Within it"), () => subGenres("vinyl", A.physical.map(r => pressDetails(r).h)), (r, v) => (pressDetails(r).h || []).indexOf(v) >= 0]).filter(f => f[2]().length > (f[0] === "sub" ? 0 : 1))
 };
-const DIG_KEY = { albums: "sq-focus", vinyl: "sq-vfocus", genre: "sq-gfocus" };
+const DIG_KEY = { albums: "sq-focus", vinyl: "sq-vfocus", genre: "sq-gfocus", artists: "sq-afocus" };
 function digState(page) {
   if (page === "albums") return A.focus;
   A.digs = A.digs || {};
@@ -2186,7 +2187,7 @@ function digBar(page, sort, sortAct, found) { // found: how many the dig finds n
   const st = digState(page), fs = DIG[page](), open = A.digOpen === page, chips = [];
   fs.forEach(f => (st[f[0]] || []).forEach(v => { const o = f[2]().find(c => String(c[0]) === String(v)); chips.push(`<button class="dig-chip" data-act="digPick" data-v="${esc(page + "|" + f[0] + "|" + v)}">${esc(o ? stripTags(o[1]) : v)} ${icon("close")}</button>`); }));
   const kept = focusSaved().map((k, i) => [k, i]).filter(x => (x[0].page || "albums") === page);
-  return `<div class="digbar"><div class="seg">${Object.keys(SORTS).map(k => `<button class="${k === sort ? "on" : ""}" data-act="${sortAct}" data-v="${k}">${SORTS[k][0]}</button>`).join("")}</div>
+  return `<div class="digbar">${sort ? `<div class="seg">${Object.keys(SORTS).map(k => `<button class="${k === sort ? "on" : ""}" data-act="${sortAct}" data-v="${k}">${SORTS[k][0]}</button>`).join("")}</div>` : ""}
     <button class="pill dig-btn ${open || chips.length ? "on" : ""}" data-act="digOpen" data-v="${page}">${icon("tag")}<span>${T("Dig")}${chips.length ? " &middot; " + chips.length : ""}</span></button>
     ${chips.join("")}${chips.length && page !== "vinyl" || chips.length && A.vinylShown.some(r => r[8]) ? `<button class="pill" data-act="digPlay" data-v="${page}">${icon("shuffle")}<span>${T("Spin these")}</span></button>` : ""}${chips.length && found ? `<span class="dig-count">${nn(found[0], found[1])}</span>` : ""}</div>
     ${open ? `<div class="dig-panel">
@@ -2242,14 +2243,21 @@ function albumIn(a, f) {
   return (a[8] || []).indexOf(f) >= 0;
 }
 VIEWS.artists = function (el) {
+  // Dig: the artists any of whose albums fit (Spin these and a station play those albums)
+  const dug = digCount("artists"), fits = dug ? A.albums.filter(inView).filter(a => digMatch("artists", a)) : null;
+  const fitBy = fits ? new Set([].concat.apply([], fits.map(a => [norm(a[2])].concat(((A.joint || {})[a[0]] || []).map(norm))))) : null;
+  if (fits) A.digShown = fits;
   const letters = [], seen = A.view ? new Set(A.albums.filter(inView).map(a => norm(a[2]))) : null;
-  const body = A.artists.filter(a => !seen || seen.has(norm(a[0]))).map(a => {
+  const shown = A.artists.filter(a => (!seen || seen.has(norm(a[0]))) && (!fitBy || fitBy.has(norm(a[0]))));
+  const body = shown.map(a => {
     const L = (a[0].replace(/^the /i, "").charAt(0).toUpperCase().match(/[A-Z]/) || ["#"])[0];
     const anchor = letters.indexOf(L) < 0 ? (letters.push(L), ` id="L-${L}"`) : "";
     return `<div${anchor} data-n="${esc(norm(a[0]))}">${face(a[0], a[3], nn(a[2], "album"))}</div>`;
   }).join("");
-  el.innerHTML = `${pageBar(T("Artists"), [T("The library"), `${T("{n} album artists", { n: (seen ? A.artists.filter(a => seen.has(norm(a[0]))).length : A.artists.length).toLocaleString(LOCALE) })}${A.view ? " &middot; " + viewChip() : ""}`])}
-    <div class="letters">${letters.map(L => `<button data-act="letter" data-v="${L}">${L}</button>`).join("")}</div><div class="faces">${body}</div>`;
+  const all = seen ? A.artists.filter(a => seen.has(norm(a[0]))).length : A.artists.length;
+  el.innerHTML = `${pageBar(T("Artists"), [T("The library"), `${dug ? T("{n} of {all}", { n: shown.length.toLocaleString(LOCALE), all: nn(all, "artist") }) : T("{n} album artists", { n: all.toLocaleString(LOCALE) })}${A.view ? " &middot; " + viewChip() : ""}`])}
+    ${digBar("artists", "", "", [shown.length, "artist"])}
+    ${shown.length ? `<div class="letters">${letters.map(L => `<button data-act="letter" data-v="${L}">${L}</button>`).join("")}</div><div class="faces">${body}</div>` : `<p class="dim center">${T("No artist has an album that's all of those.")}</p>`}`;
 
 };
 // the house's genres in families, as a record shop files its bins; a genre added by hand files under Your own

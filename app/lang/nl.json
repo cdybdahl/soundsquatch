@@ -1186,5 +1186,6 @@
  "Added to your Discogs collection.": "Toegevoegd aan je Discogs-collectie.",
  "Added {n} to {name}": "{n} toegevoegd aan {name}",
  "Added {n}": "{n} toegevoegd",
- "{n} album artists": "{n} albumartiesten"
+ "{n} album artists": "{n} albumartiesten",
+ "No artist has an album that's all of those.": "Geen artiest heeft een album dat aan alles voldoet."
 }
