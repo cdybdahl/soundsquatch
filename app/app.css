@@ -1951,3 +1951,11 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 /* how many the dig finds, beside Spin these */
 .dig-count { align-self: center; font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); white-space: nowrap; padding: 0 4px; }
 .sec .az-h { padding-left: 0; }
+
+/* the magazine's discography: a spin button beside each record, as the classic look's cards have */
+.mag-guide li { position: relative; }
+.mag-guide li a { padding-right: 46px; }
+.mag-spin { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(236, 228, 214, .3); background: transparent; color: inherit; display: grid; place-items: center; cursor: pointer; z-index: 1; }
+.mag-spin .ic { width: 14px; height: 14px; margin-left: 2px; }
+.mag-spin:hover { border-color: var(--accent); color: var(--accent); }
+.fp-artist-acts { margin-top: 14px; }

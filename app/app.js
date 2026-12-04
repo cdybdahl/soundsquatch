@@ -886,7 +886,7 @@ function drawDiscover(el) {
   if (on("discover", "spotlight") && h.spotlight && (A.heroPick || A.heroAlbum || (on("discover", "cover") && coverStories().length))) put("spotlight", `<div id="d-spot"></div>`); // the artist of the day, when something else leads
   if (on("discover", "vinyl") && physicalShelf()) put("vinyl", section(T("Let's get physical"), T("From the record shelf"), physicalShelf(), `<a class="more" href="#/vinyl">${T("All of them")}</a>`));
   if (on("discover", "found") && foundAlbums().length) put("found", section(T("Found by the squatch"), T("Recent discoveries"), shelf(foundAlbums().slice(0, 20).map(x => albumCard(x[0]))), `<a class="more" href="#/found">${T("All of them")}</a>`));
-  if (on("discover", "fresh")) put("fresh", section(T("Just in"), T("New in your library"), shelf(newArrivals(20).map(arrivalCard)), `<a class="more" href="#/albums">${T("All albums")}</a>`));
+  if (on("discover", "fresh")) put("fresh", section(T("Just in"), T("New in your library"), shelf(newArrivals(20).map(arrivalCard)), `<a class="more" href="#/albums" data-act="recentAll">${T("All of them")}</a>`));
   if (on("discover", "rediscover") && h.rediscover.length) put("rediscover", section(T("Not heard lately"), T("Rediscover"), `<div class="mosaic">${h.rediscover.slice(0, 12).map((id, i) => albumCard(A.byId.get(id), i === 0 ? "big" : "")).join("")}</div>`));
   if (on("discover", "connections") && h.connections.length) put("connections", section(T("Who played with whom"), T("Connections"), `<div class="links">${h.connections.slice(0, 6).map(linkCard).join("")}</div>`));
   if (on("discover", "a1001") && h.a1001 && h.a1001.album) put("a1001", section(T("1001 Albums You Must Hear Before You Die"), T("Today's album"), card1001(h.a1001), "", "a1001-sec"));
@@ -1357,8 +1357,8 @@ VIEWS.mag = function (el, name) {
     const studio = kindsIn(kinds, [["album", "LPs"], ["ep", T("EPs & singles")], ["comp", T("Compilations")]]).filter(k => kinds[k[0]].length);
     // the buyer's guide: the shelves' records and Qobuz's (the ones not on the shelves, marked), each kind in the order they came out
     const items = discItems(mine, p, appearsOn(realName)), f = discF(items), bar = discBar(items);
-    const entry = x => x.a ? `<li class="d-own"><a href="${albumHref(x.a[0])}"><img loading="lazy" src="${cover(x.a[4], 300)}" alt=""><span class="y">${x.y || "&mdash;"}</span><b>${esc(x.a[1])}</b><em>${[(x.a[8] || [])[0] || "", (x.a[10] || []).length ? (x.a[10].length + 1) + " " + T("versions") : ""].filter(Boolean).join(" &middot; ")}</em></a></li>`
-      : `<li class="d-q"><a class="mag-away" href="${awayHref(x.q.artist || realName, x.q.album, x.q.cover)}">${x.q.cover ? `<img loading="lazy" src="${esc(pic(x.q.cover, 320))}" alt="">` : `<span class="noart"></span>`}<span class="y">${x.y || "&mdash;"}</span><b>${esc(x.q.album)}</b><em class="q-tag">On ${SVC()}</em></a></li>`;
+    const entry = x => x.a ? `<li class="d-own"><button class="mag-spin" data-act="playAlbum" data-v="${x.a[0]}" aria-label="${T("Spin it")}">${icon("play")}</button><a href="${albumHref(x.a[0])}"><img loading="lazy" src="${cover(x.a[4], 300)}" alt=""><span class="y">${x.y || "&mdash;"}</span><b>${esc(x.a[1])}</b><em>${[(x.a[8] || [])[0] || "", (x.a[10] || []).length ? (x.a[10].length + 1) + " " + T("versions") : ""].filter(Boolean).join(" &middot; ")}</em></a></li>`
+      : `<li class="d-q"><button class="mag-spin" data-act="awayChip" data-v="${esc(JSON.stringify([x.q.artist || realName, x.q.album, x.q.cover || ""]))}" aria-label="${T("Spin it")}">${icon("play")}</button><a class="mag-away" href="${awayHref(x.q.artist || realName, x.q.album, x.q.cover)}">${x.q.cover ? `<img loading="lazy" src="${esc(pic(x.q.cover, 320))}" alt="">` : `<span class="noart"></span>`}<span class="y">${x.y || "&mdash;"}</span><b>${esc(x.q.album)}</b><em class="q-tag">On ${SVC()}</em></a></li>`;
     const guideK = (k, word) => `<div class="disc-k${discHas(items[k])}"><h2>${word} <span>${items[k].length}</span></h2><ol>${items[k].map(entry).join("")}</ol></div>`;
     const recKinds = kindsIn(items, [["album", "LPs"], ["ep", T("EPs & singles")], ["comp", T("Compilations")]]).filter(k => items[k[0]].length);
     const kx = p.kexp || [], studioCount = recKinds.reduce((n, k) => n + items[k[0]].length, 0), liveCount = items.live.length + shows.length + kx.length;
@@ -1383,7 +1383,7 @@ VIEWS.mag = function (el, name) {
       <div class="mag-page" data-tab="story" ${tab === "story" || (tab === "live" && !liveCount) ? "" : "hidden"}>
       ${p.hero ? `<figure class="mag-fig"><button class="pic-edit" data-act="artistPic" aria-label="${T("Change their picture")}">${icon("edit")}</button><img src="${esc(pic(p.hero, 1600))}" data-focus="${esc(p.hero)}" alt=""><figcaption>${esc(realName)}${mb.area ? ", " + T("of {place}", { place: esc(mb.area) }) : ""}${mb.begin ? ", " + (mb.end ? `${mb.begin}–${mb.end}` : T("{year} to the present", { year: mb.begin })) : ""}.</figcaption></figure>` : ""}
       <div class="mag-cols">
-        <div class="mag-body">${body || (going ? gathering("small", T("The squatch is quietly gathering their story")) : hidden(T("no one seems to have written their story yet."), name))}</div>
+        <div class="mag-body">${body || (going ? gathering("small", T("The squatch is quietly gathering their story")) : hidden(T("no one seems to have written their story yet."), name))}${(p.qobuz || p.wiki) && has("mai") ? `<button class="more-story" data-act="story" data-v="${esc(realName)}">${T("Wikipedia's full story")}</button><div class="full-story"></div>` : ""}</div>
         <aside class="mag-side"><div class="ff"><div class="ff-h">${T("Fact file")}</div><dl>
           ${fact(mb.type === "Person" ? T("Born") : T("Formed"), mb.begin ? esc(mb.begin) + (mb.area ? ", " + esc(mb.area) : "") : "")}
           ${fact(mb.end ? (mb.type === "Person" ? T("Died") : T("Disbanded")) : "", mb.end ? esc(mb.end) : "")}
@@ -1398,7 +1398,7 @@ VIEWS.mag = function (el, name) {
       </div></div>
       <div class="mag-page" data-tab="records" ${tab === "records" ? "" : "hidden"}>
       ${recKinds.length ? `<section class="mag-guide disc" data-f="${f}"><div class="mag-dept">${T("Buyer's guide")}</div>${bar}${recKinds.map(k => guideK(k[0], k[1])).join("")}${discHidden(items, (p.qobuz && p.qobuz.name) || p.name || realName)}</section>` : going ? gathering("small", T("The squatch is digging through the crates")) : hidden(`${SVC()} doesn't seem to have their records.`, name)}
-      ${appearsOn(realName).length ? `<section class="mag-guide"><div class="mag-dept">${T("Appears on")}</div><ol class="mag-appears">${appearsOn(realName).map(a => `<li class="d-own"><a href="${albumHref(a[0])}"><img loading="lazy" src="${cover(a[4], 300)}" alt=""><span class="y">${a[3] || "&mdash;"}</span><b>${esc(a[1])}</b><em>${esc(a[2])}</em></a></li>`).join("")}</ol></section>` : ""}</div>
+      ${appearsOn(realName).length ? `<section class="mag-guide"><div class="mag-dept">${T("Appears on")}</div><ol class="mag-appears">${appearsOn(realName).map(a => `<li class="d-own"><button class="mag-spin" data-act="playAlbum" data-v="${a[0]}" aria-label="${T("Spin it")}">${icon("play")}</button><a href="${albumHref(a[0])}"><img loading="lazy" src="${cover(a[4], 300)}" alt=""><span class="y">${a[3] || "&mdash;"}</span><b>${esc(a[1])}</b><em>${esc(a[2])}</em></a></li>`).join("")}</ol></section>` : ""}</div>
       ${liveCount ? `<div class="mag-page" data-tab="live" ${tab === "live" ? "" : "hidden"}><section class="mag-guide"><div class="mag-dept">${T("On stage")}</div>
         ${items.live.length ? `<div class="disc" data-f="${f}">${items.live.some(x => x.q) ? bar : ""}${guideK("live", T("Live records"))}</div>` : ""}
         ${shows.length ? `<h2>${T("From the Internet Archive")} <span>${shows.length}</span></h2><div class="grid">${shows.map(x => archCard(x)).join("")}</div>` : ""}
@@ -1515,7 +1515,7 @@ VIEWS.front = function (el) {
     if (D("sounds") && sounds.length) P.sounds = sec(T("By ear"), T("Sounds like what you've been playing"), shelf(sounds.map(a => albumCard(a))));
     if (D("explored") && (A.explored || []).length) P.explored = sec(T("Where you've been"), T("Recently explored"), shelf(A.explored.map(exploredCard)));
     if (D("kexp") && (h.kexp || []).length) P.kexp = sec(T("Live on KEXP"), T("Your artists in the studio"), shelf(h.kexp.map(kexpCard)));
-    if (D("stations") && st.length) P.stations = sec(T("On the radio"), T("Stations"), shelf(st.map(stationCard)));
+    if (D("stations") && st.length) P.stations = sec(T("On the radio"), T("Stations"), shelf(st.map(stationCard).concat([newStationCard()])));
     else if (D("stations") && on("features", "stations") && A.settling && !A.settling.settled) P.stations = sec(T("On the radio"), T("Stations"), `<p class="dim squatch-note">${T("Stations come once the squatch has sniffed out your biggest genres.")}</p>`);
     if (D("spotlight") && h.spotlight) P.spotlight = `<section class="fp-artist" id="fp-artist"><div class="mag-dept">${T("Artist of the day")}</div></section>`;
     if (D("rotation") && (h.rotation || []).length) P.rotation = sec(T("What the house is playing"), T("On rotation"), `<div class="fp-faces">${h.rotation.slice(0, 8).map(n => face(n, "", nn(albumsBy(n).length, "album") + " " + T("in your library"))).join("")}</div>`);
@@ -1556,6 +1556,7 @@ VIEWS.front = function (el) {
       const box = $("#fp-artist", el); if (!box) return;
       const text = (p.qobuz && p.qobuz.bio) || (p.wiki && p.wiki.extract) || "";
       box.insertAdjacentHTML("beforeend", `<a class="fp-artist-body" href="${artistHref(h.spotlight)}">${p.hero ? `<img src="${esc(pic(p.hero, 1600))}" data-focus="${esc(p.hero)}" alt="">` : ""}<div class="fp-artist-text"><h2>${esc((p.qobuz && p.qobuz.name) || h.spotlight)}</h2><p>${esc(standfirst(paras(text)[0] || "", 150))}</p><span class="fp-more">${T("Read the profile")}</span></div></a>`);
+      if (albumsBy(h.spotlight).length) box.insertAdjacentHTML("beforeend", `<div class="fp-artist-acts"><button class="pill" data-act="shuffleArtist" data-v="${esc(h.spotlight)}">${icon("shuffle")} ${T("Spin a record")}</button></div>`); // as the classic look's Artist of the day
     }).catch(() => {});
     leadWords(el, lead);
     settlingStrip(el);
