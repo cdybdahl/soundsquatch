@@ -1160,5 +1160,6 @@
  "{d} days ago": "{d} dagen geleden",
  "{n} sent": "{n} verstuurd",
  "Music Assistant is scrobbling these plays too ({names}), so each would count twice. Turn one of them off: its own is under Settings, Music Assistant.": "Music Assistant scrobblet deze nummers ook ({names}), dus elk zou twee keer tellen. Zet er één uit: die van Music Assistant staat onder Instellingen, Music Assistant.",
- "live shows from the Internet Archive's Live Music Archive: your favorites, each artist's shows, and On this night": "liveoptredens uit het Live Music Archive van het Internet Archive: je favorieten, de optredens van elke artiest, en Op deze avond"
+ "live shows from the Internet Archive's Live Music Archive: your favorites, each artist's shows, and On this night": "liveoptredens uit het Live Music Archive van het Internet Archive: je favorieten, de optredens van elke artiest, en Op deze avond",
+ "{album} saved to Listen later": "{album} bewaard in Later luisteren"
 }

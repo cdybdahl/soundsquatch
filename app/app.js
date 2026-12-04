@@ -904,7 +904,7 @@ function drawDiscover(el) {
   }
   $("#d-body", el).innerHTML = discOrder(false).filter(k => parts[k]).map(k => parts[k]).join("");
   if (playing) profile(playing).then(p => { const box = $("#d-because", el); if (box) box.outerHTML = becauseHtml(p); }).catch(() => {});
-  PLUG_SHELVES.forEach(p => { if ($("#d-" + p.k, el)) plugShelf(p).then(html => { const box = $("#d-" + p.k, el); if (box) box.outerHTML = html; }); });
+  PLUG_SHELVES.forEach(p => { if ($("#d-" + p.k, el)) plugShelf(p).then(html => { const box = $("#d-" + p.k, el); if (box) box.outerHTML = plugMark(p, html); }); });
   if ($("#d-spot", el)) profile(h.spotlight).then(p => { const box = $("#d-spot", el); if (box) box.outerHTML = spotlightHtml(p); }).catch(() => {});
 }
 /* CrystalGipsy's Lyrion plugins, by their Material home shelves: flat lists of albums, each played by its item id
@@ -940,6 +940,21 @@ function plugCard(p, it) {
   const img = plugPic(it.image), mine = n.artist && onShelves(n.artist);
   return `<a class="card q" href="${awayHref(n.artist, n.title, img)}"><div class="art">${img ? `<img loading="lazy" decoding="async" src="${esc(img)}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}<button class="chip" data-act="plugPlay" data-v="${esc(JSON.stringify({ tag: p.tag, id: it.id, name: n.title }))}" aria-label="${T("Spin it")}">${icon("play")}</button>
     ${mine && p.badge ? `<span class="badge">${T("Your artist")}</span>` : p.badge ? `<span class="badge">${p.badge}</span>` : ""}</div><div class="t">${esc(n.title)}</div><div class="s">${esc(n.artist)}${n.year ? " &middot; " + n.year : ""}</div></a>`;
+}
+// a plugin's shelf as drawn, marked so it can be drawn again where it is (an empty one leaves a hidden marker): what
+// the house adds (Listen later) shows at once on every page open, not after the next reload
+const PLUG_WRAP = {}; // how each page sets a section ("front": the magazine's)
+function plugMark(p, html, page) {
+  const mark = `data-plug="${p.k}" data-page="${page || ""}"`;
+  return html ? html.replace(/^(\s*<\w+)/, "$1 " + mark) : `<div ${mark} hidden></div>`;
+}
+function plugRefresh(k) {
+  const p = PLUG_SHELVES.find(x => x.k === k); if (!p) return;
+  delete A.plug[p.tag];
+  document.querySelectorAll(`[data-plug="${k}"]`).forEach(node => {
+    const page = node.dataset.page;
+    plugShelf(p, page ? PLUG_WRAP[page] : undefined).then(html => { if (node.isConnected) node.outerHTML = plugMark(p, html, page); }).catch(() => {});
+  });
 }
 function plugShelf(p, wrap) { // wrap: how the page sets a section (the magazine front has its own)
   return plugItems(p).then(items => {
@@ -1524,7 +1539,8 @@ VIEWS.front = function (el) {
       ${frontBody}
     </article>`;
     if (lead) fillLead(el, lead);
-    PLUG_SHELVES.forEach(p => { if ($("#fp-" + p.k, el)) plugShelf(p, sec).then(html => { const box = $("#fp-" + p.k, el); if (box) box.outerHTML = html; }).catch(() => {}); });
+    PLUG_SHELVES.forEach(p => { if ($("#fp-" + p.k, el)) plugShelf(p, sec).then(html => { const box = $("#fp-" + p.k, el); if (box) box.outerHTML = plugMark(p, html, "front"); }).catch(() => {}); });
+    PLUG_WRAP.front = sec;
     if (lead && lead.kind === "pickArtist") profile(lead.name).then(p => { // the artist picked: their picture over the lead
       const a = $(".fp-story.lead > a", el), img = p.hero || p.thumb; if (a && img && !a.querySelector("img")) a.innerHTML = `<figure><img src="${esc(pic(img, 1600))}" alt=""></figure>`;
     }).catch(() => {});
@@ -3485,7 +3501,7 @@ const ACT = {
     const a = A.byId.get(+v);
     if (!a) return;
     lms("", ["listenlater", "add", "source:library", "albumid:" + a[0], "artist:" + a[2], "album:" + a[1]].concat(a[3] ? ["year:" + a[3]] : []))
-      .then(() => { delete A.plug.LLHome; toast(`${a[1]} saved to Listen Later`); }).catch(() => toast(T("Listen Later didn't answer")));
+      .then(() => { plugRefresh("listenlater"); toast(T("{album} saved to Listen later", { album: a[1] })); }).catch(() => toast(T("Listen Later didn't answer")));
   },
   awayAct: (v, t) => {
     const r = current && current.el.away; if (!r || !(r.term || r.qid)) return;
@@ -3962,7 +3978,7 @@ const ACT = {
     if (ctx.k === "away" && v === "later") { // Listen Later keeps it by Qobuz's id, and plays it from there
       const r = c.away;
       return lms("", ["listenlater", "add", "source:qobuz", "svc:qobuz", "albumid:" + r.qid, "artist:" + r.artist, "album:" + r.album].concat(r.year ? ["year:" + r.year] : []).concat(r.cover ? ["artwork:" + r.cover] : []))
-        .then(() => { delete A.plug.LLHome; toast(`${r.album} saved to Listen Later`); }).catch(() => toast(T("Listen Later didn't answer")));
+        .then(() => { plugRefresh("listenlater"); toast(T("{album} saved to Listen later", { album: r.album })); }).catch(() => toast(T("Listen Later didn't answer")));
     }
     if (ctx.k === "away") return ACT.awayAct(v === "library" ? "keep" : v, t);
     if (ctx.k === "album") {
