@@ -570,7 +570,8 @@ function discography(mine, shows, p, realName) {
 // the artist of the page on screen (its tags, its name for the pickers), not the last one drawn
 const pageArtist = () => (current && current.el && current.el.artistTags) || null;
 function newArrivals(n) { return A.albums.concat(on("features", "archive") ? A.archive.map(archRow) : []).filter(a => a[11]).sort(SORTS.added[1]).slice(0, n); }
-const arrivalCard = a => a.archive ? archCard(a.archive) : albumCard(a);
+// a new arrival; one the squatch found for you says so on its cover (the Found page has them all)
+const arrivalCard = a => a.archive ? archCard(a.archive) : A.found && A.found.has(albumKey(a)) ? albumCard(a).replace('<div class="art">', `<div class="art"><span class="badge found-badge">${T("Found")}</span>`) : albumCard(a);
 function versionsOf(a) {
   const main = A.byId.get(a[12] || a[0]) || a;
   return [[main[0], main[1], main[6], main[3], main[4], main[9]]].concat(main[10] || []);

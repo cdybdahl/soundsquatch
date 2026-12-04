@@ -128,7 +128,7 @@ DEFAULTS = {
                  "prefer_captured": True,  # an album with a take from the turntable shows and spins that take first
                  "capture_level": True,  # a quiet captured side raised to full level as it's filed (off: the recording as it came)
                  "netradio": False},  # a Radio tab: Lyrion's internet radio and favourites (off: no tab)
-    "discover": {k: True for k in DISCOVER_SECTIONS},
+    "discover": {k: k != "found" for k in DISCOVER_SECTIONS},  # the squatch's finds: badged in Recently added, their own shelf if asked for
     "house": {"rooms": {}, "pin": "", "discover_order": [], "turntable_lid": "", "turntable_room": "", "scrobble_url": ""},  # scrobble_url: a ListenBrainz-style API the plays go to ("" none)  # turntable_lid: Home Assistant's sensor, on (open) while a record plays  # rooms: player id → {"name": the app's own, "fixed": volume set on the device}; pin: a hash
 }
 settings = json.loads(json.dumps(DEFAULTS))
