@@ -1070,7 +1070,7 @@ html.mag .mast-line span { letter-spacing: .24em; }
 .fp-plate h1 em { font-weight: 400; color: var(--accent); }
 .fp-tag { border-bottom: 0; justify-content: center; gap: 12px; position: relative; letter-spacing: 0; text-transform: none; }
 /* the masthead's search: the width of the paper, opening Search (the field there takes the keyboard) */
-.fp-search { flex: 1; display: flex; align-items: center; gap: 12px; padding: 11px 16px; border: 1px solid rgba(236, 228, 214, .3); border-radius: 999px; background: rgba(236, 228, 214, .04); color: rgba(236, 228, 214, .6); font: italic 17px var(--display); text-align: left; cursor: text; }
+.fp-search { flex: 0 1 520px; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border: 1px solid rgba(236, 228, 214, .3); border-radius: 999px; background: rgba(236, 228, 214, .04); color: rgba(236, 228, 214, .6); font: italic 15px var(--display); text-align: left; cursor: text; }
 .fp-search .ic { width: 18px; height: 18px; flex: none; color: #ece4d6; }
 .fp-search:hover { border-color: rgba(236, 228, 214, .6); }
 /* the phone's way to Settings (its tabs have no room for it; the rail has it on wider screens), across from the search */
@@ -1967,3 +1967,13 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .fp-artist-acts { margin-top: 14px; }
 .fp-lead-acts { display: flex; flex-wrap: wrap; gap: 0 26px; }
 .fp-search span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* what the house is playing, room by room, under the masthead */
+.fp-house { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 10px; padding: 4px 0 10px; }
+.fp-house[hidden] { display: none; }
+.fp-room { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 14px; border: 1px solid rgba(236, 228, 214, .2); border-radius: 999px; background: none; color: rgba(236, 228, 214, .75); font: 13px var(--sans); cursor: pointer; }
+.fp-room .ic { width: 15px; height: 15px; flex: none; color: var(--accent); }
+.fp-room b { font-weight: 600; color: #ece4d6; white-space: nowrap; }
+.fp-room span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fp-room.here { border-color: var(--accent); }
+.fp-room:hover { border-color: rgba(236, 228, 214, .5); }

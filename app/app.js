@@ -1544,7 +1544,8 @@ VIEWS.front = function (el) {
     const frontBody = body.join("\n");
     el.innerHTML = `<article class="mag fp">
       <header class="fp-plate"><h1>Sound<em>squatch</em></h1>
-        <div class="fp-line fp-tag"><a class="fp-gear" href="#/settings" aria-label="${T("Settings")}">${icon("gear")}</a><button class="fp-search" data-act="searchOpen">${icon("search")}<span>${T("Find something to listen to: an artist, an album, a song, a show")}</span></button></div></header>
+        <div class="fp-line fp-tag"><a class="fp-gear" href="#/settings" aria-label="${T("Settings")}">${icon("gear")}</a><button class="fp-search" data-act="searchOpen">${icon("search")}<span>${T("Find something to listen to: an artist, an album, a song, a show")}</span></button></div>
+        <div class="fp-house" hidden></div></header>
       <div class="fp-top"><div class="fp-leadcol">${lead ? story(lead, true) : `<p class="dim">${T("No stories today.")}</p>`}</div>
         <div class="fp-also">${rest.map(x => story(x, false)).join("")}</div></div>
       ${frontBody}
@@ -1565,6 +1566,7 @@ VIEWS.front = function (el) {
     }).catch(() => {});
     leadWords(el, lead);
     settlingStrip(el);
+    houseStrip(el);
   }).catch(() => { el.innerHTML = `<div class="mag"><p class="dim">${T("The presses jammed.")}</p></div>`; });
 };
 // a record on the shelf, as fully as an album's page: its cover and pressing, then tabs for its tracks (by side, with
@@ -4932,6 +4934,28 @@ function ttMarkRecord() {
     row.classList.toggle("now", on);
     if (n) n.innerHTML = on ? EQ : esc(row.dataset.pos);
   });
+}
+// the magazine front's strip under the masthead: what each room is playing now (the turntable too, while a record is
+// on), a tap to go to that room; nothing when nothing plays. Asked again every 20 seconds while the front shows
+function houseStrip(el) {
+  const box = $(".fp-house", el); if (!box) return;
+  clearTimeout(el.houseT);
+  lms("", ["players", 0, 50]).then(r0 => {
+    const rooms = (r0.players_loop || []).filter(p => p.connected && !isGroup(p));
+    return Promise.all(rooms.map(p => lms(p.playerid, ["status", "-", 1, "tags:a"]).catch(() => ({})))).then(sts => rooms.map((p, i) => [p, sts[i] || {}]));
+  }).then(list => {
+    if (!box.isConnected) return;
+    const seen = new Set(), items = [];
+    if (ttOn() && A.tt.record) items.push(`<button class="fp-room tt" data-act="openNp">${icon("disc")}<b>${T("Turntable")}</b><span>${esc(A.tt.record.title || "")}${A.tt.record.artist ? " &middot; " + esc(A.tt.record.artist) : ""}</span></button>`);
+    list.forEach(([p, st]) => {
+      if (st.mode !== "play") return;
+      const lead = st.sync_master || p.playerid; if (seen.has(lead)) return; seen.add(lead); // rooms playing together: once
+      const t = (st.playlist_loop || [])[0] || {}, also = String(st.sync_slaves || "").split(",").filter(Boolean).length;
+      items.push(`<button class="fp-room ${p.playerid === A.room ? "here" : ""}" data-act="room" data-v="${esc(p.playerid)}">${icon("speaker")}<b>${esc(roomName(p.playerid))}${also ? ` +${also}` : ""}</b><span>${esc(t.title || "")}${t.artist ? " &middot; " + esc(t.artist) : ""}</span></button>`);
+    });
+    box.innerHTML = items.join("");
+    box.hidden = !items.length;
+  }).catch(() => {}).then(() => { if (el.isConnected) el.houseT = setTimeout(() => houseStrip(el), 20000); });
 }
 function ttTracklist(t, oneSide) {
   const r = t.record || {}; if (!r.id) return "";
