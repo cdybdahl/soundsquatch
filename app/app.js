@@ -1599,7 +1599,8 @@ VIEWS.record = function (el, id) {
     set("tracks", (x.tracks || []).length ? `<div class="tracks rec-tracks">${x.tracks.map(t => {
       if (t.type !== "track") return `<div class="disc">${esc(t.title)}</div>`;
       const s = (/^[A-Za-z]+/.exec(t.pos) || [""])[0].toUpperCase(), head = s && s !== side ? `<div class="disc">Side ${esc(s)}</div>` : ""; side = s || side;
-      return `${head}<div class="trk"><span class="n">${esc(t.pos)}</span><span class="tt">${esc(t.title)}${t.artists ? `<em>${esc(t.artists)}</em>` : ""}${t.credits.length ? `<em>${esc(t.credits.map(c => c[1] + ": " + c[0]).join("; "))}</em>` : ""}</span>
+      const playing = ttNowPos(r[0]) === t.pos; // on the turntable now: this song
+      return `${head}<div class="trk ${playing ? "now" : ""}" data-pos="${esc(t.pos)}"><span class="n">${playing ? EQ : esc(t.pos)}</span><span class="tt">${esc(t.title)}${t.artists ? `<em>${esc(t.artists)}</em>` : ""}${t.credits.length ? `<em>${esc(t.credits.map(c => c[1] + ": " + c[0]).join("; "))}</em>` : ""}</span>
         ${heard[t.pos] ? `<span class="heard" title="${T("Heard on the turntable")}">${icon("disc")} ${heard[t.pos]}</span>` : ""}<span class="d">${esc(t.dur || "")}</span>${streams() ? `<button class="trk-more" data-act="findWork" data-v="${esc(r[2] + " " + t.title)}" aria-label="${T("Find it to spin")}">${icon("search")}</button>` : ""}</div>`;
     }).join("")}</div>` : `<p class="dim">${T("Discogs has no tracklist for it.")}</p>`);
     set("story", x.review || x.notes ? `<div class="mag-body">${x.review ? prose(paras(x.review), r[2]) : ""}${x.notes ? `<h4 class="sub">${T("From Discogs")}</h4>${prose(paras(x.notes), r[2])}` : ""}</div>` : `<p class="dim">${T("The world hide-and-seek champion squatch is still searching for something written about it&hellip;")}</p>`);
@@ -4724,6 +4725,7 @@ function ttPoll() {
       paintPlayer();
       const ct = curTrack(); if (ct && ct.turntable && !$("#np").hidden) drawNp();
       if (current && current.kind === "vinyl") { const box = $(".tt-panel", current.el); if (box || ttOn()) VIEWS.vinyl(current.el); }
+      ttMarkRecord();
     }
   }).catch(() => {}).then(() => { A.ttT = setTimeout(ttPoll, A.tt && A.tt.listener ? 3000 : 60000); }); // a house with no listener on: once a minute, to notice one
 }
@@ -4899,6 +4901,20 @@ function drawTtNp() {
 /* the record's tracklist from Discogs, by side: the song playing marked, those heard ticked; with oneSide, only the side
    playing. Read once a record (the server keeps it a month); drawn again when it comes */
 A.ttTracks = {};
+// the song the turntable is playing, when it's this record (by Discogs's id): its position ("A2"), else ""
+const ttNowPos = id => A.tt && A.tt.record && String(A.tt.record.id) === String(id) && A.tt.song ? A.tt.song.pos || "" : "";
+const EQ = `<span class="eq"><i></i><i></i><i></i></span>`;
+// the record page open on the record playing: its song marked where it is, as the song changes
+function ttMarkRecord() {
+  if (!current || current.kind !== "record") return;
+  const pos = ttNowPos(current.arg);
+  current.el.querySelectorAll(".rec-tracks .trk[data-pos]").forEach(row => {
+    const on = !!pos && row.dataset.pos === pos, n = row.querySelector(".n");
+    if (row.classList.contains("now") === on) return;
+    row.classList.toggle("now", on);
+    if (n) n.innerHTML = on ? EQ : esc(row.dataset.pos);
+  });
+}
 function ttTracklist(t, oneSide) {
   const r = t.record || {}; if (!r.id) return "";
   const tracks = A.ttTracks[r.id];
@@ -4928,7 +4944,7 @@ function ttSuggest(t) {
 // rest is asked in a sheet as wide as the phone: the record's songs as rows, or another record found by name
 function ttAsk(t) {
   const r0 = t.record || {};
-  if (!t.unnamed) return t.song ? `<div class="tt-wrong">${r0.new ? `<span>Not in your Discogs collection yet; this pressing${r0.label ? ` (${esc(r0.label)})` : ""} is added once it has played.</span>` : r0.master ? `<span>Added to your Discogs collection${r0.label ? `: ${esc(r0.label)}` : ""}.</span>` : ""}${r0.master ? `<button class="pill" data-act="ttPressings" data-v="${r0.master}|swap">${T("Change pressing")}</button>` : ""}<button class="pill" data-act="ttAskSheet" data-v="${r0.id || ""}">${T("Not this song?")}</button><button class="pill" data-act="ttNew">${T("New record")}</button></div>` : "";
+  if (!t.unnamed) return t.song ? `<div class="tt-wrong">${r0.new ? `<span>${r0.label ? T("Not in your Discogs collection yet; this pressing ({label}) is added once it has played.", { label: esc(r0.label) }) : T("Not in your Discogs collection yet; this pressing is added once it has played.")}</span>` : r0.master ? `<span>${r0.label ? T("Added to your Discogs collection: {label}.", { label: esc(r0.label) }) : T("Added to your Discogs collection.")}</span>` : ""}${r0.master ? `<button class="pill" data-act="ttPressings" data-v="${r0.master}|swap">${T("Change pressing")}</button>` : ""}<button class="pill" data-act="ttAskSheet" data-v="${r0.id || ""}">${T("Not this song?")}</button></div>` : "";
   const g = t.unnamed.guess, r = t.record || {};
   return `<div class="tt-ask"><div class="kicker">${T("What's this song?")}</div><p>The squatch heard it, but can't place it${g ? `. Is it ${esc(g.pos)}, &ldquo;${esc(g.title)}&rdquo;?` : r.title ? ` &mdash; which song from ${esc(r.title)} is it?` : ` &mdash; which record is on?`}</p>
     <div class="acts">${g ? `<button class="btn" data-act="ttName" data-v="${r.id}|${esc(g.pos)}">Yes, ${esc(g.title)}</button><button class="btn ghost" data-act="ttAskSheet" data-v="${r.id}">${T("Something else")}</button>`

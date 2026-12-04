@@ -1179,5 +1179,9 @@
  "MusicBrainz lists no records of theirs yet.": "MusicBrainz heeft nog geen platen van hen.",
  "MusicBrainz doesn't have it": "MusicBrainz heeft hem niet",
  "That record it is": "Die plaat is het",
- "Not on MusicBrainz, then": "Dan niet op MusicBrainz"
+ "Not on MusicBrainz, then": "Dan niet op MusicBrainz",
+ "Not in your Discogs collection yet; this pressing ({label}) is added once it has played.": "Nog niet in je Discogs-collectie; deze persing ({label}) wordt toegevoegd zodra hij gespeeld heeft.",
+ "Not in your Discogs collection yet; this pressing is added once it has played.": "Nog niet in je Discogs-collectie; deze persing wordt toegevoegd zodra hij gespeeld heeft.",
+ "Added to your Discogs collection: {label}.": "Toegevoegd aan je Discogs-collectie: {label}.",
+ "Added to your Discogs collection.": "Toegevoegd aan je Discogs-collectie."
 }
