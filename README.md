@@ -30,7 +30,7 @@ through, and keeps a profile of every artist on the shelves.
   (shuffle, clear, Lyrion's menu on any song), rooms on and off, Sleep, Library Views; links to Lyrion's own settings
   pages.
 - **Album pages**: Spin it, **Add to…** (your library, the queue, a playlist, a station, Listen Later, Lyrion's
-  Favorites) and **⋯**. An album added to the library is on the shelves at once.
+  Favorites) and **⋯**. An album added to the library shows up in it immediately.
 - **Remove from library**: Qobuz or TIDAL favourites un-favourited, files *moved* to
   `music-removed` (never deleted), with a Recently removed page to put them back.
 - **Your records**, from your Discogs collection: the albums you also have on vinyl (or CD) say so, the records you
