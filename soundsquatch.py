@@ -1662,14 +1662,27 @@ def load_library(force=False):
     albums = sorted((e for _, e in best.values()), key=lambda e: e[5])
     with db() as c:
         genres = {k: json.loads(g) for k, g in c.execute("select k, genres from album_genres")}
+    # when each album (each version: by its name and where it plays from) first joined the shelves, as Soundsquatch saw it:
+    # Lyrion's own date goes forward whenever it imports a service's albums again (600 Qobuz albums "added" on 2026-12-03),
+    # so the earliest date ever seen is kept, and Recently added keeps its order
+    firsts, fresh = kv_get("first_added", {}) or {}, []
+    def first_added(k, ts):
+        had = firsts.get(k)
+        if ts and (not had or ts < had):
+            firsts[k] = ts
+            fresh.append(k)
+        return firsts.get(k, ts)
     for e in albums:
         e.append(genres.get(copies(e[2], e[1]), []))
         src = lambda i: "vinyl" if str(i) in captured else streamed[str(i)] if str(i) in streamed else "local"
         e.append(src(e[0]))  # [9] where it plays from: the shelves, Qobuz, or the turntable's own recording
         k = keys[e[0]]  # [10] its other versions: [id, title, quality, year, art, source], best first
-        e.append([[v[0], v[1], v[6], v[3], v[4], src(v[0]), added.get(str(v[0]), 0)]
+        e.append([[v[0], v[1], v[6], v[3], v[4], src(v[0]), first_added(copies(e[2], v[1]) + "|" + src(v[0]), added.get(str(v[0]), 0))]
                   for _, v in sorted(versions.get(k, []), key=lambda x: x[0], reverse=True) if v[0] != e[0]])
-        e.append(max([added.get(str(e[0]), 0)] + [v[6] for v in e[10]]))  # [11] when it (or a pressing of it) joined the shelves
+        own = first_added(copies(e[2], e[1]) + "|" + e[9], added.get(str(e[0]), 0))
+        e.append(max([own] + [v[6] for v in e[10]]))  # [11] when it (or a version of it) first joined the shelves
+    if fresh:
+        kv_set("first_added", firsts)
     artists = {}
     for e in albums:
         if key(e[2]) in NOT_ARTISTS:
