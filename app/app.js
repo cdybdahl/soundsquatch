@@ -4669,6 +4669,7 @@ function ttPoll() {
     const was = key(A.tt);
     A.tt = t;
     ttBadge();
+    if (liveHere() && !$("#np").hidden) ttVisual();
     if (key(t) !== was) {
       paintPlayer();
       const ct = curTrack(); if (ct && ct.turntable && !$("#np").hidden) drawNp();
@@ -4704,6 +4705,13 @@ function paintTt() {
   ttVisual();
   if (!$("#np").hidden) drawNp();
 }
+// the listener hears whatever its room plays (the amplifier's record-out), not only records: streamed music playing in
+// that room (or a group with it) gets the bars too. Nothing to set: they show only while the listener hears the music
+const liveHere = () => {
+  const t = A.tt, st = A.st || {};
+  if (!t || !t.listener || !t.room || ttOn() || st.mode !== "play") return false;
+  return A.room === t.room || [st.sync_master].concat(String(st.sync_slaves || "").split(",")).indexOf(t.room) >= 0;
+};
 // the levels, as the listener hears them: bars on each visualiser canvas while one is showing
 function ttVisual() {
   const any = () => document.querySelector("canvas.tt-vis");
@@ -4711,8 +4719,11 @@ function ttVisual() {
   if (A.ttEs) return;
   A.ttEs = new EventSource("/api/turntable/live");
   A.ttEs.onmessage = e => {
-    if (!any() || !ttOn()) { A.ttEs.close(); A.ttEs = null; return; }
-    const f = JSON.parse(e.data);
+    if (!any() || !(ttOn() || liveHere())) { A.ttEs.close(); A.ttEs = null; document.querySelectorAll("canvas.np-live").forEach(c => { c.hidden = true; }); return; }
+    const f = JSON.parse(e.data), now = Date.now();
+    document.querySelectorAll("canvas.np-live").forEach(c => { // a stream's bars: shown while the listener hears it, gone after three quiet seconds
+      if (f.db > -50) { c.liveAt = now; c.hidden = false; } else if (!c.liveAt || now - c.liveAt > 3000) c.hidden = true;
+    });
     document.querySelectorAll("canvas.tt-vis").forEach(c => {
       const g = c.getContext("2d"), n = f.b.length, w = c.width / n;
       g.clearRect(0, 0, c.width, c.height);
@@ -4978,7 +4989,7 @@ function drawNp() {
   // next, the words, who made it, about the artist) filling the rest. The phone keeps its one long page.
   np.innerHTML = `<div class="np-bg">${art ? `<img src="${esc(art)}" alt="">` : ""}</div><button class="np-close" data-act="closeNp" aria-label="${T("Close")}">${icon("down")}</button>
     <div class="np-main"><div class="np-left"><div class="np-art">${art ? `<img src="${esc(art)}" alt="">` : ""}${!t.turntable && isCapture(t) ? capSticker({ 9: "vinyl" }) : ""}</div>
-      <div class="np-transport"><div class="np-prog"><div class="track"><i></i></div><div class="times"><span class="at"></span><span class="left"></span></div></div>
+      <div class="np-transport"><canvas class="tt-vis np-live" width="600" height="96" hidden></canvas><div class="np-prog"><div class="track"><i></i></div><div class="times"><span class="at"></span><span class="left"></span></div></div>
         <div class="np-ctl"><button class="sm shuf" data-act="shuffleMode" aria-label="${T("Shuffle")}">${icon("shuffle")}</button><button data-act="prev">${icon("prev")}</button><button class="pp big" data-act="toggle"></button><button data-act="next">${icon("next")}</button><button class="sm rep" data-act="repeat" aria-label="${T("Repeat")}">${icon("repeat")}<i></i></button></div>
         ${fixedVolume(A.room) ? (volRooms().length > 1 ? `<div class="np-vol">${volEachBtn()}</div>` : "") : `<div class="np-vol">${icon("vol")}<input class="vol" type="range" min="0" max="100" aria-label="${T("Volume")}">${volEachBtn()}</div>`}</div></div>
       <div class="np-right"><div class="np-info"><div class="kicker">${t.turntable ? `${icon("disc")} ${T("The turntable, in {room}", { room: `<span class="room-label">${esc(groupLabel())}</span>` })}` : T("Now playing in {room}", { room: `<span class="room-label">${esc(groupLabel())}</span>` })}</div><h1>${hearted(t.title, mk("track", trackKey(t), "heart"))}</h1>
@@ -4987,7 +4998,7 @@ function drawNp() {
         <div class="np-extra">${banBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0 }).replace('class="ban-of"', 'class="pill ban-of"')}${addToBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0, cover: /^https?:/.test(t.artwork_url || "") ? t.artwork_url : "" }).replace('class="add-to"', 'class="pill add-to" aria-label="Add to…"')}${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioToggle">${icon("radio")} ${T("Radio")}</button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button><button class="pill ${+(A.st || {}).sleep ? "on" : ""}" data-act="sleepSheet" aria-label="${T("Sleep")}">${icon("moon")}${+(A.st || {}).sleep ? " " + T("{m} min", { m: Math.ceil(+(A.st || {}).will_sleep_in / 60 || +(A.st || {}).sleep / 60) }) : ""}</button>${qobuzLink(t.artwork_url) ? `<button class="pill" data-act="share" data-v="${esc(JSON.stringify({ title: (t.album || t.title) + " by " + (t.artist || ""), url: qobuzLink(t.artwork_url) }))}">${icon("share")} ${T("Share")}</button>` : ""}</div></div>
       <div class="np-tabs"><button data-act="npTab" data-v="next">${T("Up next")}</button>${on("features", "lyrics") ? `<button data-act="npTab" data-v="lyrics">${T("Lyrics")}</button>` : ""}${on("features", "credits") ? `<button data-act="npTab" data-v="credits">${T("Credits")}</button>` : ""}<button data-act="npTab" data-v="about">${T("The artist")}</button><button class="np-save" data-act="saveQueue">${T("Save queue")}</button></div>
       <div class="np-next"></div></div>${npVizHtml()}</div>`;
-  drawNpSide(); npVizStart();
+  drawNpSide(); npVizStart(); if (liveHere()) ttVisual();
   readRadio(A.room).then(paintRadio).catch(() => {});
   if ($(".vol", np)) bindVolume($(".vol", np));
   const img = $(".np-art img", np); if (img) tint(img, np);
