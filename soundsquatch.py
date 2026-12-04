@@ -1990,6 +1990,22 @@ def mb_get(path, **query):
 lms_qobuz.mb_get = mb_get
 
 
+def shelved_titles(name):
+    """The titles of the artist's albums in the library, as lms_qobuz.shelved gives them (both ways, to meet MusicBrainz's
+    kept titles), from the library already read: Lyrion isn't asked, and with Music Assistant there's no Lyrion to ask
+    (MusicBrainz's part failed for every artist: "connection refused")."""
+    k, titles = key(name), set()
+    with lib_lock:
+        albums = list(library["albums"])
+    for a in albums:
+        if key(a[2]) == k:
+            titles |= lms_qobuz.sides(a[1]) | lms_qobuz.old_sides(a[1])
+    return titles
+
+
+lms_qobuz.shelved = shelved_titles
+
+
 def get_json(url, timeout=15):
     with urllib.request.urlopen(urllib.request.Request(url, headers=dict(AGENT, Accept="application/json")), timeout=timeout) as r:
         return json.load(r)
@@ -2064,6 +2080,8 @@ def part_wiki(mb):
 
 
 def part_photos(name, mb=None):
+    if backend_ma.ON:  # Music Assistant's metadata providers' (fanart.tv, TheAudioDB), not Lyrion's plugin's
+        return backend_ma.artist_photos(name)
     if HAVE.get("mai") is False:
         return []
     mbid = (mb or {}).get("mbid") or ""  # their MusicBrainz id: a namesake's photographs don't come instead

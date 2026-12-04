@@ -3418,11 +3418,11 @@ const ACT = {
   // an artist's best-known song, spun now: a taste of someone new without opening their page
   spinBest: (v, t, e) => {
     if (e && e.preventDefault) { e.preventDefault(); e.stopPropagation(); }
-    toast(`Finding ${v}'s best-known song…`);
+    toast(T("Finding {name}'s best-known song…", { name: v }));
     api("/api/top-songs?" + new URLSearchParams({ name: v, player: A.room || "" })).then(r => {
       const s = (r.songs || [])[0]; if (!s) return toast(`${SVC()} has no songs of theirs to spin`);
       topKept.set(norm(v), r.songs);
-      return inOrder().then(() => api("/api/away-queue", { urls: [s.url], how: "play", player: A.room })).then(o => { if (o.error) return toast(o.error); toast(`Spinning ${s.title} by ${v} in ${roomName(A.room)}`); setTimeout(poll, 800); });
+      return inOrder().then(() => api("/api/away-queue", { urls: [s.url], how: "play", player: A.room })).then(o => { if (o.error) return toast(o.error); toast(T("Spinning {title} by {name} in {room}", { title: s.title, name: v, room: roomName(A.room) })); setTimeout(poll, 800); });
     }).catch(() => toast(T("The server didn't answer")));
   },
   // a person's trail: the best-known songs of every band they were in, in turn

@@ -12,6 +12,7 @@ mapped to its uri for as long as the server runs.
 """
 import json
 import os
+import re
 import threading
 import time
 import urllib.parse
@@ -128,17 +129,21 @@ def song_id(uri):
         return _ids[uri]
 
 
+def image_url(im, size=1024):
+    """One of an item's pictures as an address the server's picture proxy can fetch: the picture's own, else Music
+    Assistant's image proxy (local files' covers)."""
+    if im.get("remotely_accessible") and str(im.get("path", "")).startswith("http"):
+        return im["path"]
+    if im.get("proxy_id"):  # its image proxy, by the picture's own id (sizes: 0, 80, 160, 256, 512, 1024)
+        return f"{MA_URL}/imageproxy/{im['proxy_id']}?size={size}"
+    return f"{MA_URL}/imageproxy?" + urllib.parse.urlencode({"path": urllib.parse.quote(im.get("path", ""), safe=""), "provider": im.get("provider", ""), "size": size})
+
+
 def picture(item, size=600):
-    """An item's cover as an address the server's picture proxy can fetch: the service's own, else Music Assistant's
-    image proxy (local files' covers)."""
+    """An item's cover (its first thumb), as image_url gives it."""
     for im in (item.get("metadata") or {}).get("images") or []:
-        if im.get("type") != "thumb":
-            continue
-        if im.get("remotely_accessible") and str(im.get("path", "")).startswith("http"):
-            return im["path"]
-        if im.get("proxy_id"):  # its image proxy, by the picture's own id (sizes: 0, 80, 160, 256, 512, 1024)
-            return f"{MA_URL}/imageproxy/{im['proxy_id']}?size=1024"
-        return f"{MA_URL}/imageproxy?" + urllib.parse.urlencode({"path": urllib.parse.quote(im.get("path", ""), safe=""), "provider": im.get("provider", ""), "size": 1024})
+        if im.get("type") == "thumb":
+            return image_url(im)
     return ""
 
 
@@ -411,7 +416,7 @@ def lms(pid, cmd):
         if head == "playlist" and len(plain) > 2 and plain[1] in ("add", "insert") and "://" in plain[2]:  # a song by its address (one off the shelves): next, or at the end
             c.call("player_queues/play_media", queue_id=pid, media=plain[2], option="add" if plain[1] == "add" else "next")
             return {}
-        if head == "playlist" and len(plain) > 2 and plain[1] == "play" and plain[2].startswith("http"):  # an address (the turntable's live stream)
+        if head == "playlist" and len(plain) > 2 and plain[1] == "play" and "://" in plain[2]:  # an address: the turntable's live stream, or a song off the shelves (an artist's best-known)
             c.call("player_queues/play_media", queue_id=pid, media=plain[2], option="replace")
             return {}
         if head == "titles" and tagged.get("album_id"):
@@ -575,6 +580,73 @@ def _norm(t):
     return match.loose(re.sub(r"\s*[(\[].*$", "", t or ""))
 
 
+_providers = [0, []]  # when asked, the streaming providers then
+
+
+def streaming_providers():
+    """The music providers that list an artist's albums (Qobuz, Spotify, TIDAL…), not radio, podcasts or local
+    folders: [{instance, domain, name}], in Music Assistant's order. Asked again after five minutes."""
+    import time as _t
+    if _t.time() - _providers[0] < 300:
+        return _providers[1]
+    try:
+        got = client().call("providers") or []
+    except Exception:  # Music Assistant refusing (a token it no longer takes) mustn't take Settings down with it
+        return _providers[1]
+    _providers[:] = [_t.time(), [{"instance": p.get("instance_id"), "domain": p.get("domain"), "name": p.get("name") or p.get("domain")}
+                                 for p in got if p.get("type") == "music" and p.get("domain") not in STREAMING_SKIP
+                                 and "artist_albums" in (p.get("supported_features") or [])]]
+    return _providers[1]
+
+
+def artist_full(name):
+    """The library's artist of that name, whole (its metadata: the story, pictures and genres Music Assistant's
+    metadata providers found), or None."""
+    got = client().call("music/search", search_query=name, media_types=["artist"], limit=10, library_only=True) or {}
+    for a in got.get("artists") or []:
+        if _norm(a.get("name")) == _norm(name) and a.get("provider") == "library":
+            return client().call("music/artists/get", item_id=a["item_id"], provider_instance_id_or_domain="library") or a
+    return None
+
+
+def plain_text(html):
+    """A story as plain paragraphs: its tags gone, its entities read, a paragraph break kept as a blank line."""
+    import html as _h
+    t = re.sub(r"(?i)<\s*(br|/p|/div)\s*/?>", "\n\n", html or "")
+    t = _h.unescape(re.sub(r"<[^>]+>", "", t))
+    return re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]+", " ", t)).strip()
+
+
+def similar_artists(who, n=24):
+    """Artists like this one (Music Assistant's: Last.fm's, when its provider is on): [{name, image}]."""
+    if not who:
+        return []
+    try:
+        got = client().call("music/artists/similar_artists", item_id=who["item_id"], provider_instance_id_or_domain=who["provider"]) or []
+    except Exception:
+        return []
+    out, seen = [], set()
+    for a in got:
+        k = _norm(a.get("name"))
+        if k and k not in seen and k != _norm(who.get("name")):
+            seen.add(k)
+            out.append({"name": a.get("name"), "image": picture(a)})
+    return out[:n]
+
+
+def artist_photos(name):
+    """The artist's photographs Music Assistant's metadata providers found (fanart.tv, TheAudioDB, the service): the wide
+    ones first, as the profile's photos ({url, w, h}; their sizes as those providers give them, not measured)."""
+    who = artist_full(name)
+    out = []
+    for im in ((who or {}).get("metadata") or {}).get("images") or []:
+        if im.get("type") == "fanart":
+            out.append({"url": image_url(im, 0), "w": 1920, "h": 1080})
+        elif im.get("type") == "thumb":
+            out.append({"url": image_url(im, 0), "w": 1000, "h": 1000})
+    return sorted(out, key=lambda p: -p["w"])[:12]
+
+
 class Service:
     """Search, artists' releases, play, queue and add to the library, through Music Assistant itself: whatever services it
     has (Qobuz, Spotify, TIDAL, Plex, …) answer together, so Soundsquatch needs no plugin of its own for any of them.
@@ -587,12 +659,8 @@ class Service:
 
     @property
     def label(self):
-        try:  # Music Assistant refusing (a token it no longer takes) mustn't take Settings down with it: that's where a new one goes
-            names = [p.get("name") or p.get("domain") for p in client().call("providers") or []
-                     if p.get("type") == "music" and p.get("domain") not in STREAMING_SKIP]
-        except Exception:
-            names = []
-        return names[0] if names else "streaming"
+        got = streaming_providers()
+        return got[0]["name"] if got else "streaming"
 
     def available(self, can=None, player=""):
         return ON
@@ -615,15 +683,17 @@ class Service:
         return [self._row(a) for a in self._albums(term)]
 
     def _streaming_artist(self, name):
-        """The artist on a streaming service (through the library's link to it, or the search's own), as (item_id, provider)."""
+        """The artist on a streaming service that lists an artist's albums (through the library's link to it, or the
+        search's own), as (item_id, provider instance, the artist as found)."""
+        able = {p["instance"] for p in streaming_providers()}
         got = client().call("music/search", search_query=name, media_types=["artist"], limit=10) or {}
         for a in got.get("artists") or []:
             if _norm(a.get("name")) != _norm(name):
                 continue
-            if a.get("provider") not in ("library",) and (a.get("provider") or "").split("--")[0] not in STREAMING_SKIP:
+            if a.get("provider") in able:
                 return a["item_id"], a["provider"], a
             for m in a.get("provider_mappings") or []:
-                if m.get("provider_domain") not in STREAMING_SKIP:
+                if m.get("provider_instance") in able:
                     return m["item_id"], m["provider_instance"], a
         return None, None, None
 
@@ -639,10 +709,31 @@ class Service:
 
     def sheet(self, name, player=""):
         art, rels = self._releases(name)
-        if not art:
+        own = artist_full(name)  # the library's artist, with everything its metadata providers found
+        if not art and not own:
             return {"error": "no such artist on " + self.label}
-        return {"name": art.get("name") or name, "bio": "", "photo": picture(art), "heard": {},
-                "releases": [dict({k: v for k, v in r.items() if k != "_a"}, i=i) for i, r in enumerate(rels)], "similar": []}
+        who = own or art
+        return {"name": (art or own).get("name") or name, "bio": plain_text(((own or {}).get("metadata") or {}).get("description") or ((art or {}).get("metadata") or {}).get("description") or ""),
+                "photo": picture(who) or picture(art or {}), "heard": {},
+                "releases": [dict({k: v for k, v in r.items() if k != "_a"}, i=i) for i, r in enumerate(rels)], "similar": similar_artists(who)}
+
+    def top_songs(self, name, player=""):
+        """The artist's three best-known songs (Music Assistant's top tracks: the service's, or Last.fm's), one of each
+        title: [{title, album, url, cover}], the url Music Assistant's own address for the song."""
+        who = artist_full(name) or (self._streaming_artist(name)[2])
+        if not who:
+            return []
+        got = client().call("music/artists/top_tracks", item_id=who["item_id"], provider_instance_id_or_domain=who["provider"]) or []
+        out, seen = [], set()
+        for t in got:
+            k = _norm(re.sub(r"\s+-\s+.*$", "", t.get("name") or ""))
+            if not k or k in seen or not t.get("uri") or t.get("is_playable") is False:
+                continue
+            seen.add(k)
+            out.append({"title": t.get("name") or "", "album": (t.get("album") or {}).get("name") or "", "url": t["uri"], "cover": picture(t) or picture(t.get("album") or {})})
+            if len(out) >= 3:
+                break
+        return out
 
     def _pick(self, req):
         term, i = (req.get("term") or "").strip()[:120], int(req.get("index") or 0)

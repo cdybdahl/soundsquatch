@@ -1115,5 +1115,7 @@
  "{year} to the present": "{year} tot nu",
  "Music Assistant isn't letting Soundsquatch in. Paste a new long-lived token (its Settings, Profile).": "Music Assistant laat Soundsquatch niet binnen. Plak een nieuw langlevend token (in de Instellingen, Profiel).",
  "Give its address too": "Geef ook het adres",
- "Asking…": "Even vragen…"
+ "Asking…": "Even vragen…",
+ "Finding {name}'s best-known song…": "Het bekendste nummer van {name} zoeken…",
+ "Spinning {title} by {name} in {room}": "{title} van {name} draait in {room}"
 }
