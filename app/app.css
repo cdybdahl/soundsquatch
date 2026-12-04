@@ -221,7 +221,7 @@ h4.sub { margin: 1.4em 0 .5em; font: 600 12px var(--sans); letter-spacing: .18em
 .v-artists:not([hidden]) .letters { display: flex; }
 .view:not(.v-artists):not(.v-albums):not(.v-vinyl):not(.v-genre) .letters { display: none; }
 /* the bins (the Artist sort): a letter for each, the records under it; the letters beside the page to jump to */
-.az-h { margin: 38px 0 12px; font: 700 26px/1 var(--display); scroll-margin-top: calc(var(--safe-t, 0px) + 96px); }
+.az-h { margin: 38px 0 12px; padding-left: var(--gut); font: 700 26px/1 var(--display); scroll-margin-top: calc(var(--safe-t, 0px) + 96px); }
 .az-h button { font: inherit; color: var(--ink); padding: 0; }
 .az-h + .grid { margin-bottom: 8px; }
 .v-albums .grid, .v-vinyl .grid, .v-genre .az-h ~ .grid { margin-right: 18px; } /* clear of the letters */
@@ -417,8 +417,12 @@ input[type=range].vol::-webkit-slider-thumb { -webkit-appearance: none; width: 2
   .np-main { padding-top: calc(env(safe-area-inset-top, 0px) + 64px); gap: 26px; }
   .np-ctl button { width: 56px; height: 56px; }
   .np-ctl .big { width: 76px; height: 76px; }
-  .letters { display: none !important; }
-  .faces { margin-right: 0; }
+  /* the letters on a phone too: a slim rail down the right, the page kept clear of it */
+  .letters { right: 0; top: calc(var(--safe-t, 0px) + 84px); bottom: calc(64px + var(--barh) + var(--safe-b) + 12px); }
+  .letters button { font-size: 10px; padding: 0 5px; line-height: 1.2; }
+  .faces { margin-right: 18px; }
+  .v-albums .grid, .v-vinyl .grid, .v-genre .az-h ~ .grid { margin-right: 16px; }
+  .az-h { margin-right: 22px; }
 }
 
 /* ── hearts, stars, tags ── */
@@ -1946,3 +1950,4 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 
 /* how many the dig finds, beside Spin these */
 .dig-count { align-self: center; font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); white-space: nowrap; padding: 0 4px; }
+.sec .az-h { padding-left: 0; }

@@ -1828,7 +1828,7 @@ VIEWS.vinyl = function (el) {
       ${(A.cfg && A.cfg.discogs && A.cfg.discogs.error) ? `<p class="check bad">${esc(A.cfg.discogs.error)}</p>` : ""}</div>`;
     return;
   }
-  const sort = store.get("sq-vsort", "added"), st = digState("vinyl");
+  const sort = store.get("sq-vsort", "artist"), st = digState("vinyl"); // a record shop's bins to begin with
   const capture = (st.digital || []).indexOf("capture") >= 0;
   const rows = A.physical.filter(r => digMatch("vinyl", r)).map(vinylRow).sort(SORTS[sort][1]);
   if (capture) rows.sort((x, y) => captureRank(x.vinyl) - captureRank(y.vinyl)); // stable: the chosen order within each
@@ -2070,7 +2070,7 @@ function firstOut(a) {
 function azShelves(list, card) {
   const groups = [];
   list.forEach(a => { const L = azLetter(a[2]); if (!groups.length || groups[groups.length - 1].L !== L) groups.push({ L, items: [] }); groups[groups.length - 1].items.push(a); });
-  const jump = groups.length > 3 ? `<div class="letters">${groups.map(g => `<button data-act="letter" data-v="${g.L}">${g.L}</button>`).join("")}</div>` : "";
+  const jump = groups.length > 1 ? `<div class="letters">${groups.map(g => `<button data-act="letter" data-v="${g.L}">${g.L}</button>`).join("")}</div>` : "";
   return jump + groups.map(g => `<h2 class="az-h" data-l="${g.L}"><button data-act="azPick" aria-label="${T("Jump to a letter")}">${g.L}</button></h2><div class="grid">${g.items.map(card).join("")}</div>`).join("");
 }
 function byName(a, b) { a = norm(a).replace(/^the /, ""); b = norm(b).replace(/^the /, ""); return a < b ? -1 : a > b ? 1 : 0; }
@@ -2091,7 +2091,7 @@ const inView = a => !A.view || A.view.ids.has(+a[0]) || (a[10] || []).some(v => 
 const viewChip = () => A.view ? `<span class="view-chip" title="${T("Chosen for this room in Lyrion")}">${icon("list")} ${T("A library view:")} ${nn(A.view.ids.size, "album")}</span>` : "";
 VIEWS.albums = function (el) {
   loadMissing(); // what the service dropped, asked again each visit (the link fills in when it answers)
-  const sort = store.get("sq-sort", "added");
+  const sort = store.get("sq-sort", "artist"); // a record shop's bins to begin with
   if (!A.heard && digState("albums").heard) loadHeard().then(() => { if (current && current.el === el) VIEWS.albums(el); });
   // the shelves' albums, and beside them the records only on vinyl and the Archive's shows: Dig narrows them all
   const liveRows = A.archive.map(archRow), vinylRows = A.vinylOnly.map(vinylRow);
