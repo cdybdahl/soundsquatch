@@ -593,13 +593,17 @@ def physical_records(albums):
     """The collection beside the shelves: each record with the shelves' album it matches (0 for one on vinyl only) and,
     last, what Discogs says of it (genres, styles, the pressing's descriptions and notes, a box set, the house's rating)."""
     d = kv_get("discogs", {}) or {}
-    by, house = {}, {}
+    by, house, keyed = {}, {}, {}
     for a in albums:
         by.setdefault((loose_artist(a[2]), lms_qobuz.plain(a[1])), a[0])
+        keyed.setdefault(copies(a[2], a[1]), a[0])
         house[a[0]] = a[8] if len(a) > 8 else []
+    links = kv_get("vinyl_links", {}) or {}  # the house's word: Discogs release id → the digital album's key ("" none)
     out = []
     for r in d.get("records", []):
         m, det = by.get((loose_artist(r[2]), lms_qobuz.plain(r[1])), 0), dict(r[8]) if len(r) > 8 and r[8] else {}
+        if str(r[0]) in links:  # chosen by hand: that album (while the library has it), or none
+            m, det["linked"] = keyed.get(links[str(r[0])], 0) if links[str(r[0])] else 0, True
         # the house's genres (as the Albums page files them): the digital album's when it has one, else from Discogs's
         # styles (Post Rock, Shoegaze…), its broad genres only to break a tie
         det["h"] = house.get(m) or house_genres.pick([[x, 3] for x in det.get("s") or []] + [[x, 0] for x in det.get("g") or []], house_genres.DISCOGS)
@@ -889,13 +893,48 @@ def import_genres():
     load_library(force=True)  # the shelves with their genres
 
 
+_rg_picks = []  # the house's "Not this record?" choices, read once: album key → {rg ("" none), title, artist}
+
+
+def album_rg_picks():
+    if not _rg_picks:
+        _rg_picks.append(kv_get("album_rg", {}) or {})
+    return _rg_picks[0]
+
+
+def album_rg(req):
+    """An album's MusicBrainz record, as the house says ("Not this record?"): "rg" (that release group), "none" (MusicBrainz
+    doesn't have it), or "forget" (matched by title again). Its year, kind and credits follow; the credits are fetched anew."""
+    a, what = album_row(int(req.get("album") or 0)), req.get("what")
+    if not a or what not in ("rg", "none", "forget"):
+        return {"error": "album and what"}
+    picks, k = dict(album_rg_picks()), copies(a[2], a[1])
+    if what == "forget":
+        picks.pop(k, None)
+    else:
+        rg = str(req.get("rg") or "") if what == "rg" else ""
+        if what == "rg" and not re.fullmatch(r"[0-9a-f-]{36}", rg):
+            return {"error": "no such record"}
+        picks[k] = {"rg": rg, "title": a[1], "artist": a[2]}
+    kv_set("album_rg", picks)
+    _rg_picks[:] = [picks]
+    with db_lock, db() as c:
+        c.execute("delete from credits where k = ?", (k,))  # asked again, from the chosen record
+    payload["version"] += 1  # the albums' first years come again, now
+    payload["at"] = 0
+    return {"ok": True}
+
+
 def rg_of(a, tags=True):
     """An album's MusicBrainz release group, from its artist's profile (one browse for all their records, not a search
     each): (the group or None, whether the profile's groups can answer at all). Two of the name: the copy's year's, else
-    the one with fewest extra types ("Dig": the 1956 album, not the 1975 compilation)."""
+    the one with fewest extra types ("Dig": the 1956 album, not the 1975 compilation). The house's own choice first."""
     rgs = (get_profile(a[2])[0] or {}).get("rgs")
     if not rgs or (tags and "tags" not in rgs[0]):
         return None, False  # not fetched yet, or (for genres) kept before the groups carried their tags
+    pick = album_rg_picks().get(copies(a[2], a[1]))
+    if pick is not None:
+        return next((g for g in rgs if g["id"] == pick["rg"]), None), True
     t = lms_qobuz.plain(a[1])
     same = [g for g in rgs if lms_qobuz.plain(g["title"]) == t]
     yr = lambda g: int(g["date"][:4]) if g["date"][:4].isdigit() else 9999
@@ -1952,8 +1991,9 @@ MB_PAGE_TRIES = 4
 
 # The features that lean on MusicBrainz anew (label pages, a person's bands and trail, people and labels in search,
 # members and story names to person pages, choosing who an artist is, the one-time vetting of kept profiles): held
-# back from releases until MusicBrainz and Soundsquatch agree on how much it asks. On for this house (its compose).
-MB_EXTRAS = os.environ.get("SOUNDSQUATCH_MB_EXTRAS") == "1"
+# back from releases 0.16-0.19 while MusicBrainz turned many asks away; on since 0.20 (MetaBrainz: those refusals are
+# its global limit, not Soundsquatch). SOUNDSQUATCH_MB_EXTRAS=0 turns them off.
+MB_EXTRAS = os.environ.get("SOUNDSQUATCH_MB_EXTRAS", "1") != "0"
 
 
 def mb_get(path, **query):
@@ -2588,6 +2628,7 @@ def profile_for_app(name, again=False):
     out["heard"] = heard(d.get("qobuz", {}).get("name") or name)
     out["kexp"] = kexp_of(name) or kexp_of(d.get("qobuz", {}).get("name") or "")
     out["hidden_tags"] = kv_get("hidden-tags", {}).get(key(name), [])
+    out["rg_picks"] = {lms_qobuz.plain(v["title"]): v["rg"] for v in album_rg_picks().values() if key(v["artist"]) == key(name)}  # the house's "Not this record?"
     if shared_name(d.get("name") or name):  # Discogs's pictures, found by name, may be a namesake's: not shown
         out["photos"] = []
     return out
@@ -3846,6 +3887,26 @@ def record_link(req):
         links.append({"who": who, "svc": svc, "album": album, "same": what == "same", "title": str(req.get("title") or "")[:300], "at": time.time()})
     kv_set("record_links", links)
     return {"ok": True, "links": links}
+
+
+def vinyl_link(req):
+    """A record on the shelf and its digital album, as the house says: "album" (that one, by its key), "none" (no digital
+    copy, whatever the matching thinks), or "forget" (the matching decides again). By Discogs's release id."""
+    rid, what = str(req.get("record") or "")[:20], req.get("what")
+    if not rid.isdigit() or what not in ("album", "none", "forget"):
+        return {"error": "record and what"}
+    links = dict(kv_get("vinyl_links", {}) or {})
+    if what == "forget":
+        links.pop(rid, None)
+    else:
+        a = album_row(int(req.get("album") or 0)) if what == "album" else None
+        if what == "album" and not a:
+            return {"error": "no such album"}
+        links[rid] = copies(a[2], a[1]) if a else ""
+    kv_set("vinyl_links", links)
+    payload["version"] += 1  # the records come again with it, now (not after the half minute profiles wait)
+    payload["at"] = 0
+    return {"ok": True}
 
 
 def note_found(artist, album, req):
@@ -8037,7 +8098,7 @@ class Handler(BaseHTTPRequestHandler):
                    "/api/ban", "/api/station-edit", "/api/artist-tags", "/api/artist-who"}  # what changes the house for everyone: settings, files, never-play, stations
         if self.path in guarded and not pin_ok(self.headers.get("X-Soundsquatch-PIN")):
             return self.reply({"error": "pin", "pin": True}, status=403)
-        routes = {"/api/spoken-play": spoken_play, "/api/spoken-mark": spoken_mark, "/api/record-link": record_link, "/api/ban": ban, "/api/station-edit": station_edit, "/api/settings": save_settings, "/api/keep": keep_from_log, "/api/repair-options": repair_options, "/api/repair": repair_do,
+        routes = {"/api/album-rg": album_rg, "/api/vinyl-link": vinyl_link, "/api/spoken-play": spoken_play, "/api/spoken-mark": spoken_mark, "/api/record-link": record_link, "/api/ban": ban, "/api/station-edit": station_edit, "/api/settings": save_settings, "/api/keep": keep_from_log, "/api/repair-options": repair_options, "/api/repair": repair_do,
                   "/api/ma/play": lambda r: backend_ma.play_uri(r.get("player"), r.get("uri"), r.get("how")) if backend_ma.ON and lms_qobuz.PLAYER.match(r.get("player") or "") and r.get("uri") else {"error": "nothing to play"},
                   "/api/ma/config/save": lambda r: (backend_ma.config_save(r.get("kind"), r.get("id"), r.get("values") or {}), {"ok": True})[1] if backend_ma.ON else {"error": "not Music Assistant"},
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,

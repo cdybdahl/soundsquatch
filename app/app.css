@@ -1931,3 +1931,13 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
   .sp-acts { flex-direction: column; }
   .sp-play, .sp-mark { width: 40px; height: 40px; }
 }
+
+/* a record's digital album, chosen by hand */
+.rec-link-line { margin: 8px 0 4px; font-size: .9em; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.pick-list { display: flex; flex-direction: column; gap: 6px; margin: 14px 0; max-height: none; }
+.pick-row { display: flex; align-items: center; gap: 12px; padding: 8px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .04); color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.pick-row.on { outline: 1px solid var(--accent); }
+.pick-row img, .pick-row .noart { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; flex: none; }
+.pick-row span { display: flex; flex-direction: column; min-width: 0; }
+.pick-row em { font-style: normal; color: var(--faint); font-size: .85em; }

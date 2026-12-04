@@ -97,6 +97,8 @@ const serviceOwned = (seen, title, group, who) => seen.has(recordKey(title, who)
 const otherScript = t => { const k = squash(fold(t).replace(MATCH_ASIDES, "")); return /[^\x00-\x7f]/.test(k) && !/[a-z]/.test(k); }; // letters beyond ASCII, and no Latin ones
 // MusicBrainz's record of an album (its release group, with the date it first came out), by title
 const rgOf = (title, rgs, year) => { // the same title; else one the beginning of the other ("Before the Flood" / "…: Music From the Motion Picture")
+  const pick = rgs && rgs.picks && rgs.picks[plain(title)]; // the house's "Not this record?": that record, or none
+  if (pick != null) return pick ? rgs.find(r => r.id === pick) : undefined;
   const t = plain(title), y = +year || 0, all = (rgs || []).filter(r => !y || !(+String(r.date || "").slice(0, 4) > y + 1)); // never a record that came out after the copy's own year
   const same = all.filter(r => plain(r.title) === t);
   if (same.length > 1) { // two of the name (Miles Davis's "Dig": the 1956 album and a 1975 compilation): the year's, else the plain album, else the first
@@ -584,7 +586,7 @@ function profile(name) {
   const k = norm(name);
   const have = A.profiles.get(k);
   if (have && (!have.partial || Date.now() - have._at < 1200)) return have._p || Promise.resolve(have);
-  const p = api("/api/artist?name=" + encodeURIComponent(name)).then(d => { d._at = Date.now(); A.profiles.set(k, d); return d; })
+  const p = api("/api/artist?name=" + encodeURIComponent(name)).then(d => { d._at = Date.now(); if (d.rgs) d.rgs.picks = d.rg_picks || {}; A.profiles.set(k, d); return d; })
     .catch(e => { A.profiles.delete(k); throw e; });
   A.profiles.set(k, Object.assign(have || {}, { _p: p, partial: true, _at: Date.now() }));
   return p;
@@ -1558,6 +1560,12 @@ VIEWS.front = function (el) {
 // a record on the shelf, as fully as an album's page: its cover and pressing, then tabs for its tracks (by side, with
 // their credits and those the turntable has heard), its story, the credits, the pressing's particulars (labels, barcodes,
 // the run-out groove), its videos and its plays; more by the artist at the foot. A back arrow to where you came from.
+// which digital album a record is, when the matching got it wrong or found none: chosen here, kept by the record
+function vinylLinkLine(r, alb) {
+  const linked = pressDetails(r).linked, choices = albumsBy(r[2]).length;
+  if (!linked && !choices && !alb) return "";
+  return `<div class="rec-link-line dim">${linked ? (alb ? T("You chose this digital album.") : T("You said there's no digital copy.")) + " " : ""}<button class="link-btn" data-act="vinylPick" data-v="${r[0]}">${alb ? T("Not this album?") : T("The digital album is…")}</button>${linked ? ` &middot; <button class="link-btn" data-act="vinylLink" data-v="${r[0]}" data-what="forget">${T("Let it match again")}</button>` : ""}</div>`;
+}
 VIEWS.record = function (el, id) {
   const r = (A.physical || []).find(x => String(x[0]) === String(id));
   if (!r) { el.innerHTML = `${pageBar(T("Records"), [], "", true)}<p class="dim center">${T("That record isn't in the collection any more.")}</p>`; return; }
@@ -1569,7 +1577,7 @@ VIEWS.record = function (el, id) {
     <div class="record-art">${r[4] ? `<img src="${esc(pic(r[4], 1200))}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}</div>
     <div class="record-text"><div class="kicker">${icon("disc")} ${alb ? `On ${esc(formatWord(r).toLowerCase())}` : `On ${esc(formatWord(r).toLowerCase())} only`}</div>
       <h1>${esc(title)}</h1><a class="record-by" href="${artistHref(r[2])}">${esc(r[2])}</a>
-      ${alb ? `<a class="rec-digital" href="${albumHref(alb[0])}">${cover(alb[4], 150) ? `<img src="${cover(alb[4], 150)}" alt="">` : ""}<span><em>${T("Also among your digital albums")}</em><b>${esc(alb[1])}</b><i>${[cap(sourceWords(alb[9])), alb[6] || ""].filter(Boolean).map(esc).join(" &middot; ")}</i></span></a>` : ""}
+      ${vinylLinkLine(r, alb)}${alb ? `<a class="rec-digital" href="${albumHref(alb[0])}">${cover(alb[4], 150) ? `<img src="${cover(alb[4], 150)}" alt="">` : ""}<span><em>${T("Also among your digital albums")}</em><b>${esc(alb[1])}</b><i>${[cap(sourceWords(alb[9])), alb[6] || ""].filter(Boolean).map(esc).join(" &middot; ")}</i></span></a>` : ""}
       <dl class="rec-facts">${[["Year", recordYear(r) && recordYear(r) !== r[3] ? T("{year} (this pressing {pressing})", { year: recordYear(r), pressing: r[3] }) : r[3] || ""], ["Format", r[5] + (d.t ? ", " + Array.from(new Set(d.t.split(/,\s*/))).join(", ") : "")], ["Label", r[6]],
         [T("Genre"), (d.s || d.g || []).join(", ")], ["Added", r[7] ? new Date(r[7] + "T12:00:00").toLocaleDateString(LOCALE, { month: "long", day: "numeric", year: "numeric" }) : ""]]
         .filter(x => x[1]).map(x => `<dt>${x[0]}</dt><dd>${esc(String(x[1]))}</dd>`).join("")}<dt class="rec-more-dt" hidden></dt></dl>
@@ -1669,7 +1677,7 @@ MAG.album = function (el, id) {
     };
     el.paintReview = story;
     if (d.review != null) story(d); else api("/api/review?id=" + encodeURIComponent(id)).then(r => { if (el.isConnected) story(r); }).catch(() => story({ review: "", why: "failed" }));
-    if (on("features", "credits")) creditsFor(a[0]).then(c => { const box = $(".mag-credits", el); if (box && el.isConnected) box.innerHTML = creditsHtml(c) || `<p class="dim">${T("No credits known for it.")}</p>`; }).catch(() => {});
+    if (on("features", "credits")) creditsFor(a[0]).then(c => { const box = $(".mag-credits", el); if (box && el.isConnected) box.innerHTML = creditsHtml(c, a) || `<p class="dim">${T("No credits known for it.")}</p>`; }).catch(() => {});
     trackCredits(el, a[0], d, ".mag-tracks");
     if (title) albumPlays(el, a[0], d, ".mag-tracks");
     if (title) soundsLike(el, a[0], true);
@@ -1710,7 +1718,7 @@ VIEWS.album = function (el, id) {
     }).join("")}</div>`;
     $(".al-kick", el).insertAdjacentHTML("beforeend", (a[3] || a[6] ? " &middot; " : "") + T("{tracks} &middot; {min} min", { tracks: nn(d.tracks.length, "track"), min: Math.round(total / 60) }));
     if (!title) { $(".al-title", el).textContent = d.album; $(".al-by", el).textContent = by; $(".al-by", el).setAttribute("href", artistHref(by)); }
-    if (title && on("features", "credits")) creditsFor(a[0]).then(c => { const box = $("#al-credits", el); if (box && el.isConnected) box.outerHTML = creditsHtml(c); }).catch(() => {});
+    if (title && on("features", "credits")) creditsFor(a[0]).then(c => { const box = $("#al-credits", el); if (box && el.isConnected) box.outerHTML = creditsHtml(c, A.byId.get(+id) || a); }).catch(() => {});
     if (title) trackCredits(el, a[0], d, ".album-head .tracks");
     if (title) albumPlays(el, a[0], d, ".album-head .tracks");
     if (title) soundsLike(el, a[0], false);
@@ -2328,13 +2336,14 @@ VIEWS.label = function (el, arg) {
       ${rest.length ? section(T("Beyond your library"), T("From the label"), `<div class="grid">${rest.map(w => workCard(Object.assign({ roles: [w.type].filter(Boolean) }, w))).join("")}</div>`) : `<p class="dim center">${T("Nothing more from them on MusicBrainz.")}</p>`}`;
   }).catch(() => { const h = $(".hist", el); if (h) h.innerHTML = `<p class="dim center">${T("MusicBrainz isn't answering. The squatch knocked twice.")}</p>`; });
 };
-function creditsHtml(c) {
-  if (!c || !c.people || !c.people.length) return "";
+function creditsHtml(c, a) {
+  const notThis = a && mbx() ? ` &middot; <button class="link-btn" data-act="albumRgPick" data-v="${a[0]}">${T("Not this record?")}</button>` : "";
+  if (!c || !c.people || !c.people.length) return notThis ? `<div class="credit al-rg-line">${T("MusicBrainz knows no credits for it")}${notThis}</div>` : "";
   const byRole = {};
   c.people.forEach(p => p.roles.forEach(r => { (byRole[r[0]] = byRole[r[0]] || []).push(personLink(p, trackList(r[1]))); }));
   const roles = Object.keys(byRole).sort((a, b) => roleRank(a) - roleRank(b) || (a < b ? -1 : 1));
   return section(T("Who made it"), T("Credits"), `<dl class="credits">${roles.map(r => `<dt>${esc(r.charAt(0).toUpperCase() + r.slice(1))}</dt><dd>${byRole[r].join("<br>")}</dd>`).join("")}</dl>
-    <div class="credit">${[c.label ? labelLinks(c.label) : "", esc((c.date || "").slice(0, 4))].filter(Boolean).join(" &middot; ")}${c.label || c.date ? " &middot; " : ""}From MusicBrainz</div>`, "", "credits-sec");
+    <div class="credit">${[c.label ? labelLinks(c.label) : "", esc((c.date || "").slice(0, 4))].filter(Boolean).join(" &middot; ")}${c.label || c.date ? " &middot; " : ""}${T("From MusicBrainz")}${notThis}</div>`, "", "credits-sec");
 }
 VIEWS.person = function (el, arg) {
   const cut = arg.indexOf("/"), mbid = arg.slice(0, cut), name = arg.slice(cut + 1);
@@ -3377,6 +3386,47 @@ function send(cmd, words) {
 }
 function inOrder() { return A.st && +A.st["playlist shuffle"] ? lms(A.room, ["playlist", "shuffle", 0]) : Promise.resolve(); }
 const ACT = {
+  albumRgPick: v => {
+    const a = A.byId.get(+v); if (!a) return;
+    profile(a[2]).then(p => {
+      const rgs = (p.rgs || []).slice().sort((x, y) => String(x.date || "9").localeCompare(String(y.date || "9"))), now = rgOf(a[1], p.rgs, a[3]), picked = p.rg_picks && p.rg_picks[plain(a[1])] != null;
+      const what = r => [String(r.date || "").slice(0, 4), [r.type].concat(r.extra || []).filter(Boolean).join(", ")].filter(Boolean).map(esc).join(" &middot; ");
+      openSheet(`<div class="kicker">${T("Which record is it on MusicBrainz?")}</div><h3>${esc(a[1])}</h3><div class="dim">${T("Its first year, its kind and its credits come from the one chosen.")}</div>
+        <div class="pick-list">${rgs.map(r => `<button class="pick-row ${now && now.id === r.id ? "on" : ""}" data-act="albumRg" data-v="${a[0]}" data-what="rg" data-rg="${esc(r.id)}"><span><b>${esc(r.title)}</b><em>${what(r)}</em></span></button>`).join("") || `<p class="dim">${T("MusicBrainz lists no records of theirs yet.")}</p>`}</div>
+        <div class="acts col"><button class="btn ghost" data-act="albumRg" data-v="${a[0]}" data-what="none">${T("MusicBrainz doesn't have it")}</button>${picked ? `<button class="btn ghost" data-act="albumRg" data-v="${a[0]}" data-what="forget">${T("Let it match again")}</button>` : ""}</div>`);
+    }).catch(() => toast(T("The server didn't answer")));
+  },
+  albumRg: (v, t) => {
+    closeSheet();
+    const a = A.byId.get(+v);
+    api("/api/album-rg", { album: +v, what: t.dataset.what, rg: t.dataset.rg || "" }).then(r => {
+      if (r.error) return toast(r.error);
+      if (a) A.profiles.delete(norm(a[2])); creditCache.delete(String(v));
+      return loadLibrary().then(() => { // the album's page, and every page with its year or kind, drawn again
+        Array.from(A.views.keys()).forEach(h => { const view = A.views.get(h); if (view !== current) { view.el.remove(); A.views.delete(h); } });
+        if (current && current.kind === "album") ((magOn() && MAG.album) || VIEWS.album)(current.el, v);
+        toast({ rg: T("That record it is"), none: T("Not on MusicBrainz, then"), forget: T("It matches on its own again") }[t.dataset.what]);
+      });
+    }).catch(() => toast(T("The server didn't answer")));
+  },
+  vinylPick: v => {
+    const r = (A.physical || []).find(x => String(x[0]) === String(v)); if (!r) return;
+    const list = albumsBy(r[2]);
+    openSheet(`<div class="kicker">${T("The digital album is…")}</div><h3>${esc(r[1])}</h3><div class="dim">${esc(r[2])}</div>
+      <div class="pick-list">${list.map(a => `<button class="pick-row ${a[0] === r[8] ? "on" : ""}" data-act="vinylLink" data-v="${r[0]}" data-what="album" data-album="${a[0]}">${a[4] ? `<img src="${cover(a[4], 120)}" alt="">` : `<span class="noart sq">${icon("squatch")}</span>`}<span><b>${esc(a[1])}</b><em>${[a[3] || "", cap(sourceWords(a[9]))].filter(Boolean).map(esc).join(" &middot; ")}</em></span></button>`).join("")}</div>
+      <div class="acts col"><button class="btn ghost" data-act="vinylLink" data-v="${r[0]}" data-what="none">${T("No digital copy")}</button></div>`);
+  },
+  vinylLink: (v, t) => {
+    closeSheet();
+    api("/api/vinyl-link", { record: v, what: t.dataset.what, album: +t.dataset.album || 0 }).then(r => {
+      if (r.error) return toast(r.error);
+      return loadPhysical().then(() => { // the record page, and every page that shows the pair, drawn again
+        Array.from(A.views.keys()).forEach(h => { const view = A.views.get(h); if (view !== current) { view.el.remove(); A.views.delete(h); } });
+        if (current && current.kind === "record") VIEWS.record(current.el, v);
+        toast({ album: T("Linked"), none: T("No digital copy, then"), forget: T("It matches on its own again") }[t.dataset.what]);
+      });
+    }).catch(() => toast(T("The server didn't answer")));
+  },
   spokenPlay: v => {
     if (!A.room) return toast(T("Choose a room first"));
     api("/api/spoken-play", { uri: v, player: A.room }).then(r => { if (r.error) return toast(r.error); toast(T("Spinning it in {room}", { room: roomName(A.room) })); setTimeout(poll, 800); })
