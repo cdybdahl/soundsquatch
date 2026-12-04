@@ -1962,3 +1962,4 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .mag-spin .ic { width: 14px; height: 14px; margin-left: 2px; }
 .mag-spin:hover { border-color: var(--accent); color: var(--accent); }
 .fp-artist-acts { margin-top: 14px; }
+.fp-lead-acts { display: flex; flex-wrap: wrap; gap: 0 26px; }

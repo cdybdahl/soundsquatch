@@ -1451,6 +1451,8 @@ VIEWS.front = function (el) {
     const h = r[0], stories = (r[1].stories || []).filter(st => st.kind !== "night" || on("features", "archive")), st = (A.stations && A.stations.stations) || [];
     const issue = Math.floor((Date.now() - new Date("2026-01-01").getTime()) / 86400000) + 1;
     const date = new Date().toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    // beside the lead's Spin it: another lead story in its place, a record or an artist drawn at random (nothing plays)
+    const leadOthers = () => `<button class="fp-spin" data-act="surprise">${icon("dice")} ${T("Another record")}</button><button class="fp-spin" data-act="pickArtist">${icon("person")} ${T("Another artist")}</button>${picked || A.heroPick ? `<button class="fp-spin" data-act="heroBack">${T("Back to today's paper")}</button>` : ""}`;
     const story = (x, big) => {
       const years = x.years ? cap(inWords(x.years)) + (x.years === 1 ? " year" : " years") : "";
       const k = { day: [T("On this day"), `${years} ago today`, x.title, x.artist, albumHref(x.album_id), cover(x.art, big ? 1600 : 600)],
@@ -1467,7 +1469,7 @@ VIEWS.front = function (el) {
       const text = x.text ? standfirst(x.text, big ? 300 : 150) : x.kind === "night" && x.others ? `One of ${x.others + 1} shows in your Archive collections recorded on this date.`
         : x.rec ? shelfText(x) : "";
       return `<article class="fp-story ${big ? "lead" : ""}"><a href="${k[4]}">${k[5] ? `<figure${x.album_id || x.rec ? ` class="sq"` : ""}><img src="${esc(R(k[5]))}" alt=""></figure>` : ""}</a>
-        <div class="mag-dept">${k[0]}</div><div class="fp-when">${esc(k[1])}</div><h2><a href="${k[4]}">${esc(k[2])}</a></h2><div class="fp-by">${esc(k[3])}</div>${text ? `<p>${esc(text)}</p>` : ""}${x.album_id ? `<button class="fp-spin" data-act="playAlbum" data-v="${x.album_id}">${icon("play")} ${T("Spin it")}</button>` : ""}${big ? leadShelf(x, text) : ""}</article>`;
+        <div class="mag-dept">${k[0]}</div><div class="fp-when">${esc(k[1])}</div><h2><a href="${k[4]}">${esc(k[2])}</a></h2><div class="fp-by">${esc(k[3])}</div>${text ? `<p>${esc(text)}</p>` : ""}${big ? `<div class="fp-lead-acts">` : ""}${x.album_id ? `<button class="fp-spin" data-act="playAlbum" data-v="${x.album_id}">${icon("play")} ${T("Spin it")}</button>` : ""}${big ? leadOthers() + "</div>" + leadShelf(x, text) : ""}</article>`;
     };
     // under the lead story, the artist's albums in your library (the band's, for a member): the story goes on from the
     // words to the music, and the column doesn't stop short beside a long one; fewer when the words are long
@@ -1539,8 +1541,7 @@ VIEWS.front = function (el) {
     el.innerHTML = `<article class="mag fp">
       <header class="fp-plate"><div class="fp-line"><span>Vol. 1 &middot; No. ${issue} &middot; ${edition()}</span><span>${esc(date)}</span><span>${nn(A.albums.length, "record")} in your library</span></div>
         <h1>Sound<em>squatch</em></h1><div class="fp-line fp-tag"><a class="fp-gear" href="#/settings" aria-label="${T("Settings")}">${icon("gear")}</a><span>${T("Your music, connected.")}</span><button class="mast-search" data-act="searchOpen" aria-label="${T("Search")}">${icon("search")}</button></div></header>
-      <div class="fp-top"><div class="fp-leadcol">${lead ? story(lead, true) : `<p class="dim">${T("No stories today.")}</p>`}
-        <div class="fp-lucky"><span>${T("Another lead story:")}</span><button data-act="surprise">${icon("dice")} ${T("a record at random")}</button><button data-act="pickArtist">${icon("person")} ${T("an artist at random")}</button>${picked || A.heroPick ? `<button data-act="heroBack">${T("Back to today's paper")}</button>` : ""}</div></div>
+      <div class="fp-top"><div class="fp-leadcol">${lead ? story(lead, true) : `<p class="dim">${T("No stories today.")}</p>`}</div>
         <div class="fp-also">${rest.map(x => story(x, false)).join("")}</div></div>
       ${frontBody}
     </article>`;
