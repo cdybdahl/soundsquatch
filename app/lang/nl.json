@@ -1148,5 +1148,16 @@
   "one": "aflevering",
   "other": "afleveringen"
  },
- "Older episodes": "Oudere afleveringen"
+ "Older episodes": "Oudere afleveringen",
+ "a Radio tab: the stations saved in Music Assistant, and its radio sources (TuneIn, Radio Browser…) to find more": "een Radio-tabblad: de zenders die in Music Assistant bewaard zijn, en de radiobronnen (TuneIn, Radio Browser…) om meer te vinden",
+ "Your stations": "Je zenders",
+ "Find stations": "Zenders zoeken",
+ "Music Assistant has no radio yet: add a radio source (TuneIn, Radio Browser, SomaFM…) in its own pages, under Settings, Music Assistant.": "Music Assistant heeft nog geen radio: voeg een radiobron toe (TuneIn, Radio Browser, SomaFM…) in de eigen pagina's, onder Instellingen, Music Assistant.",
+ "Stops in {m} min.": "Stopt over {m} min.",
+ "just now": "zojuist",
+ "{m} min ago": "{m} min geleden",
+ "{h} h ago": "{h} u geleden",
+ "{d} days ago": "{d} dagen geleden",
+ "{n} sent": "{n} verstuurd",
+ "Music Assistant is scrobbling these plays too ({names}), so each would count twice. Turn one of them off: its own is under Settings, Music Assistant.": "Music Assistant scrobblet deze nummers ook ({names}), dus elk zou twee keer tellen. Zet er één uit: die van Music Assistant staat onder Instellingen, Music Assistant."
 }

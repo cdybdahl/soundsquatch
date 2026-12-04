@@ -210,7 +210,7 @@ const has = k => !A.cfg || !A.cfg.have || A.cfg.have[k] !== false;
 const NEEDS = { archive: "archive", stations: "radio" };
 // what a Music Assistant house can't have: changing its files (Soundsquatch finds them through Lyrion), the turntable's
 // captures filed into Lyrion's folders, the Internet Archive (a Lyrion plugin)
-const MA_NOT = ["write_files", "turntable_capture", "prefer_captured", "capture_level", "archive", "netradio"];
+const MA_NOT = ["write_files", "turntable_capture", "prefer_captured", "capture_level", "archive"];
 const on = (group, k) => !(group === "features" && A.cfg && A.cfg.backend === "ma" && MA_NOT.indexOf(k) >= 0)
   && (group !== "features" || !NEEDS[k] || has(NEEDS[k])) && (!A.cfg || !A.cfg[group] || A.cfg[group][k] !== false);
 const device = { get: (k, d) => store.get("sq-dev-" + k, d), set: (k, v) => store.set("sq-dev-" + k, v) };
@@ -2520,7 +2520,7 @@ const CONN = [["lms_url", T("Lyrion"), T("its address, as the server reaches it"
   ["ma_url", T("Music Assistant"), T("to use it as the music server instead of Lyrion: its address and a long-lived token (its Settings, Profile). Empty: Lyrion"), "ma_ok"],
   ["listening_db", T("Listening log"), T("a recorder of the house's own, if there is one; otherwise Soundsquatch keeps the log itself"), "listening_ok"]];
 const FEATS = [["squatches", T("Rate in squatches"), T("a walking sasquatch for each star; off, plain stars")], ["stations", T("Stations"), T("radio seeded from artists you choose")], ["archive", T("Internet Archive"), T("shows from the ArchiveLMA plugin")],
-  ["history", T("History"), T("the History tab, from the listening log")], ["netradio", T("Internet radio"), T("a Radio tab: Lyrion's internet radio stations and your Lyrion favorites")], ["credits", T("Credits"), T("who made each album, from MusicBrainz")], ["lyrics", T("Lyrics"), T("synced lyrics in Now Playing (LRCLIB)")],
+  ["history", T("History"), T("the History tab, from the listening log")], ["netradio", T("Internet radio"), T("a Radio tab: Lyrion's internet radio stations and your Lyrion favorites"), T("a Radio tab: the stations saved in Music Assistant, and its radio sources (TuneIn, Radio Browser…) to find more")], ["credits", T("Credits"), T("who made each album, from MusicBrainz")], ["lyrics", T("Lyrics"), T("synced lyrics in Now Playing (LRCLIB)")],
   ["write_files", T("Change music files"), T("genres, titles and covers written into the files; Remove from the library moves them to music-removed. Off, genres are Soundsquatch's own and the files are never touched")],
   ["turntable_capture", T("Keep the turntable's songs"), T("each song the record player plays written as a tagged FLAC into the music folder (From vinyl), so the library has it")],
   ["prefer_captured", T("Vinyl captures first"), T("an album with a take captured from the turntable opens and spins that take; off, the best-sounding copy does")],
@@ -2590,17 +2590,19 @@ function discogsRow(c) {
 }
 function scrobbleRow(c) {
   const s = c.scrobble || {};
-  const ago = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
-  const now = s.on ? (s.error ? `<span class="check bad">${esc(s.error)}</span>` : `<span class="check good">${s.sent.toLocaleString()} sent${s.last ? ", " + T("the last {when}", { when: ago(s.last) }) : ""}</span>`) : `<span class="check bad">${T("not connected")}</span>`;
+  const ago = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? T("just now") : m < 60 ? T("{m} min ago", { m }) : m < 1440 ? T("{h} h ago", { h: Math.round(m / 60) }) : T("{d} days ago", { d: Math.round(m / 1440) }); };
+  const now = s.on ? (s.error ? `<span class="check bad">${esc(s.error)}</span>` : `<span class="check good">${T("{n} sent", { n: s.sent.toLocaleString(LOCALE) })}${s.last ? ", " + T("the last {when}", { when: ago(s.last) }) : ""}</span>`) : `<span class="check bad">${T("not connected")}</span>`;
   return `<div class="set-field conn" data-k="scrobble"><span><b>${T("Scrobbles")}</b><em>${T("each play heard to the end (half the track, or four minutes) sent to a scrobble server, for its charts and history: your own (Maloja, Koito) or ListenBrainz. The first time, everything the listening log already holds goes too")}</em></span>
     <span class="conn-now">${now}<button class="pill" data-act="connEdit">${s.on ? T("Change") : T("Connect")}</button></span>
+    ${(s.twice || []).length ? `<p class="plan-note ma-alert">${T("Music Assistant is scrobbling these plays too ({names}), so each would count twice. Turn one of them off: its own is under Settings, Music Assistant.", { names: esc(s.twice.join(", ")) })}</p>` : ""}
     <input data-scrobble-url type="url" value="${esc(s.url || "")}" placeholder="${T("the server's ListenBrainz address (empty to disconnect)")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
     <input data-scrobble-token type="password" placeholder="${s.set ? T("a new token (leave empty to keep it)") : T("its token for Soundsquatch")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
     <p class="plan-note">${T("Maloja: its address followed by /apis/listenbrainz, and an API key from its admin page. ListenBrainz: https://api.listenbrainz.org and the token on your settings page there.")}</p>
     <div class="acts"><button class="btn" data-act="scrobbleSave">${T("Save and send")}</button></div></div>`;
 }
 // Settings in four tabs, the one last used kept on each device; a new version is announced above them all
-const SET_TABS = [["device", T("This device")], ["discover", T("Discover")], ["house", T("House")], ["lyrion", T("Lyrion")], ["help", T("Help")]];
+const SET_TABS = [["device", T("This device")], ["discover", T("Discover")], ["house", T("House")], ["lyrion", T("Lyrion")], ["ma", T("Music Assistant")], ["help", T("Help")]];
+const setTabShown = t => t === "lyrion" ? !isMA() : t === "ma" ? isMA() : true; // the music server's own tab: whichever it is
 // Lyrion's own settings pages in a frame as tall as the page in it, so the whole page scrolls as one: they come through
 // Soundsquatch's address (Handler.lyrion_web), so their height can be read, and kept as they change
 function fitFrame(f) {
@@ -2627,7 +2629,7 @@ function lyrionFrame(box, page) {
       if (foot && own) foot.style.display = "none"; f.contentWindow.scrollTo(0, 0); } catch (e) { bar.hidden = true; }
   });
 }
-const setTab = () => { const t = device.get("settab", "device"); return SET_TABS.some(x => x[0] === t) && !(t === "lyrion" && isMA()) ? t : "device"; };
+const setTab = () => { const t = device.get("settab", "device"); return SET_TABS.some(x => x[0] === t) && setTabShown(t) ? t : "device"; };
 const inTab = (t, html) => `<div class="set-tab" data-tab="${t}">${html}</div>`;
 // Discover's sections as a list in the page's order: a switch each, and a grip to drag one to another place
 // the Discover sections made from Lyrion plugins: a Music Assistant house has none of them, so they aren't offered
@@ -2645,10 +2647,10 @@ function drawSettings(el) {
   const rooms = A.rooms, start = device.get("room", ""); // a group (Lyrion's Groups plugin) too: some houses play in one most of the time
   $(".settings", el).innerHTML = `
     ${c.update ? section(T("A new version"), T("Soundsquatch {version}", { version: esc(c.update.version) }), `<div class="set-row update"><span><b>${T("It's out")}</b><em>${T("to update, on the machine it runs on, in its folder:")} <code>${T("docker compose pull &amp;&amp; docker compose up -d")}</code>${T(". Everything kept in ./data stays.")}</em></span><a class="pill" href="${esc(c.update.url)}" target="_blank" rel="noopener">${T("What's new")}</a></div>`) : ""}
-    <div class="seg set-tabs">${SET_TABS.filter(t => t[0] !== "lyrion" || !isMA()).map(t => `<button class="${t[0] === setTab() ? "on" : ""}" data-act="setTab" data-v="${t[0]}">${t[1]}</button>`).join("")}</div>
+    <div class="seg set-tabs">${SET_TABS.filter(t => setTabShown(t[0])).map(t => `<button class="${t[0] === setTab() ? "on" : ""}" data-act="setTab" data-v="${t[0]}">${t[1]}</button>`).join("")}</div>
     ${inTab("house", section(T("For every device in the house"), T("Features"), FEATS.filter(f => !(isMA() && MA_NOT.indexOf(f[0]) >= 0)).filter(f => (f[0] !== "prefer_captured" || on("features", "turntable_capture") || A.albums.some(capSticker)) && (f[0] !== "capture_level" || on("features", "turntable_capture"))).map(f => NEEDS[f[0]] && !has(NEEDS[f[0]])
       ? `<div class="set-row toggle missing"><span><b>${f[1]}</b><em>needs the ${PLUGIN_FOR[f[0]]} plugin in Lyrion</em></span><i class="sw"></i></div>`
-      : toggle("setFeat", f[0], c.features[f[0]], f[1], f[2])).join("")))}
+      : toggle("setFeat", f[0], c.features[f[0]], f[1], isMA() && f[3] || f[2])).join("")))}
     ${inTab("house", section(T("For every device in the house"), T("Rooms"), rooms.map(p => { const r = c.rooms[p.playerid] || {};
         return `<div class="set-row"><span><b>${esc(roomName(p.playerid))}</b><em>${r.name ? esc(p.name) + " in " + SERVER() : T("as {server} names it", { server: SERVER() })}${r.fixed ? T(" &middot; volume set on the device") : ""}</em></span><button class="pill" data-act="roomEdit" data-v="${p.playerid}">${T("Change")}</button></div>`; }).join("") || `<p class="dim">${T("No players are connected to Lyrion.")}</p>`))}
     ${inTab("discover", section(T("For every device in the house"), T("Discover"), discList(c)))}
@@ -2664,7 +2666,7 @@ function drawSettings(el) {
       <div class="set-row"><span><b>${T("Look")}</b><em>${T("Classic, or set like a printed music magazine")}</em></span><div class="seg">${[["classic", T("Classic")], ["magazine", T("Magazine")]].map(l => `<button class="${(magOn() ? "magazine" : "classic") === l[0] ? "on" : ""}" data-act="setLook" data-v="${l[0]}">${l[1]}</button>`).join("")}</div></div>
       ${toggle("setOsk", "", oskOn(), T("On-screen keyboard"), T("for a device without a keyboard of its own, like a wall display"))}
       ${document.documentElement.classList.contains("wall") ? toggle("setNpViz", "", npVizOn(), T("Now Playing visual"), T("the record turning, its tonearm crossing the side, and the side as a timeline, in Now Playing's empty space")) : ""}`))}
-    ${isMA() ? "" : inTab("lyrion", `<div class="lyrion-frame" id="set-lyrion-frame"></div>`)}
+    ${isMA() ? inTab("ma", `<div class="lm-page set-ma" id="ma-body"></div>`) : inTab("lyrion", `<div class="lyrion-frame" id="set-lyrion-frame"></div>`)}
     ${isMA() ? "" : inTab("house", section(T("Player settings"), esc(roomName(A.room)), `<div id="set-lyrion-room">${gathering("small")}</div>`))}
     ${inTab("house", section(T("For every device in the house"), T("Connections"), `${CONN.map(k => { const good = !!c.checks[k[3]];
         return `<div class="set-field conn ${good ? "" : "open"}" data-k="${k[0]}"><span><b>${k[1]}</b><em>${k[2]}</em></span>
@@ -2688,6 +2690,7 @@ function drawSettings(el) {
   $(".settings", el).classList.toggle("editing", !!el.querySelector(".conn.open"));
   $(".settings", el).setAttribute("data-on", setTab());
   if (setTab() === "lyrion") lyrionFrame($("#set-lyrion-frame", el), "/plugins/Extensions/settings/basic.html");
+  if (setTab() === "ma") maSettings($("#ma-body", el));
   api("/api/backups").then(b => { const e = $("#bk-last", el); if (e) e.textContent = b.last ? new Date(b.last * 1000).toLocaleString(LOCALE, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + ` · ${b.files.length} kept` : T("none yet (the first is made tonight)"); }).catch(() => {});
   const file = $(".bk-restore input", el);
   if (file) file.addEventListener("change", () => {
@@ -2739,14 +2742,12 @@ function saveSettings(change, words) {
 }
 // what the house's settings change outside the pages that ask: the History tab, the Archive's shelf
 function applyHouse() {
-  // the rail's last tab: Music Assistant's own page in a Music Assistant house; with Lyrion, Radio (internet radio and
-  // Lyrion's favourites), only when the house has it on. Lyrion's settings live in Settings, its library on the shelves
+  // the rail's last tab: Radio (internet radio: Lyrion's, or Music Assistant's stations), only when the house has it on.
+  // The music server's own settings live in Settings, its library on the shelves
   const srv = $("#rail a.rail-srv"), lm = srv && $("span", srv);
   if (srv) {
-    srv.hidden = !isMA() && !on("features", "netradio");
-    srv.setAttribute("href", isMA() ? "#/lms" : "#/radio"); srv.dataset.tab = isMA() ? "lms" : "radio";
-    lm.innerHTML = isMA() ? `<em class="srv1">${"Music "}</em>Assistant` : T("Radio"); fitTab(lm);
-    const i = $(".ic", srv); if (i && !isMA()) i.outerHTML = icon("radio");
+    srv.hidden = !on("features", "netradio");
+    lm.textContent = T("Radio"); fitTab(lm);
   }
   const hist = $('#rail a[data-tab="history"]'); if (hist) hist.hidden = !on("features", "history");
   const sp = $("#rail a.rail-spoken"), pods = spokenHas("podcasts"), books = spokenHas("audiobooks");
@@ -2971,6 +2972,7 @@ function spokenEpisodes(el) {
   if (more) more.hidden = upto >= eps.length;
 }
 VIEWS.radio = function (el) {
+  if (isMA()) return maRadio(el);
   el.innerHTML = `${pageBar(T("Radio"), [T("Internet radio"), esc(roomName(A.room))])}<div class="lm-page" id="lm-body">${gathering("small")}</div>`;
   lmMenu().then(menu => {
     const box = $("#lm-body", el); if (!box || !el.isConnected) return;
@@ -2994,7 +2996,7 @@ VIEWS.lyrion = function (el, arg) {
   lyrionFrame($(".lyrion-frame", el), page);
 };
 VIEWS.lms = function (el, arg) {
-  if (isMA()) return maPage(el);
+  if (isMA()) { device.set("settab", "ma"); location.replace("#/settings"); return; } // Music Assistant's settings are in Settings now
   const o = arg ? lmDec(arg) : null;
   if (!o) { location.replace(on("features", "netradio") ? "#/radio" : "#/settings"); return; } // the Lyrion tab is gone: its radio is Radio, its settings in Settings
   if (o.n) { // a node of Lyrion's menu (one level of its radio, say)
@@ -3072,14 +3074,16 @@ function lmRun(v, name, words) {
 const isMA = () => !!(A.cfg && A.cfg.backend === "ma");
 const edition = () => isMA() ? T("Music Assistant Edition") : T("Lyrion Edition");
 const SERVER = () => isMA() ? "Music Assistant" : "Lyrion"; // the music server, by name, in what the app says // on the masthead: which music server this one reads
-function maPage(el) {
-  el.innerHTML = `${pageBar(T("Music Assistant"), [T("Browse every source"), T("and its settings")], "")}<div class="lm-page" id="ma-body">${gathering("small")}</div>`;
-  Promise.all([api("/api/ma/browse"), api("/api/ma/config")]).then(got => {
-    const box = $("#ma-body", el), r = got[1]; if (!box) return;
-    box.innerHTML = `<div class="kicker lm-k2">${T("Browse")}</div><div class="lm-list">${(got[0].items || []).map(i => `<a class="lm-row lm-go" href="#/mab/${encodeURIComponent(i.path)}"><span class="lm-w"><b>${esc(i.name)}</b></span>${icon("chev")}</a>`).join("")}</div>` + (r.groups || []).map(g => `<div class="kicker lm-k2">${esc(g.title)}</div><div class="lm-list">${g.items.map(i =>
+// Music Assistant's own settings (its sources, players and the rest), in Settings' Music Assistant tab: each opens its page
+function maSettings(box) {
+  if (!box) return;
+  box.innerHTML = gathering("small");
+  api("/api/ma/config").then(r => {
+    if (!box.isConnected) return;
+    box.innerHTML = (r.groups || []).map(g => `<div class="kicker lm-k2">${esc(g.title)}</div><div class="lm-list">${g.items.map(i =>
       `<a class="lm-row lm-go" href="#/ma/${i.kind}/${encodeURIComponent(i.id)}"><span class="lm-w"><b>${esc(i.name)}</b>${i.error ? `<em class="ma-err">${esc(i.error)}</em>` : i.enabled === false ? `<em>${T("Switched off")}</em>` : ""}</span>${icon("chev")}</a>`).join("")}</div>`).join("")
       + `<div class="kicker lm-k2">${T("Music Assistant's own pages")}</div><div class="lm-list lm-web"><a class="lm-row lm-go" href="${esc(maWeb())}" target="_blank" rel="noopener"><span class="lm-noart">${icon("gear")}</span><span class="lm-w"><b>${T("Adding a source or a sign-in")}</b><em>${T("In Music Assistant's own pages: new music services and their logins")}</em></span></a></div>`;
-  }).catch(() => { const box = $("#ma-body", el); if (box) box.innerHTML = `<p class="dim">${T("Music Assistant didn't answer.")}</p>`; });
+  }).catch(() => { box.innerHTML = `<p class="dim">${T("Music Assistant didn't answer.")}</p>`; });
 }
 const maWeb = () => (A.cfg && A.cfg.ma_url) || ("http://" + location.hostname + ":8095");
 const maCat = c => c === "generic" ? "" : /^protocol_/.test(c) ? "Through " + c.slice(9).replace(/^./, x => x.toUpperCase()).replace("Airplay", "AirPlay").replace("Dlna", "DLNA").replace("Wiim", "WiiM") : c.replace(/_/g, " ").replace(/^./, x => x.toUpperCase());
@@ -3117,10 +3121,21 @@ VIEWS.ma = function (el, arg) {
     maDraw(el, r);
   }).catch(() => { $("#ma-body", el).innerHTML = `<p class="dim">${T("Music Assistant didn't answer.")}</p>`; });
 };
+// Radio with Music Assistant as the music server: the stations saved in its library, then its radio sources to browse
+function maRadio(el) {
+  el.innerHTML = `${pageBar(T("Radio"), [T("Internet radio"), esc(roomName(A.room))])}<div class="lm-page" id="ma-body">${gathering("small")}</div>`;
+  api("/api/ma/radio").then(r => {
+    const box = $("#ma-body", el); if (!box || !el.isConnected) return;
+    const art = i => i.image ? `<img loading="lazy" src="${esc(pic(i.image, 160))}" alt="" onerror="this.remove()">` : `<span class="lm-noart">${icon("radio")}</span>`;
+    const saved = r.saved.length ? `<div class="kicker lm-k2">${T("Your stations")}</div><div class="lm-list">${r.saved.map(i => `<button class="lm-row lm-go" data-act="maPlay" data-v="${esc(i.uri)}" data-how="play">${art(i)}<span class="lm-w"><b>${esc(i.name)}</b></span>${icon("play")}</button>`).join("")}</div>` : "";
+    const sources = r.sources.length ? `<div class="kicker lm-k2">${T("Find stations")}</div><div class="lm-list">${r.sources.map(i => `<a class="lm-row lm-go" href="#/mab/${encodeURIComponent(i.path)}"><span class="lm-noart">${icon("radio")}</span><span class="lm-w"><b>${esc(i.name)}</b></span>${icon("chev")}</a>`).join("")}</div>` : "";
+    box.innerHTML = saved + sources || `<p class="dim">${T("Music Assistant has no radio yet: add a radio source (TuneIn, Radio Browser, SomaFM…) in its own pages, under Settings, Music Assistant.")}</p>`;
+  }).catch(() => { const box = $("#ma-body", el); if (box) box.innerHTML = `<p class="dim">${T("Music Assistant didn't answer.")}</p>`; });
+}
 // a level of a source's tree: folders open the next; artists and albums open Soundsquatch's own pages; songs, playlists
 // and radio play, play next or join the queue
 VIEWS.mab = function (el, path) {
-  el.innerHTML = `${pageBar(esc(path.replace(/^[^:]+:\/\/?/, "").split("/").pop().replace(/^./, c => c.toUpperCase()) || T("Browse")), ["Music Assistant", "&nbsp;"], "", true)}<div class="lm-page" id="ma-body">${gathering("small")}</div>`;
+  el.innerHTML = `${pageBar(esc(path.replace(/^[^:]+:\/\/?/, "").split("/").pop().replace(/^./, c => c.toUpperCase()) || T("Stations")), [T("Radio"), "&nbsp;"], "", true)}<div class="lm-page" id="ma-body">${gathering("small")}</div>`;
   api("/api/ma/browse?" + new URLSearchParams({ path })).then(r => {
     const box = $("#ma-body", el); if (!box) return;
     const art = i => i.image ? `<img loading="lazy" src="${esc(pic(i.image, 160))}" alt="" onerror="this.remove()">` : "";
@@ -3978,14 +3993,14 @@ const ACT = {
   roomPower: (v, t) => { const on = t.classList.contains("on"); lms(v, ["power", on ? 0 : 1]).then(() => { t.classList.toggle("on", !on); toast(`${roomName(v)} ${on ? "off" : "on"}`); if (v === A.room) setTimeout(poll, 400); }).catch(() => toast(T("{server} didn't answer", { server: SERVER() }))); },
   sleepSheet: () => {
     const left = +(A.st || {}).will_sleep_in || 0;
-    openSheet(`<div class="kicker">${T("Sleep")}</div><h3>${esc(roomName(A.room))}</h3>${left ? `<div class="dim">Stops in ${Math.ceil(left / 60)} minutes.</div>` : ""}
-      <div class="acts col">${[15, 30, 45, 60, 90].map(m => `<button class="btn ghost" data-act="sleepSet" data-v="${m * 60}">${m} minutes</button>`).join("")}
+    openSheet(`<div class="kicker">${T("Sleep")}</div><h3>${esc(roomName(A.room))}</h3>${left ? `<div class="dim">${T("Stops in {m} min.", { m: Math.ceil(left / 60) })}</div>` : ""}
+      <div class="acts col">${[15, 30, 45, 60, 90].map(m => `<button class="btn ghost" data-act="sleepSet" data-v="${m * 60}">${T("{m} min", { m })}</button>`).join("")}
       <button class="btn ghost" data-act="sleepSet" data-v="end">${T("At the end of this song")}</button>${left ? `<button class="btn" data-act="sleepSet" data-v="0">${T("Cancel the timer")}</button>` : ""}</div>`);
   },
   sleepSet: v => {
     closeSheet();
     const st = A.st || {}, secs = v === "end" ? Math.max(1, Math.round((+st.duration || 0) - (+st.time || 0))) : +v;
-    lms(A.room, ["sleep", secs]).then(() => { toast(secs ? `Stops in ${Math.ceil(secs / 60)} minutes` : T("Timer off")); setTimeout(poll, 400); }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+    lms(A.room, ["sleep", secs]).then(() => { toast(secs ? T("Stops in {m} min.", { m: Math.ceil(secs / 60) }) : T("Timer off")); setTimeout(poll, 400); }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
   },
   shuffleSet: v => send(["playlist", "shuffle", v]),
   queueClear: () => openSheet(`<div class="kicker">${T("The queue")}</div><h3>${T("Clear it?")}</h3><div class="dim">Everything in ${esc(roomName(A.room))}'s queue goes, the song playing too.</div>
@@ -4108,6 +4123,7 @@ const ACT = {
   lyrionSave: (v, t) => { const f = t.closest(".lyrion-frame").querySelector("iframe"); try { f.contentDocument.getElementById("saveSettings").click(); toast(T("Saved")); } catch (e) { toast(T("The server didn't take it")); } },
   setTab: (v, t) => { device.set("settab", v); const box = t.closest(".settings"); box.setAttribute("data-on", v);
     if (v === "lyrion") lyrionFrame($("#set-lyrion-frame", box), "/plugins/Extensions/settings/basic.html");
+    if (v === "ma") maSettings($("#ma-body", box));
     Array.from(box.querySelectorAll(".set-tabs button")).forEach(b => b.classList.toggle("on", b.dataset.v === v)); main().scrollTop = 0; },
   seedSheet: v => { if (!v) return; (A.stations ? Promise.resolve() : loadStations()).then(() => seedSheet(v)); },
   seedNewStation: v => {
@@ -4948,7 +4964,7 @@ function drawNp() {
       <div class="np-right"><div class="np-info"><div class="kicker">${t.turntable ? `${icon("disc")} ${T("The turntable, in {room}", { room: `<span class="room-label">${esc(groupLabel())}</span>` })}` : T("Now playing in {room}", { room: `<span class="room-label">${esc(groupLabel())}</span>` })}</div><h1>${hearted(t.title, mk("track", trackKey(t), "heart"))}</h1>
         <div class="byline">${artist ? hearted(t.artist || artist, mk("artist", norm(artist), "heart"), `<a class="by" href="${artistHref(artist)}" data-close="1">`, "</a>") : ""}</div>${t.album ? (t.href || libAlbum ? `<a class="alb" href="${t.href || albumHref(libAlbum[0])}" data-close="1">${esc(t.album)}${t.year && +t.year ? " &middot; " + t.year : ""}</a>` : `<div class="alb">${esc(t.album)}${t.year && +t.year ? " &middot; " + t.year : ""}</div>`) : ""}
         <button class="np-q" data-act="signalPath" aria-label="${T("Playing through")}">${t.turntable ? "" : trackSource(t)}${quality(t)}</button>${t.turntable && A.tt ? ttAsk(A.tt) : ""}
-        <div class="np-extra">${banBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0 }).replace('class="ban-of"', 'class="pill ban-of"')}${addToBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0, cover: /^https?:/.test(t.artwork_url || "") ? t.artwork_url : "" }).replace('class="add-to"', 'class="pill add-to" aria-label="Add to…"')}${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioToggle">${icon("radio")} ${T("Radio")}</button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button>${isMA() ? "" : `<button class="pill ${+(A.st || {}).sleep ? "on" : ""}" data-act="sleepSheet" aria-label="${T("Sleep")}">${icon("moon")}${+(A.st || {}).sleep ? ` ${Math.ceil(+(A.st || {}).will_sleep_in / 60 || +(A.st || {}).sleep / 60)} min` : ""}</button>`}${qobuzLink(t.artwork_url) ? `<button class="pill" data-act="share" data-v="${esc(JSON.stringify({ title: (t.album || t.title) + " by " + (t.artist || ""), url: qobuzLink(t.artwork_url) }))}">${icon("share")} ${T("Share")}</button>` : ""}</div></div>
+        <div class="np-extra">${banBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0 }).replace('class="ban-of"', 'class="pill ban-of"')}${addToBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0, cover: /^https?:/.test(t.artwork_url || "") ? t.artwork_url : "" }).replace('class="add-to"', 'class="pill add-to" aria-label="Add to…"')}${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioToggle">${icon("radio")} ${T("Radio")}</button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button><button class="pill ${+(A.st || {}).sleep ? "on" : ""}" data-act="sleepSheet" aria-label="${T("Sleep")}">${icon("moon")}${+(A.st || {}).sleep ? " " + T("{m} min", { m: Math.ceil(+(A.st || {}).will_sleep_in / 60 || +(A.st || {}).sleep / 60) }) : ""}</button>${qobuzLink(t.artwork_url) ? `<button class="pill" data-act="share" data-v="${esc(JSON.stringify({ title: (t.album || t.title) + " by " + (t.artist || ""), url: qobuzLink(t.artwork_url) }))}">${icon("share")} ${T("Share")}</button>` : ""}</div></div>
       <div class="np-tabs"><button data-act="npTab" data-v="next">${T("Up next")}</button>${on("features", "lyrics") ? `<button data-act="npTab" data-v="lyrics">${T("Lyrics")}</button>` : ""}${on("features", "credits") ? `<button data-act="npTab" data-v="credits">${T("Credits")}</button>` : ""}<button data-act="npTab" data-v="about">${T("The artist")}</button><button class="np-save" data-act="saveQueue">${T("Save queue")}</button></div>
       <div class="np-next"></div></div>${npVizHtml()}</div>`;
   drawNpSide(); npVizStart();

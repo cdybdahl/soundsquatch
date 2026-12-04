@@ -346,6 +346,12 @@ def status(pid, start, count):
           "playlist_tracks": int(q.get("items") or 0), "can_seek": 1}
     if cur is not None:
         st["playlist_cur_index"] = cur
+    try:  # its sleep timer: when it stops (a timestamp), as Lyrion's seconds to go
+        ends = float(client().call("players/sleep_timer/get", player_id=pid) or 0)
+    except Exception:  # a Music Assistant before the sleep timer
+        ends = 0
+    if ends > time.time():
+        st["sleep"] = st["will_sleep_in"] = round(ends - time.time())
     members = [m for m in p.get("group_members") or [] if m]
     if p.get("synced_to"):  # following another room: that room leads
         lead = _player(p["synced_to"]) or {}
@@ -465,6 +471,13 @@ def lms(pid, cmd):
                 c.call("player_queues/repeat", queue_id=pid, repeat_mode={"0": "off", "1": "one", "2": "all"}.get(plain[2], "off"))
             elif what == "shuffle":
                 c.call("player_queues/shuffle", queue_id=pid, shuffle_enabled=(plain[2] if len(plain) > 2 else "1") != "0")
+            return {}
+        if head == "sleep" and len(plain) > 1:  # its sleep timer: seconds to go, 0 to clear it
+            secs = int(float(plain[1] or 0))
+            if secs > 0:
+                c.call("players/sleep_timer/set", player_id=pid, seconds=secs)
+            else:
+                c.call("players/sleep_timer/clear", player_id=pid)
             return {}
         if head in ("play", "stop"):
             c.call(f"player_queues/{head}", queue_id=pid)
@@ -930,4 +943,34 @@ def spoken_mark(uri, played):
         client().call("music/mark_played", media_item=item, fully_played=True)
     else:
         client().call("music/mark_unplayed", media_item=item)
+
+
+# ───────────────────────── radio ─────────────────────────
+RADIO_DOMAINS = {"tunein", "radiobrowser", "somafm", "radioparadise", "nts", "bbc_sounds", "digitally_incorporated", "siriusxm", "sverigesradio",
+                 "orf_radiothek", "ard_audiothek", "abc_radio_network", "mammamiradio"}  # Music Assistant's radio providers
+
+
+def radio_page():
+    """The Radio tab: the stations saved in Music Assistant's library, and each radio provider to browse for more."""
+    c = client()
+    saved = c.call("music/radios/library_items", limit=500) or []
+    roots = {x.get("path", "").split("://")[0]: x for x in (c.call("music/browse", path=None) or [])}
+    sources = []
+    for p in c.call("providers") or []:
+        if p.get("type") == "music" and p.get("domain") in RADIO_DOMAINS:
+            root = roots.get(p.get("instance_id")) or {}
+            sources.append({"name": p.get("name") or p.get("domain"), "path": root.get("path") or f"{p.get('instance_id')}://"})
+    return {"saved": [{"name": x.get("name") or "", "uri": x.get("uri"), "image": picture(x)} for x in saved], "sources": sources}
+
+
+SCROBBLERS = {"lastfm_scrobble", "listenbrainz_scrobble", "subsonic_scrobble"}
+
+
+def scrobblers():
+    """Music Assistant's own scrobblers that are on (Last.fm, ListenBrainz…), by name: with Soundsquatch scrobbling too,
+    every play would count twice."""
+    try:
+        return [p.get("name") or p.get("domain") for p in client().call("providers") or [] if p.get("domain") in SCROBBLERS]
+    except Exception:
+        return []
 

@@ -585,7 +585,8 @@ def scrobble_for_settings():
     st = kv_get("scrobble", {}) or {}
     on = bool(scrobble_base() and scrobble_token())
     return {"url": settings["house"].get("scrobble_url") or "", "set": bool(scrobble_token()), "on": on,
-            "sent": st.get("sent", 0) if on else 0, "last": st.get("last") if on else None, "error": st.get("error", "") if on else ""}
+            "sent": st.get("sent", 0) if on else 0, "last": st.get("last") if on else None, "error": st.get("error", "") if on else "",
+            "twice": backend_ma.scrobblers() if on and backend_ma.ON else []}  # Music Assistant scrobbling the same plays itself
 
 
 def physical_records(albums):
@@ -7870,6 +7871,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(album_genres_info(int(qs.get("id") or 0)))
             if url.path in ("/api/genres", "/music-genres.json"):
                 return self.reply(genres_file())
+            if url.path == "/api/ma/radio" and backend_ma.ON:
+                return self.reply(backend_ma.radio_page())
             if url.path == "/api/spoken":
                 return self.reply(backend_ma.spoken() if backend_ma.ON else {"resume": [], "podcasts": [], "books": []})
             if url.path == "/api/podcast" and backend_ma.ON:

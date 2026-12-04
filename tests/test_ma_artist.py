@@ -24,6 +24,17 @@ class Artist(unittest.TestCase):
         finally:
             backend_ma.client, backend_ma._providers[:] = was, [0, []]
 
+    def test_scrobblers(self):
+        class F:
+            def call(self, command, **args):
+                return [{"domain": "lastfm_scrobble", "name": "LastFM Scrobbler"}, {"domain": "lastfm_recommendations", "name": "Last.fm"}, {"domain": "qobuz", "name": "Qobuz"}]
+        was = backend_ma.client
+        backend_ma.client = lambda: F()
+        try:
+            self.assertEqual(backend_ma.scrobblers(), ["LastFM Scrobbler"])  # Last.fm's similar artists aren't scrobbling
+        finally:
+            backend_ma.client = was
+
     def test_plain_story(self):
         got = backend_ma.plain_text("<p>Tortoise &amp; friends.<em>Pitchfork</em> says so.</p><p>Second.</p>")
         self.assertEqual(got, "Tortoise & friends.Pitchfork says so.\n\nSecond.")
