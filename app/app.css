@@ -1943,3 +1943,6 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .pick-row img, .pick-row .noart { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; flex: none; }
 .pick-row span { display: flex; flex-direction: column; min-width: 0; }
 .pick-row em { font-style: normal; color: var(--faint); font-size: .85em; }
+
+/* how many the dig finds, beside Spin these */
+.dig-count { align-self: center; font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); white-space: nowrap; padding: 0 4px; }

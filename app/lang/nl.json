@@ -1185,5 +1185,6 @@
  "Added to your Discogs collection: {label}.": "Toegevoegd aan je Discogs-collectie: {label}.",
  "Added to your Discogs collection.": "Toegevoegd aan je Discogs-collectie.",
  "Added {n} to {name}": "{n} toegevoegd aan {name}",
- "Added {n}": "{n} toegevoegd"
+ "Added {n}": "{n} toegevoegd",
+ "{n} album artists": "{n} albumartiesten"
 }
