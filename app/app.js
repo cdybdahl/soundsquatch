@@ -1539,8 +1539,8 @@ VIEWS.front = function (el) {
     }
     const frontBody = body.join("\n");
     el.innerHTML = `<article class="mag fp">
-      <header class="fp-plate"><div class="fp-line"><span>Vol. 1 &middot; No. ${issue} &middot; ${edition()}</span><span>${esc(date)}</span><span>${nn(A.albums.length, "record")} in your library</span></div>
-        <h1>Sound<em>squatch</em></h1><div class="fp-line fp-tag"><a class="fp-gear" href="#/settings" aria-label="${T("Settings")}">${icon("gear")}</a><span>${T("Your music, connected.")}</span><button class="mast-search" data-act="searchOpen" aria-label="${T("Search")}">${icon("search")}</button></div></header>
+      <header class="fp-plate"><h1>Sound<em>squatch</em></h1>
+        <div class="fp-line fp-tag"><a class="fp-gear" href="#/settings" aria-label="${T("Settings")}">${icon("gear")}</a><button class="fp-search" data-act="searchOpen">${icon("search")}<span>${T("An artist, an album, a song, a show")}</span></button></div></header>
       <div class="fp-top"><div class="fp-leadcol">${lead ? story(lead, true) : `<p class="dim">${T("No stories today.")}</p>`}</div>
         <div class="fp-also">${rest.map(x => story(x, false)).join("")}</div></div>
       ${frontBody}
