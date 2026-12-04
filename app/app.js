@@ -723,17 +723,15 @@ const linkOf = (names, title) => (A.links || []).find(l => names.some(n => n && 
 function loadFound() { return api("/api/found").then(r => { A.found = new Map((r.found || []).map(x => [x[0], x])); }).catch(() => { A.found = A.found || new Map(); }); }
 const foundOf = a => a && a[1] && A.found ? A.found.get(copiesKey(a[2], a[1])) : null;
 const foundAlbums = () => A.found && A.found.size ? A.albums.map(a => [a, foundOf(a)]).filter(x => x[1]).sort((x, y) => y[1][3] - x[1][3]) : [];
-// where the squatch's find was, said plainly: the page it was on
+// where the squatch's find was, when it's known which page (named): otherwise only the day is said
 const VIA_WORDS = {
   discover: p => p ? T("on Discover, in {shelf}", { shelf: p }) : T("on Discover"),
-  artist: p => p ? T("on {name}'s page", { name: p }) : T("on an artist's page"),
-  album: p => p ? T("on the page for {album}", { album: p }) : T("on an album's page"),
-  away: p => p ? T("on the page for {album}", { album: p }) : T("on an album's page"),
-  genre: p => p ? T("on the {genre} page", { genre: p }) : T("on a genre's page"),
-  label: p => p ? T("on the page for the label {label}", { label: p }) : T("on a label's page"),
-  person: p => p ? T("on {name}'s credits page", { name: p }) : T("on a person's credits page"),
-  show: () => T("on a live show's page"),
-  record: () => T("on a record's page"),
+  artist: p => p ? T("on {name}'s page", { name: p }) : "",
+  album: p => p ? T("on the page for {album}", { album: p }) : "",
+  away: p => p ? T("on the page for {album}", { album: p }) : "",
+  genre: p => p ? T("on the {genre} page", { genre: p }) : "",
+  label: p => p ? T("on the page for the label {label}", { label: p }) : "",
+  person: p => p ? T("on {name}'s credits page", { name: p }) : "",
   log: () => T("in the listening log"),
   playing: () => T("in Now Playing")
 };
