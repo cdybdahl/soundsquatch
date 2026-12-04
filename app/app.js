@@ -1539,9 +1539,9 @@ VIEWS.front = function (el) {
     el.innerHTML = `<article class="mag fp">
       <header class="fp-plate"><div class="fp-line"><span>Vol. 1 &middot; No. ${issue} &middot; ${edition()}</span><span>${esc(date)}</span><span>${nn(A.albums.length, "record")} in your library</span></div>
         <h1>Sound<em>squatch</em></h1><div class="fp-line fp-tag"><a class="fp-gear" href="#/settings" aria-label="${T("Settings")}">${icon("gear")}</a><span>${T("Your music, connected.")}</span><button class="mast-search" data-act="searchOpen" aria-label="${T("Search")}">${icon("search")}</button></div></header>
-      <div class="fp-top">${lead ? story(lead, true) : `<p class="dim">${T("No stories today.")}</p>`}<div class="fp-also">${rest.map(x => story(x, false)).join("")}
-        <div class="fp-lucky"><button data-act="surprise">${icon("dice")} ${T("A record at random")}</button><button data-act="pickArtist">${icon("person")} ${T("An artist at random")}</button></div></div></div>
-      ${picked || A.heroPick ? `<div class="fp-back"><button data-act="heroBack">${T("Back to today's paper")}</button></div>` : ""}
+      <div class="fp-top"><div class="fp-leadcol">${lead ? story(lead, true) : `<p class="dim">${T("No stories today.")}</p>`}
+        <div class="fp-lucky"><span>${T("Another lead story:")}</span><button data-act="surprise">${icon("dice")} ${T("a record at random")}</button><button data-act="pickArtist">${icon("person")} ${T("an artist at random")}</button>${picked || A.heroPick ? `<button data-act="heroBack">${T("Back to today's paper")}</button>` : ""}</div></div>
+        <div class="fp-also">${rest.map(x => story(x, false)).join("")}</div></div>
       ${frontBody}
     </article>`;
     if (lead) fillLead(el, lead);
