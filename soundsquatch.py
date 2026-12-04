@@ -7093,6 +7093,31 @@ def suggestion(why, where, year, x):
     return {"why": why, "where": "Not in the house yet", "title": x["title"], "artist": "", "year": year, "href": "", "image": ""}
 
 
+def partial_take(have, known, new):
+    """Whether a song already captured is only part of it, so a new take should replace it: shorter than 85% of the song's
+    known length (else of the new take) and the new take at least ten seconds longer. Seconds; 0 for not known."""
+    if not have:
+        return True  # unreadable or empty: not a take
+    whole = known or new
+    return have < 0.85 * whole and new >= have + 10
+
+
+def flac_seconds(path):
+    try:
+        from mutagen.flac import FLAC
+        return float(FLAC(path).info.length)
+    except Exception:
+        return 0.0
+
+
+def set_aside(path):
+    """A file moved out of the library into music-removed (never deleted), beside where it was: a capture replaced."""
+    rel = os.path.relpath(path, capture_dir())
+    dest = os.path.join(REMOVED_DIR, "turntable partial takes", rel)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    shutil.move(path, dest)
+
+
 def tt_side(path, s0, s1, gaps):
     """A side the Ear wrote whole (by the stream's clock, s0 to s1, with its quiet moments), cut into its songs: each
     song from where the naming says it began (the median of its matches, moved to the end of a quiet moment within a
@@ -7159,8 +7184,14 @@ def tt_side(path, s0, s1, gaps):
             pos = (m or {}).get("pos") or ""
             folder = os.path.join(capture_dir(), safe(f"{artist} - {album}"))
             have = [f for f in os.listdir(folder) if f.endswith(".flac")] if os.path.isdir(folder) else []
-            if rec and (any(f.startswith(pos + " ") for f in have) if pos else have):
-                continue  # this record's song is captured already: the house keeps one take
+            if rec and pos:  # this record's song captured already: the house keeps one take, a whole one
+                mine = [f for f in have if f.startswith(pos + " ")]
+                if mine and not partial_take(flac_seconds(os.path.join(folder, mine[0])), known, end - start):
+                    continue
+                for f in mine:  # only a part of it (a restart cut it short): this longer take in its place, the part kept aside
+                    set_aside(os.path.join(folder, f))
+            elif rec and have:
+                continue
             os.makedirs(folder, exist_ok=True)
             dest = os.path.join(folder, safe(f"{pos + ' ' if pos else ''}{title}") + ".flac")
             k = 2
