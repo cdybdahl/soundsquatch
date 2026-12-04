@@ -729,7 +729,6 @@
  "Soundsquatch chooses who they are again": "Soundsquatch kiest opnieuw wie ze zijn",
  "Soundsquatch didn't answer. Try again.": "Soundsquatch gaf geen antwoord. Probeer het opnieuw.",
  "Soundsquatch isn't answering": "Soundsquatch geeft geen antwoord",
- "Soundsquatch reads your collection from Discogs: the albums you have on vinyl say so, and the records you have only on vinyl are kept here with the rest. On discogs.com, go to Settings, Developers, and press Generate new token; paste it here.": "Soundsquatch leest je collectie van Discogs: albums die je op vinyl hebt laten dat zien, en de platen die je alleen op vinyl hebt staan hier bij de rest. Ga op discogs.com naar Settings, Developers, en druk op Generate new token; plak het hier.",
  "Source": "Bron",
  "Speed": "Snelheid",
  "Spin": "Draaien",
@@ -1151,5 +1150,7 @@
  "Listed separately": "Apart vermeld",
  "Finding their info&hellip;": "Hun gegevens zoeken&hellip;",
  "Finding the credits&hellip;": "De credits zoeken&hellip;",
- "Your records, alongside digital albums": "Je platen, naast digitale albums"
+ "Your records, alongside digital albums": "Je platen, naast digitale albums",
+ "Soundsquatch reads your collection from Discogs: albums you also have on vinyl are marked, and records you only have on vinyl are listed with the rest. On discogs.com, go to Settings, Developers, and press Generate new token; paste it here.": "Soundsquatch leest je collectie van Discogs: albums die je ook op vinyl hebt worden gemarkeerd, en platen die je alleen op vinyl hebt staan bij de rest. Ga op discogs.com naar Settings, Developers en druk op Generate new token; plak het hier.",
+ "Lyrion doesn't have {plugins}, so their features are hidden. Settings lists what each plugin does.": "Lyrion heeft {plugins} niet, dus wat die toevoegen is verborgen. Instellingen vertelt wat elke plugin doet."
 }
