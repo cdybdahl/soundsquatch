@@ -1454,19 +1454,23 @@ VIEWS.front = function (el) {
     // beside the lead's Spin it: another lead story in its place, a record or an artist drawn at random (nothing plays)
     const leadOthers = () => `<button class="fp-spin" data-act="surprise">${icon("dice")} ${T("Another record")}</button><button class="fp-spin" data-act="pickArtist">${icon("person")} ${T("Another artist")}</button>${picked || A.heroPick ? `<button class="fp-spin" data-act="heroBack">${T("Back to today's paper")}</button>` : ""}`;
     const story = (x, big) => {
-      const years = x.years ? cap(inWords(x.years)) + (x.years === 1 ? " year" : " years") : "";
-      const k = { day: [T("On this day"), `${years} ago today`, x.title, x.artist, albumHref(x.album_id), cover(x.art, big ? 1600 : 600)],
-        night: [T("On this night"), `${years} ago tonight`, x.artist, T("Live at {venue}", { venue: x.venue }) + (x.place ? ", " + x.place.split(",")[0] : ""), "#/show/" + encodeURIComponent(x.id || ""), x.bg ? pic(x.bg, big ? 1600 : 640) : pic(x.image, 640)],
+      const ago = when => { // today, tonight
+        if (!x.years) return "";
+        const v = { years: cap(inWords(x.years)) }, one = x.years === 1;
+        return when === "tonight" ? (one ? T("One year ago tonight") : T("{years} years ago tonight", v)) : (one ? T("One year ago today") : T("{years} years ago today", v));
+      };
+      const k = { day: [T("On this day"), ago("today"), x.title, x.artist, albumHref(x.album_id), cover(x.art, big ? 1600 : 600)],
+        night: [T("On this night"), ago("tonight"), x.artist, T("Live at {venue}", { venue: x.venue }) + (x.place ? ", " + x.place.split(",")[0] : ""), "#/show/" + encodeURIComponent(x.id || ""), x.bg ? pic(x.bg, big ? 1600 : 640) : pic(x.image, 640)],
         record: [T("Record of the day"), x.lately === false ? T("Pulled from your library") : T("Not heard lately"), x.title, x.artist + (x.year ? ", " + x.year : ""), albumHref(x.album_id), cover(x.art, big ? 1600 : 600)],
         pick: [T("Picked at random"), T("From your library"), x.title, x.artist + (x.year ? ", " + x.year : ""), albumHref(x.album_id), cover(x.art, big ? 1600 : 600)],
-        home: [T("Came home"), `${years} ago today`, x.title, x.artist + (x.year ? ", " + x.year : ""), x.rec && recordHref(x.rec), x.art && pic(x.art, big ? 1200 : 600)],
+        home: [T("Came home"), ago("today"), x.title, x.artist + (x.year ? ", " + x.year : ""), x.rec && recordHref(x.rec), x.art && pic(x.art, big ? 1200 : 600)],
         shelf: [T("From the record shelf"), x.rec && shelfWhen(x.rec), x.title, x.artist + (x.year ? ", " + x.year : ""), x.rec && recordHref(x.rec), x.art && pic(x.art, big ? 1200 : 600)],
         pickArtist: [T("Picked at random"), T("From your library"), x.name, nn(albumsBy(x.name).length, "album") + " " + T("in your library"), artistHref(x.name), ""],
-        born: [T("Born on this day"), cap(inWords(x.years)) + " today", x.name, x.member ? "Of " + x.artist : "", artistHref(x.member ? x.artist : x.name), x.pic ? pic(x.pic, big ? 1600 : 640) : ""],
+        born: [T("Born on this day"), T("{years} today", { years: cap(inWords(x.years)) }), x.name, x.member ? T("Of {band}", { band: x.artist }) : "", artistHref(x.member ? x.artist : x.name), x.pic ? pic(x.pic, big ? 1600 : 640) : ""],
         shelfpick: [x.dept, x.when, x.title, x.artist + (x.year ? ", " + x.year : ""), albumHref(x.album_id), cover(x.art, big ? 1600 : 600)],
-        died: [T("Remembered"), `${years} ago today`, x.name, (x.member ? "Of " + x.artist + " · " : "") + (x.born ? x.born + "–" + x.died : ""), artistHref(x.member ? x.artist : x.name), x.pic ? pic(x.pic, big ? 1600 : 640) : ""] }[x.kind];
+        died: [T("Remembered"), ago("today"), x.name, (x.member ? T("Of {band}", { band: x.artist }) + " · " : "") + (x.born ? x.born + "–" + x.died : ""), artistHref(x.member ? x.artist : x.name), x.pic ? pic(x.pic, big ? 1600 : 640) : ""] }[x.kind];
       if (!k) return "";
-      const text = x.text ? standfirst(x.text, big ? 300 : 150) : x.kind === "night" && x.others ? `One of ${x.others + 1} shows in your Archive collections recorded on this date.`
+      const text = x.text ? standfirst(x.text, big ? 300 : 150) : x.kind === "night" && x.others ? T("One of {n} shows in your Archive collections recorded on this date.", { n: x.others + 1 })
         : x.rec ? shelfText(x) : "";
       return `<article class="fp-story ${big ? "lead" : ""}"><a href="${k[4]}">${k[5] ? `<figure${x.album_id || x.rec ? ` class="sq"` : ""}><img src="${esc(R(k[5]))}" alt=""></figure>` : ""}</a>
         <div class="mag-dept">${k[0]}</div><div class="fp-when">${esc(k[1])}</div><h2><a href="${k[4]}">${esc(k[2])}</a></h2><div class="fp-by">${esc(k[3])}</div>${text ? `<p>${esc(text)}</p>` : ""}${big ? `<div class="fp-lead-acts">` : ""}${x.album_id ? `<button class="fp-spin" data-act="playAlbum" data-v="${x.album_id}">${icon("play")} ${T("Spin it")}</button>` : ""}${big ? leadOthers() + "</div>" + leadShelf(x, text) : ""}</article>`;
@@ -1540,7 +1544,7 @@ VIEWS.front = function (el) {
     const frontBody = body.join("\n");
     el.innerHTML = `<article class="mag fp">
       <header class="fp-plate"><h1>Sound<em>squatch</em></h1>
-        <div class="fp-line fp-tag"><a class="fp-gear" href="#/settings" aria-label="${T("Settings")}">${icon("gear")}</a><button class="fp-search" data-act="searchOpen">${icon("search")}<span>${T("An artist, an album, a song, a show")}</span></button></div></header>
+        <div class="fp-line fp-tag"><a class="fp-gear" href="#/settings" aria-label="${T("Settings")}">${icon("gear")}</a><button class="fp-search" data-act="searchOpen">${icon("search")}<span>${T("Find something to listen to: an artist, an album, a song, a show")}</span></button></div></header>
       <div class="fp-top"><div class="fp-leadcol">${lead ? story(lead, true) : `<p class="dim">${T("No stories today.")}</p>`}</div>
         <div class="fp-also">${rest.map(x => story(x, false)).join("")}</div></div>
       ${frontBody}

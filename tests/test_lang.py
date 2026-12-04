@@ -26,6 +26,8 @@ class Lang(unittest.TestCase):
             with open(path) as f:
                 t = json.load(f)
             self.assertTrue(t.get("_locale"), f"{code}: no _locale")
+            unused = [k for k in t if not k.startswith("_") and k not in keys]
+            self.assertEqual(unused, [], f"{code}: words the app no longer uses (remove them)")
             for en, tr in t.items():
                 if en.startswith("_"):
                     continue
