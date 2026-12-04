@@ -433,6 +433,10 @@ function loadLibrary() {
     return r.json().then(lib => { useLibrary(lib); A.libTag = tag; return true; });
   });
 }
+// what a change on this page alters elsewhere: every other page kept as drawn is let go, so the next visit draws it anew
+function dropOtherViews() {
+  Array.from(A.views.keys()).forEach(h => { const v = A.views.get(h); if (v !== current) { v.el.remove(); A.views.delete(h); } });
+}
 function freshShelves() {
   if (document.hidden) return;
   loadMissing();
@@ -2210,7 +2214,7 @@ function loadFocuses() {
     if (mine.length) { const have = A.focusesSaved.map(f => norm(f.name)); keepFocuses(A.focusesSaved.concat(mine.filter(f => have.indexOf(norm(f.name)) < 0))); store.set("sq-focus-saved", []); }
   }).catch(() => { A.focusesSaved = store.get("sq-focus-saved", []); });
 }
-function keepFocuses(list) { A.focusesSaved = list; return api("/api/focuses", { list }).catch(() => toast(T("The server didn't keep that"))); }
+function keepFocuses(list) { A.focusesSaved = list; dropOtherViews(); return api("/api/focuses", { list }).catch(() => toast(T("The server didn't keep that"))); }
 function loadHeard() { return api("/api/heard-albums").then(h => { A.heard = h; }).catch(() => { A.heard = {}; }); }
 function focusList() { return A.albums.filter(focusMatch).concat(A.archive.map(archRow).filter(focusMatch)); }
 function openFocus() {
@@ -3953,7 +3957,7 @@ const ACT = {
     api("/api/rate-album", { album_id: +id, stars: n }).then(r => {
       if (r.error) return toast(r.error);
       document.querySelectorAll(`.lr-stars[data-album="${id}"]`).forEach(b => { lrPaint(b, r); if (n) hopIn(b, n); });
-      if (!r.scanning) (A.rated = A.rated || {})[id] = r.stars; // the five-squatch shelf and filters follow at once
+      if (!r.scanning) { (A.rated = A.rated || {})[id] = r.stars; dropOtherViews(); } // the five-squatch shelf and filters follow at once
       toast(r.scanning ? "Lyrion is scanning: try again once it's done" : n ? `${nn(r.count, "track")} rated` : `${nn(r.count, "track")} cleared`);
     }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
   },
@@ -4248,7 +4252,7 @@ const ACT = {
       if (r.error) { toast(T("Couldn't put it back")); t.disabled = false; t.textContent = T("Put back"); return; }
       toast(`${r.album} is going back into your library` + (r.kept ? ` (${r.kept} ${r.kept === 1 ? "file was" : "files were"} already there again, left as they are)` : "") + "; " + T("{server} shows it in a minute or two", { server: SERVER() }));
       VIEWS.removed(current.el);
-      setTimeout(() => loadLibrary().then(() => Array.from(A.views.keys()).forEach(h => { const view = A.views.get(h); if (view !== current) { view.el.remove(); A.views.delete(h); } })), 90000);
+      freshShelves(); dropOtherViews(); // the server follows Lyrion as it takes the album back: so does the app
     }).catch(() => { toast(T("The server didn't answer")); t.disabled = false; t.textContent = T("Put back"); });
   },
   // taking an album off the shelves: the first tap says exactly what will happen, the second does it
@@ -4319,7 +4323,7 @@ const ACT = {
     if (what[0] === "urls") body.urls = A.plUrls || []; // songs off the shelves, by their addresses
     else body[what[0] === "album" ? "album_id" : "track_id"] = +what[1];
     closeSheet();
-    api("/api/playlist-add", body).then(r => { if (r.error) return toast(T("{server} wouldn't add it", { server: SERVER() })); toast(`Added ${nn(r.added, "track")}${body.name ? " to " + body.name : ""}`); forgetPlaylists(); })
+    api("/api/playlist-add", body).then(r => { if (r.error) return toast(T("{server} wouldn't add it", { server: SERVER() })); toast(body.name ? T("Added {n} to {name}", { n: nn(r.added, "track"), name: body.name }) : T("Added {n}", { n: nn(r.added, "track") })); forgetPlaylists(); })
       .catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
   },
   playPlaylist: v => { const p = v.split(":"); inOrder().then(() => send(["playlistcontrol", "cmd:load", "playlist_id:" + p[0], "play_index:" + p[1]], T("Spinning the playlist"))); },
@@ -4459,7 +4463,7 @@ function titleDone(album, body) {
   api("/api/track-title", body).then(r => {
     if (r.error) return toast(r.error);
     // the page shows it at once; Lyrion's own list catches up when its scan is done
-    albumData(album).then(d => d.tracks.forEach(x => { if (x.id === body.id) x.title = r.title; })).catch(() => {}).then(loadMarks).then(redraw);
+    albumData(album).then(d => d.tracks.forEach(x => { if (x.id === body.id) x.title = r.title; })).catch(() => {}).then(loadMarks).then(() => { dropOtherViews(); redraw(); });
     toast(r.problems.length ? `Not every copy took it: ${r.problems[0]}` : `“${r.title}”, written into ${nn(r.written, "file")}; Lyrion is looking again`);
   }).catch(() => toast(T("The server didn't answer")));
 }
@@ -4481,7 +4485,7 @@ function whoDone(body) {
   closeSheet(); toast(body.reset ? T("Letting Soundsquatch choose again…") : T("Making their page again…"));
   api("/api/artist-who", body).then(r => {
     if (r.error) return toast(r.error);
-    A.profiles.delete(norm(body.artist)); redraw();
+    A.profiles.delete(norm(body.artist)); dropOtherViews(); redraw();
     toast(body.reset ? T("Soundsquatch chooses who they are again") : T("Their page is theirs now, and stays that way"));
   }).catch(() => toast(T("The server didn't answer")));
 }
@@ -4489,7 +4493,7 @@ function picDone(body) {
   closeSheet(); toast(body.reset ? T("Letting Soundsquatch choose…") : T("Saving their picture…"));
   api("/api/artist-photo", body).then(r => {
     if (r.error) return toast(r.error);
-    A.profiles.delete(norm(body.artist)); redraw(); loadLibrary().catch(() => {});
+    A.profiles.delete(norm(body.artist)); dropOtherViews(); redraw(); loadLibrary().catch(() => {});
     toast(body.reset ? T("Soundsquatch chooses their picture again") : T("Their picture is saved"));
   }).catch(() => toast(T("The server didn't answer")));
 }
@@ -4507,7 +4511,7 @@ function genresDone(v, body) {
   api("/api/album-genres", body).then(r => {
     if (r.error) return toast(r.error);
     const a = A.byId.get(+v); if (a) a[8] = r.genres;
-    redraw();
+    dropOtherViews(); redraw();
     toast(r.problems.length ? `Saved, but ${nn(r.problems.length, "file")} wouldn't take it: ${r.problems[0]}`
       : r.written ? `${body.undo ? T("Put back") : T("Saved")}, and written into ${nn(r.written, "file")}; Lyrion is looking again`
       : body.undo ? T("Put back") : T("Saved"));

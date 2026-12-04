@@ -1183,5 +1183,7 @@
  "Not in your Discogs collection yet; this pressing ({label}) is added once it has played.": "Nog niet in je Discogs-collectie; deze persing ({label}) wordt toegevoegd zodra hij gespeeld heeft.",
  "Not in your Discogs collection yet; this pressing is added once it has played.": "Nog niet in je Discogs-collectie; deze persing wordt toegevoegd zodra hij gespeeld heeft.",
  "Added to your Discogs collection: {label}.": "Toegevoegd aan je Discogs-collectie: {label}.",
- "Added to your Discogs collection.": "Toegevoegd aan je Discogs-collectie."
+ "Added to your Discogs collection.": "Toegevoegd aan je Discogs-collectie.",
+ "Added {n} to {name}": "{n} toegevoegd aan {name}",
+ "Added {n}": "{n} toegevoegd"
 }
