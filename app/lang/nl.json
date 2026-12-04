@@ -1101,9 +1101,7 @@
  "on the page for the label {label}": "op de pagina van het label {label}",
  "on {name}'s credits page": "op de creditspagina van {name}",
  "in Now Playing": "in Nu speelt",
- "The same record as your {album}": "Dezelfde plaat als je {album}",
  "Matched automatically again": "Weer automatisch gekoppeld",
- "Your records, shown with your digital albums": "Je platen, bij je digitale albums",
  "your vinyl (and CDs) shown with your digital albums: each matched to its album here, the rest listed as records you have only on vinyl. Read once a day. When the turntable plays a record, its Plays and Last played fields are written (add custom fields of those names to your collection on Discogs)": "je vinyl (en cd's) bij je digitale albums: elk gekoppeld aan het album hier, de rest vermeld als platen die je alleen op vinyl hebt. Eén keer per dag gelezen. Als de draaitafel een plaat speelt, worden de velden Plays en Last played ingevuld (voeg eigen velden met die namen toe aan je collectie op Discogs)",
  "(not in your library)": "(niet in je bibliotheek)",
  "Website": "Website",
@@ -1112,14 +1110,11 @@
  "You can pick up to four": "Je kunt er maximaal vier kiezen",
  "The first scan": "De eerste scan",
  "That's a different record": "Dat is een andere plaat",
- "Guest on one of your records": "Gast op een van je platen",
  "Station seed": "Zenderbron",
  "In this genre": "In dit genre",
  "no files kept": "geen bestanden bewaard",
  "Removed from your library": "Verwijderd uit je bibliotheek",
  "Still couldn't reach it": "Nog steeds niet bereikbaar",
- "Looking up the credits&hellip;": "De credits opzoeken&hellip;",
- "Looking them up&hellip;": "Ze opzoeken&hellip;",
  "Highlighted stations use this artist as a seed. Tap a station to add or remove them. A new station starts with them as its seed.": "Gemarkeerde zenders gebruiken deze artiest als bron. Tik op een zender om ze toe te voegen of te verwijderen. Een nieuwe zender begint met hen als bron.",
  "Autoplay and stations skip these; music you play yourself still plays in full. Ban from Now Playing or a track's menu; unban here.": "Autoplay en zenders slaan deze over; muziek die je zelf opzet speelt gewoon helemaal. Verban via Nu speelt of het menu van een nummer; hier haal je de ban weg.",
  "Autoplay and stations will skip it in every room. Music you play yourself still plays in full. Unban it in Settings.": "Autoplay en zenders slaan het in elke kamer over. Muziek die je zelf opzet speelt gewoon helemaal. Haal de ban weg in Instellingen.",
@@ -1127,7 +1122,6 @@
  "Credits are shown for albums in your library.": "Credits worden getoond voor albums in je bibliotheek.",
  "Its release year, type and credits come from the one you choose.": "Het jaar van uitgave, de soort en de credits komen van de plaat die je kiest.",
  "Only its seed artists and similar artists from your library.": "Alleen de bronartiesten en vergelijkbare artiesten uit je bibliotheek.",
- "Now listed separately": "Nu apart vermeld",
  "For your own files, the genres are also written into the files and Lyrion rescans them; streamed albums keep them in Soundsquatch.": "Bij je eigen bestanden worden de genres ook in de bestanden geschreven en scant Lyrion ze opnieuw; gestreamde albums houden ze in Soundsquatch.",
  "Only songs from the {n} albums that match its dig, worked out again each time it starts.": "Alleen nummers van de {n} albums die bij de zoektocht passen, elke keer opnieuw bepaald als de zender start.",
  "Songs from the {n} albums that match its dig, then autoplay picks similar music.": "Nummers van de {n} albums die bij de zoektocht passen, daarna kiest autoplay vergelijkbare muziek.",
@@ -1151,5 +1145,11 @@
  "#genre": {
   "one": "genre",
   "other": "genres"
- }
+ },
+ "Sitting in": "Speelt mee",
+ "The same as your {album}": "Hetzelfde als je {album}",
+ "Listed separately": "Apart vermeld",
+ "Finding their info&hellip;": "Hun gegevens zoeken&hellip;",
+ "Finding the credits&hellip;": "De credits zoeken&hellip;",
+ "Your records, alongside digital albums": "Je platen, naast digitale albums"
 }

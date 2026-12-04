@@ -1140,7 +1140,7 @@ function roleWords(roles) {
 }
 // someone the shelves' credits share: one of its own artists sitting in on another's record, a session player, or a
 // producer with a name; a song of each (a record, for a producer), and a button that plays them one after another
-const CONN_KIND = { guest: T("Guest on one of your records"), player: T("Session player"), producer: T("Producer") };
+const CONN_KIND = { guest: T("Sitting in"), player: T("Session player"), producer: T("Producer") };
 function linkCard(c) {
   if (CONN_KIND[c.kind]) {
     const href = c.kind === "guest" ? artistHref(c.name) : personHref(c);
@@ -1660,7 +1660,7 @@ MAG.album = function (el, id) {
       `<button class="${t[0] === tab ? "on" : ""}" data-act="magTab" data-v="${t[0]}" data-store="sq-mag-album-tab">${t[1]}</button>`).join("")}</nav>
     ${pane("tracks", `<div class="tracks mag-tracks loading-rows">${"<div class='trk ph'></div>".repeat(8)}</div>`)}
     ${pane("story", `<div class="mag-body mag-review"><p class="dim">${T("Looking for its story&hellip;")}</p></div>`)}
-    ${pane("credits", `<div class="mag-credits"><p class="dim">${T("Looking up the credits&hellip;")}</p></div>`)}
+    ${pane("credits", `<div class="mag-credits"><p class="dim">${T("Finding the credits&hellip;")}</p></div>`)}
     ${pane("plays", `<div class="al-plays-box"><p class="dim">${T("Reading the listening log&hellip;")}</p></div>`)}
     </div>
     <aside class="al-aside">${more.length ? `<div class="mag-recs"><div class="ff-h">More by ${esc(artist)}</div>${more.slice().sort((x, y) => (x[3] || 9999) - (y[3] || 9999)).map(x =>
@@ -1840,7 +1840,7 @@ const recordYear = r => pressDetails(r).fy || (r[8] && A.byId.get(r[8]) && A.byI
 VIEWS.vinyl = function (el) {
   if (!A.physical.length) { // not connected yet (or an empty collection): how to bring it in, here
     el.innerHTML = `${pageBar(T("Let's get physical"), [T("The collection"), T("not connected yet")])}<div class="vinyl-empty">${icon("disc")}
-      <h2>${T("Your records, shown with your digital albums")}</h2>
+      <h2>${T("Your records, alongside digital albums")}</h2>
       <p>${T("Soundsquatch reads your collection from Discogs: the albums you have on vinyl say so, and the records you have only on vinyl are kept here with the rest. On discogs.com, go to Settings, Developers, and press Generate new token; paste it here.")}</p>
       <div class="seed-add"><input data-discogs type="password" placeholder="${T("your Discogs token")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="btn" data-act="discogsSave">${T("Read the collection")}</button></div>
       ${(A.cfg && A.cfg.discogs && A.cfg.discogs.error) ? `<p class="check bad">${esc(A.cfg.discogs.error)}</p>` : ""}</div>`;
@@ -4153,8 +4153,8 @@ const ACT = {
     openSheet(`<div class="kicker">${T("It's one of mine…")}</div><h3>${esc(x[1])}</h3><p class="plan-note">${T("Which of your albums is it? From now on it's treated as that album, whatever either is called.")}</p>
       <div class="rooms">${mine.map(a => `<button class="room-go" data-act="recSame" data-v="${esc(JSON.stringify([x[0], x[1], albumKey(a), a[1]]))}"><img src="${cover(a[4], 150)}" alt=""><span><b>${esc(a[1])}</b><em>${a[3] || ""}</em></span></button>`).join("")}</div>`);
   },
-  recSame: v => { const x = JSON.parse(v); recLink({ what: "same", who: norm(x[0]), svc: recordKey(x[1], x[0]), album: x[2], title: x[1] }, T("The same record as your {album}", { album: x[3] })).then(() => { closeSheet(); history.back(); }); },
-  recApart: v => { const x = JSON.parse(v); recLink({ what: x[3] ? "forget" : "apart", who: norm(x[0]), svc: recordKey(x[1], x[0]), album: x[2], title: x[1] }, x[3] ? T("Undone") : T("Now listed separately")).then(() => { if (current && /^(artist|mag)$/.test(current.kind)) { const h = location.hash; current.el.remove(); A.views.delete(h); current = null; route(); } }); },
+  recSame: v => { const x = JSON.parse(v); recLink({ what: "same", who: norm(x[0]), svc: recordKey(x[1], x[0]), album: x[2], title: x[1] }, T("The same as your {album}", { album: x[3] })).then(() => { closeSheet(); history.back(); }); },
+  recApart: v => { const x = JSON.parse(v); recLink({ what: x[3] ? "forget" : "apart", who: norm(x[0]), svc: recordKey(x[1], x[0]), album: x[2], title: x[1] }, x[3] ? T("Undone") : T("Listed separately")).then(() => { if (current && /^(artist|mag)$/.test(current.kind)) { const h = location.hash; current.el.remove(); A.views.delete(h); current = null; route(); } }); },
   digOpen: v => { A.digOpen = A.digOpen === v ? "" : v; (A.heard ? Promise.resolve() : loadHeard()).then(() => digRedraw(v)); },
   digPick: v => {
     const a = v.indexOf("|"), b = v.indexOf("|", a + 1), page = v.slice(0, a), f = v.slice(a + 1, b), val = v.slice(b + 1);
@@ -5215,7 +5215,7 @@ function drawNpSide() {
   if (t.turntable && !(A.tt && A.tt.song)) { box.innerHTML = `<p class="dim">${T("Nothing on the turntable is named yet.")}</p>`; return; } // not a song called "The turntable"
   const k = A.curKey;
   if (A.npTab === "about") { // the artist: their picture, who they are, the way to their page
-    box.innerHTML = `<p class="dim">${T("Looking them up&hellip;")}</p>`;
+    box.innerHTML = `<p class="dim">${T("Finding their info&hellip;")}</p>`;
     whoIs(t.artist || "").then(found => {
       const p = found[1], who = found[0], text = (p.qobuz && p.qobuz.bio) || (p.wiki && p.wiki.extract) || "";
       if (A.curKey !== k || A.npTab !== "about") return;
