@@ -1117,5 +1117,36 @@
  "Give its address too": "Geef ook het adres",
  "Asking…": "Even vragen…",
  "Finding {name}'s best-known song…": "Het bekendste nummer van {name} zoeken…",
- "Spinning {title} by {name} in {room}": "{title} van {name} draait in {room}"
+ "Spinning {title} by {name} in {room}": "{title} van {name} draait in {room}",
+ "Podcasts": "Podcasts",
+ "Podcast": "Podcast",
+ "{h} h {m} min": "{h} u {m} min",
+ "{m} min": "{m} min",
+ "Heard": "Beluisterd",
+ "{time} left": "nog {time}",
+ "Resume": "Verder luisteren",
+ "From Music Assistant": "Uit Music Assistant",
+ "Where you left off": "Waar je gebleven was",
+ "Continue listening": "Verder luisteren",
+ "Shows": "Programma's",
+ "Books": "Boeken",
+ "Mark as not heard": "Markeer als niet beluisterd",
+ "Mark as heard": "Markeer als beluisterd",
+ "Choose a room first": "Kies eerst een kamer",
+ "Spinning it in {room}": "Het draait in {room}",
+ "Marked as heard": "Gemarkeerd als beluisterd",
+ "Marked as not heard": "Gemarkeerd als niet beluisterd",
+ "#podcast": {
+  "one": "podcast",
+  "other": "podcasts"
+ },
+ "#audiobook": {
+  "one": "luisterboek",
+  "other": "luisterboeken"
+ },
+ "#episode": {
+  "one": "aflevering",
+  "other": "afleveringen"
+ },
+ "Older episodes": "Oudere afleveringen"
 }

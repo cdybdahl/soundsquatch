@@ -36,12 +36,13 @@ except ImportError:
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 MA = False  # Music Assistant is the music server (from its settings)
-TABS = ["#/", "#/albums", "#/vinyl", "#/artists", "#/genres", "#/playlists", "#/history", "#/settings", "#/search", "#/found", "#/missing", "#/removed", "#/lyrion"]
+SPOKEN = False  # the house has podcasts or audiobooks (Music Assistant's): their tab, and a podcast's page from it
+TABS = ["#/", "#/albums", "#/vinyl", "#/artists", "#/genres", "#/playlists", "#/history", "#/settings", "#/search", "#/found", "#/missing", "#/removed", "#/lyrion", "#/spoken"]
 KINDS = ["discover", "albums", "album", "away", "artist", "artists", "genres", "genre", "label", "person", "show", "record", "vinyl",
-         "playlists", "playlist", "history", "settings", "search", "found", "missing", "removed", "lms", "lyrion"]
+         "playlists", "playlist", "history", "settings", "search", "found", "missing", "removed", "lms", "lyrion", "spoken", "podcast"]
 FAILING = re.compile(r"Couldn't reach|Couldn't load|presses jammed|didn't answer|isn't answering|went wrong|knocked twice", re.I)
 # a link that names nothing: "#/artist/", "#/album/undefined", "#/genre/null"
-EMPTY_LINK = re.compile(r"^#/(artist|album|genre|label|person|show|record|playlist|away)/(undefined|null|NaN)?$")
+EMPTY_LINK = re.compile(r"^#/(artist|album|genre|label|person|show|record|playlist|away|podcast)/(undefined|null|NaN)?$")
 SIZES = [("desktop", 1400, 1000, False), ("phone", 390, 844, True)]
 
 
@@ -124,7 +125,7 @@ def run(base, house, port):
                 b.call("Page.navigate", url=f"{base}/?look={look}#/")
                 time.sleep(8)
                 b.drain()
-                todo, seen_kinds, done = [t for t in TABS if not (MA and t == "#/lyrion")], set(), set()  # no Lyrion page under Music Assistant
+                todo, seen_kinds, done = [t for t in TABS if not (MA and t == "#/lyrion") and (SPOKEN or t != "#/spoken")], set(), set()  # no Lyrion page under Music Assistant; podcasts only where there are some
                 while todo:
                     h = todo.pop(0)
                     k = kind_of(h)
@@ -173,9 +174,11 @@ def main():
         sys.exit("pages.py needs Google Chrome")
     base = a.url.rstrip("/")
     try:
-        global MA
+        global MA, SPOKEN
         with urllib.request.urlopen(base + "/api/settings", timeout=10) as r:
-            MA = json.load(r).get("backend") == "ma"
+            got = json.load(r)
+        MA, have = got.get("backend") == "ma", got.get("have") or {}
+        SPOKEN = (have.get("podcasts") or 0) > 0 or (have.get("audiobooks") or 0) > 0
     except Exception as e:
         sys.exit(f"{base} isn't answering: {e}")
     wrong, missed = run(base, a.house, a.port)

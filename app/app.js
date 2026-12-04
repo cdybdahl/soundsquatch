@@ -144,6 +144,8 @@ const fixedVolume = id => !!houseRoom(id).fixed;
 
 const ICONS = {
   compass: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
+  book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   power: '<path d="M12 3v8"/><path d="M6.3 6.6a8 8 0 1 0 11.4 0"/>',
   moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
@@ -746,7 +748,7 @@ function route() {
   if (current) { current.scroll = main().scrollTop; current.el.hidden = true; }
   const parts = h.slice(2).split("/"), kind = parts[0] || "discover", arg = decodeURIComponent(parts.slice(1).join("/"));
   document.querySelectorAll("#rail a").forEach(a => a.classList.toggle("on", a.dataset.tab === kind || (kind === "discover" && a.dataset.tab === "discover") ||
-    (kind === "genre" && a.dataset.tab === "genres") || (kind === "record" && a.dataset.tab === "vinyl") || (kind === "playlist" && a.dataset.tab === "playlists")));
+    (kind === "genre" && a.dataset.tab === "genres") || (kind === "record" && a.dataset.tab === "vinyl") || (kind === "playlist" && a.dataset.tab === "playlists") || (kind === "podcast" && a.dataset.tab === "spoken")));
   let v = A.views.get(h);
   const fresh = !v || (kind === "discover" && Date.now() - A.homeAt > 15 * 60000);
   if (!v) {
@@ -2747,6 +2749,12 @@ function applyHouse() {
     const i = $(".ic", srv); if (i && !isMA()) i.outerHTML = icon("radio");
   }
   const hist = $('#rail a[data-tab="history"]'); if (hist) hist.hidden = !on("features", "history");
+  const sp = $("#rail a.rail-spoken"), pods = spokenHas("podcasts"), books = spokenHas("audiobooks");
+  if (sp) { // podcasts and audiobooks (Music Assistant's): one tab, named after what the house has, none when it has neither
+    sp.hidden = !pods && !books;
+    const w = $("span", sp); w.textContent = spokenTitle(); fitTab(w);
+    const i = $(".ic", sp); if (i) i.outerHTML = icon(pods ? "mic" : "book");
+  }
   if (!on("features", "archive")) A.archive = [];
 }
 // this device's settings, put to work: its text size, its drawing, its motion
@@ -2900,6 +2908,67 @@ function lmDraw(box, where, r, title, info) {
   const text = r.window && r.window.textarea ? `<p class="lm-textarea">${esc(r.window.textarea)}</p>` : "";
   box.innerHTML = text + (LMV[where].items.length ? `<div class="lm-list">${LMV[where].items.map((x, i) => lmRow(x, r.base, i, where)).join("")}</div>`
     : text ? "" : `<p class="dim">${T("Nothing here.")}</p>`) + (+r.count > LMV[where].items.length ? `<p class="dim center">${LMV[where].items.length} of ${r.count}</p>` : "");
+}
+/* Podcasts and audiobooks, from Music Assistant (its podcast and audiobook providers): what's under way first (Continue
+   listening, each picked up where it was left), then the shows and the books. Its tab shows only when there are some. */
+const spokenHas = k => !!(A.cfg && A.cfg.have && A.cfg.have[k] > 0);
+const spokenTitle = () => spokenHas("podcasts") && spokenHas("audiobooks") ? T("Spoken word") : spokenHas("audiobooks") ? T("Audiobooks") : T("Podcasts");
+function spokenTime(sec) {
+  const m = Math.max(1, Math.round((sec || 0) / 60));
+  return m >= 60 ? T("{h} h {m} min", { h: Math.floor(m / 60), m: m % 60 }) : T("{m} min", { m });
+}
+function spokenWhen(d) {
+  if (!d) return "";
+  const t = new Date(d + "T12:00:00"), same = t.getFullYear() === new Date().getFullYear();
+  return t.toLocaleDateString(LOCALE, same ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+}
+// how far along: a bar and the time left, or Heard
+function spokenLeft(x) {
+  if (x.done) return `<span class="sp-left">${icon("check")} ${T("Heard")}</span>`;
+  if (!x.position || !x.duration) return x.duration ? `<span class="sp-left">${spokenTime(x.duration)}</span>` : "";
+  const pc = Math.min(100, Math.round(100 * x.position / x.duration));
+  return `<span class="sp-left"><i class="sp-bar"><b style="width:${pc}%"></b></i>${T("{time} left", { time: spokenTime(x.duration - x.position) })}</span>`;
+}
+const spokenPlayBtn = x => `<button class="sp-play" data-act="spokenPlay" data-v="${esc(x.uri)}" aria-label="${x.position && !x.done ? T("Resume") : T("Spin it")}">${icon("play")}</button>`;
+VIEWS.spoken = function (el) {
+  if (!spokenHas("podcasts") && !spokenHas("audiobooks")) { location.replace("#/"); return; }
+  el.innerHTML = `${pageBar(spokenTitle(), [T("From Music Assistant"), "&nbsp;"])}<div class="sp-body">${gathering("small")}</div>`;
+  api("/api/spoken").then(r => {
+    const box = $(".sp-body", el); if (!box || !el.isConnected) return;
+    const counts = [r.podcasts.length ? nn(r.podcasts.length, "podcast") : "", r.books.length ? nn(r.books.length, "audiobook") : ""].filter(Boolean).join(" &middot; ");
+    $(".mast-line span:last-child", el).innerHTML = counts || "&nbsp;";
+    const resume = r.resume.length ? section(T("Where you left off"), T("Continue listening"), `<div class="sp-rows">${r.resume.map(x => `<div class="sp-row">
+        ${x.cover ? `<img class="sp-art" loading="lazy" src="${esc(pic(x.cover, 200))}" alt="">` : `<span class="sp-art sp-nocover">${icon(x.kind === "audiobook" ? "book" : "mic")}</span>`}
+        <div class="sp-w"><b>${esc(x.name)}</b><em>${esc(x.show || (x.authors || []).join(", "))}</em>${spokenLeft(x)}</div>${spokenPlayBtn(x)}</div>`).join("")}</div>`) : "";
+    const art = (u, ic) => u ? `<img loading="lazy" decoding="async" src="${esc(pic(u, 300))}" alt="">` : `<div class="noart sq">${icon(ic)}</div>`;
+    const pods = r.podcasts.length ? section(T("Shows"), T("Podcasts"), `<div class="grid">${r.podcasts.map(p => `<a class="card" href="#/podcast/${encodeURIComponent(p.id)}"><div class="art">${art(p.cover, "mic")}</div>
+        <div class="t">${esc(p.name)}</div><div class="s">${[esc(p.publisher), p.episodes ? nn(p.episodes, "episode") : ""].filter(Boolean).join(" &middot; ")}</div></a>`).join("")}</div>`) : "";
+    const books = r.books.length ? section(T("Books"), T("Audiobooks"), `<div class="grid">${r.books.map(b => `<div class="card sp-book"><div class="art">${art(b.cover, "book")}<button class="chip" data-act="spokenPlay" data-v="${esc(b.uri)}" aria-label="${b.position && !b.done ? T("Resume") : T("Spin it")}">${icon("play")}</button></div>
+        <div class="t">${esc(b.name)}</div><div class="s">${esc((b.authors || []).join(", "))}</div>${spokenLeft(b)}</div>`).join("")}</div>`) : "";
+    box.innerHTML = resume + pods + books || `<p class="dim">${T("Nothing here.")}</p>`;
+  }).catch(() => { const box = $(".sp-body", el); if (box) box.innerHTML = `<p class="dim">${T("{server} didn't answer", { server: SERVER() })}</p>`; });
+};
+VIEWS.podcast = function (el, id) {
+  el.innerHTML = `${pageBar(T("Podcast"), ["&nbsp;", "&nbsp;"], "", true)}<div class="sp-body sp-pod">${gathering("small")}</div>`;
+  api("/api/podcast?" + new URLSearchParams({ id })).then(p => {
+    if (!el.isConnected) return;
+    $(".mast-name", el).textContent = p.name || T("Podcast");
+    $(".mast-line", el).innerHTML = `<span>${esc(p.publisher || "")}</span><span>${nn(p.episodes.length, "episode")}</span>`;
+    const box = $(".sp-body", el);
+    box.innerHTML = `${p.about ? `<div class="sp-about">${p.cover ? `<img class="sp-cover" src="${esc(pic(p.cover, 400))}" alt="">` : ""}<p>${esc(p.about)}</p></div>` : ""}
+      <div class="sp-eps"></div><button class="pill sp-more" data-act="spokenMore" hidden>${T("Older episodes")}</button>`;
+    A.podcastEps = p.episodes; spokenEpisodes(el);
+  }).catch(() => { const box = $(".sp-body", el); if (box) box.innerHTML = `<p class="dim">${T("{server} didn't answer", { server: SERVER() })}</p>`; });
+};
+// a podcast's episodes, forty more each time (a show can have hundreds)
+function spokenEpisodes(el) {
+  const box = $(".sp-eps", el), more = $(".sp-more", el), eps = A.podcastEps || [];
+  if (!box) return;
+  const from = box.children.length, upto = Math.min(eps.length, from + 40);
+  box.insertAdjacentHTML("beforeend", eps.slice(from, upto).map(e => `<div class="sp-ep ${e.done ? "done" : ""}">
+    <div class="sp-w"><span class="sp-date">${[spokenWhen(e.date), e.duration ? spokenTime(e.duration) : ""].filter(Boolean).join(" &middot; ")}</span><b>${esc(e.name)}</b>${e.about ? `<p>${esc(e.about)}</p>` : ""}${e.position || e.done ? spokenLeft(e) : ""}</div>
+    <div class="sp-acts">${spokenPlayBtn(e)}<button class="sp-mark" data-act="spokenMark" data-v="${esc(e.uri)}" data-played="${e.done ? 0 : 1}" aria-label="${e.done ? T("Mark as not heard") : T("Mark as heard")}">${icon("check")}</button></div></div>`).join(""));
+  if (more) more.hidden = upto >= eps.length;
 }
 VIEWS.radio = function (el) {
   el.innerHTML = `${pageBar(T("Radio"), [T("Internet radio"), esc(roomName(A.room))])}<div class="lm-page" id="lm-body">${gathering("small")}</div>`;
@@ -3273,6 +3342,21 @@ function send(cmd, words) {
 }
 function inOrder() { return A.st && +A.st["playlist shuffle"] ? lms(A.room, ["playlist", "shuffle", 0]) : Promise.resolve(); }
 const ACT = {
+  spokenPlay: v => {
+    if (!A.room) return toast(T("Choose a room first"));
+    api("/api/spoken-play", { uri: v, player: A.room }).then(r => { if (r.error) return toast(r.error); toast(T("Spinning it in {room}", { room: roomName(A.room) })); setTimeout(poll, 800); })
+      .catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+  },
+  spokenMore: (v, t) => spokenEpisodes(t.closest(".view")),
+  spokenMark: (v, t) => {
+    const played = t.dataset.played === "1";
+    api("/api/spoken-mark", { uri: v, played }).then(r => {
+      if (r.error) return toast(r.error);
+      const row = t.closest(".sp-ep"); if (row) row.classList.toggle("done", played);
+      t.dataset.played = played ? "0" : "1"; t.setAttribute("aria-label", played ? T("Mark as not heard") : T("Mark as heard"));
+      toast(played ? T("Marked as heard") : T("Marked as not heard"));
+    }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+  },
   back: () => back(),
   playAlbum: v => { const a = A.byId.get(+v); if (+v < 0) return a && ACT.awayChip(JSON.stringify([a[2], a[1], a[4] || ""])); inOrder().then(() => send(["playlistcontrol", "cmd:load", "album_id:" + v], `Spinning ${a ? a[1] : T("the album")} in ${roomName(A.room)}`)); },
   nextAlbum: v => { const a = A.byId.get(+v); send(["playlistcontrol", "cmd:insert", "album_id:" + v], `${a ? a[1] : T("The album")} plays next`); },

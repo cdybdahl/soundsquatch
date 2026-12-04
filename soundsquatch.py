@@ -102,6 +102,7 @@ PICTURE_HOSTS = ("archive.org", "static.qobuz.com", "upload.wikimedia.org", "thu
                  "lastfm-img.freetls.fastly.net", "lastfm.freetls.fastly.net",
                  "www.omnycontent.com",  # KEXP's session pictures
                  "i.scdn.co")  # 1001 Albums' covers (Spotify's)  # Last.fm's, as Music & Artist Information names them
+backend_ma.DIRECT_HOSTS.update(PICTURE_HOSTS)
 LRCLIB = "https://lrclib.net/api/"  # lyrics, synced where it has them; free and keyless
 MUSIC_DIRS = ["/share/music"]  # Lyrion's media folders, as Lyrion has them (asked with each look at the library)
 CAPTURE_DIR = os.environ.get("CAPTURE_DIR", "")  # the turntable's songs, one folder a record (default: "From vinyl" in the music folder, so the library has them)
@@ -166,7 +167,7 @@ def detect():
     be, but keeping and removing Qobuz albums still finds its menu items by their English names."""
     if backend_ma.ON:  # Music Assistant: none of Lyrion's plugins, but radio of its own (radio mode, Don't Stop the Music)
         HAVE.clear()
-        HAVE.update(radio=True, language="EN", ma=True)
+        HAVE.update(radio=True, language="EN", ma=True, **backend_ma.spoken_counts())  # podcasts, audiobooks: their tab shows when there are some
         return HAVE
 
     def can(*cmd):
@@ -1988,6 +1989,23 @@ def mb_get(path, **query):
 
 
 lms_qobuz.mb_get = mb_get
+
+
+def spoken_play(req):
+    """An episode or audiobook played in the room (Music Assistant only)."""
+    player, uri = req.get("player") or PLAYER, str(req.get("uri") or "")
+    if not backend_ma.ON or not uri or not lms_qobuz.PLAYER.match(player):
+        return {"error": "nothing to play"}
+    backend_ma.spoken_play(player, uri)
+    return {"ok": True}
+
+
+def spoken_mark(req):
+    """An episode or audiobook marked as heard, or not yet."""
+    if not backend_ma.ON or not req.get("uri"):
+        return {"error": "nothing to mark"}
+    backend_ma.spoken_mark(str(req["uri"]), bool(req.get("played")))
+    return {"ok": True}
 
 
 def shelved_titles(name):
@@ -7852,6 +7870,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(album_genres_info(int(qs.get("id") or 0)))
             if url.path in ("/api/genres", "/music-genres.json"):
                 return self.reply(genres_file())
+            if url.path == "/api/spoken":
+                return self.reply(backend_ma.spoken() if backend_ma.ON else {"resume": [], "podcasts": [], "books": []})
+            if url.path == "/api/podcast" and backend_ma.ON:
+                return self.reply(backend_ma.podcast(qs.get("id", ""), qs.get("provider") or "library"))
             if url.path == "/api/bans":
                 return self.reply({"bans": bans()})
             if url.path == "/api/settings":
@@ -7902,7 +7924,7 @@ class Handler(BaseHTTPRequestHandler):
                    "/api/ban", "/api/station-edit", "/api/artist-tags", "/api/artist-who"}  # what changes the house for everyone: settings, files, never-play, stations
         if self.path in guarded and not pin_ok(self.headers.get("X-Soundsquatch-PIN")):
             return self.reply({"error": "pin", "pin": True}, status=403)
-        routes = {"/api/record-link": record_link, "/api/ban": ban, "/api/station-edit": station_edit, "/api/settings": save_settings, "/api/keep": keep_from_log, "/api/repair-options": repair_options, "/api/repair": repair_do,
+        routes = {"/api/spoken-play": spoken_play, "/api/spoken-mark": spoken_mark, "/api/record-link": record_link, "/api/ban": ban, "/api/station-edit": station_edit, "/api/settings": save_settings, "/api/keep": keep_from_log, "/api/repair-options": repair_options, "/api/repair": repair_do,
                   "/api/ma/play": lambda r: backend_ma.play_uri(r.get("player"), r.get("uri"), r.get("how")) if backend_ma.ON and lms_qobuz.PLAYER.match(r.get("player") or "") and r.get("uri") else {"error": "nothing to play"},
                   "/api/ma/config/save": lambda r: (backend_ma.config_save(r.get("kind"), r.get("id"), r.get("values") or {}), {"ok": True})[1] if backend_ma.ON else {"error": "not Music Assistant"},
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,

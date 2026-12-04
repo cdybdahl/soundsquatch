@@ -129,11 +129,16 @@ def song_id(uri):
         return _ids[uri]
 
 
+DIRECT_HOSTS = set()  # the picture sites the server's own proxy fetches from (Qobuz's, Wikimedia's…): set by the server
+
+
 def image_url(im, size=1024):
-    """One of an item's pictures as an address the server's picture proxy can fetch: the picture's own, else Music
-    Assistant's image proxy (local files' covers)."""
-    if im.get("remotely_accessible") and str(im.get("path", "")).startswith("http"):
-        return im["path"]
+    """One of an item's pictures as an address the server's picture proxy can fetch: the picture's own where it's on a
+    site that proxy knows (Qobuz's covers), else Music Assistant's image proxy by the picture's id (local files' covers,
+    and pictures from anywhere else: a podcast's own site, fanart.tv)."""
+    path = str(im.get("path", ""))
+    if im.get("remotely_accessible") and path.startswith("http") and (urllib.parse.urlparse(path).hostname or "") in DIRECT_HOSTS:
+        return path
     if im.get("proxy_id"):  # its image proxy, by the picture's own id (sizes: 0, 80, 160, 256, 512, 1024)
         return f"{MA_URL}/imageproxy/{im['proxy_id']}?size={size}"
     return f"{MA_URL}/imageproxy?" + urllib.parse.urlencode({"path": urllib.parse.quote(im.get("path", ""), safe=""), "provider": im.get("provider", ""), "size": size})
@@ -847,3 +852,82 @@ if __name__ == "__main__":  # a look from the command line: python3 backend_ma.p
     rows = library_rows()
     print(len(rows), "albums; newest:", [r[1:4] + [r[6], r[9]] for r in rows[:3]])
     print([(p["name"], p["isplaying"]) for p in players()["players_loop"]])
+
+
+# ───────────────────────── podcasts and audiobooks ─────────────────────────
+def spoken_counts():
+    """How many podcasts and audiobooks the library has: the app's tab for them shows only when there are some."""
+    out = {}
+    for kind in ("podcasts", "audiobooks"):
+        try:
+            out[kind] = int(client().call(f"music/{kind}/count") or 0)
+        except Exception:
+            out[kind] = 0
+    return out
+
+
+def _secs(ms):
+    return int((ms or 0) / 1000)
+
+
+def _date(x):
+    return str(((x.get("metadata") or {}).get("release_date")) or "")[:10]
+
+
+def _book(b):
+    return {"uri": b.get("uri"), "id": b.get("item_id"), "name": b.get("name") or "", "authors": b.get("authors") or [], "narrators": b.get("narrators") or [],
+            "cover": picture(b), "duration": int(b.get("duration") or 0), "position": _secs(b.get("resume_position_ms")), "done": bool(b.get("fully_played"))}
+
+
+def _episode(e, show=None):
+    return {"uri": e.get("uri"), "name": e.get("name") or "", "date": _date(e), "duration": int(e.get("duration") or 0), "position": _secs(e.get("resume_position_ms")),
+            "done": bool(e.get("fully_played")), "about": plain_text(((e.get("metadata") or {}).get("description")) or "")[:280],  # two lines' worth: the list shows two
+            "cover": picture(e) or picture(show or e.get("podcast") or {}), "show": (show or e.get("podcast") or {}).get("name") or ""}
+
+
+def spoken():
+    """The podcasts and audiobooks page: what's under way (Continue listening), the shows, the books."""
+    c = client()
+    pods = c.call("music/podcasts/library_items", limit=500) or []
+    books = c.call("music/audiobooks/library_items", limit=500) or []
+    going = []
+    for x in c.call("music/in_progress_items", limit=12) or []:
+        try:
+            full = c.call("music/item_by_uri", uri=x.get("uri")) or x
+        except Exception:
+            full = x
+        if full.get("fully_played"):
+            continue
+        row = _episode(full) if full.get("media_type") == "podcast_episode" else _book(full)
+        going.append(dict(row, kind=full.get("media_type")))
+    return {"resume": going,
+            "podcasts": [{"id": p.get("item_id"), "provider": p.get("provider"), "name": p.get("name") or "", "publisher": p.get("publisher") or "",
+                          "cover": picture(p), "episodes": int(p.get("total_episodes") or 0)} for p in pods],
+            "books": [_book(b) for b in books]}
+
+
+def podcast(item_id, provider="library"):
+    """One podcast: its description and its episodes, newest first."""
+    c = client()
+    p = c.call("music/podcasts/get", item_id=str(item_id), provider_instance_id_or_domain=provider) or {}
+    eps = c.call("music/podcasts/podcast_episodes", item_id=str(item_id), provider_instance_id_or_domain=provider) or []
+    eps = sorted(eps, key=lambda e: (_date(e), e.get("position") or 0), reverse=True)
+    return {"id": p.get("item_id"), "provider": p.get("provider"), "name": p.get("name") or "", "publisher": p.get("publisher") or "", "cover": picture(p),
+            "about": plain_text(((p.get("metadata") or {}).get("description")) or ""), "episodes": [_episode(e, p) for e in eps]}
+
+
+def spoken_play(player, uri):
+    """An episode or audiobook played now in the room; Music Assistant picks it up where it was left."""
+    client().call("player_queues/play_media", queue_id=player, media=uri, option="replace")
+
+
+def spoken_mark(uri, played):
+    """An episode or audiobook marked as heard (or not yet)."""
+    item = client().call("music/item_by_uri", uri=uri)
+    if not item:
+        raise RuntimeError("no such item")
+    if played:
+        client().call("music/mark_played", media_item=item, fully_played=True)
+    else:
+        client().call("music/mark_unplayed", media_item=item)
+
