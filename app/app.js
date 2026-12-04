@@ -1252,7 +1252,7 @@ VIEWS.artist = function (el, name) {
       <div id="ar-arch">${archShelf(archArtistCache.get(norm(realName)) && archArtistCache.get(norm(realName)).done)}</div>
       ${(p.kexp || []).length ? section(T("Live on KEXP"), T("In the studio"), shelf(p.kexp.map(kexpCard))) : ""}
       ${sims(p).length ? section(T("If you like {name}", { name: esc(realName) }), T("Similar artists"), shelf(sims(p).filter(s => !onShelves(s.name)).map(s => face(s.name, s.image, T("new to you"), "new")).concat(sims(p).filter(s => onShelves(s.name)).map(s => face(s.name, s.image, T("in your library")))))) : ""}
-      ${p.photos && p.photos.length > 1 ? section(T("Photos"), T("Their pictures"), `<div class="photos">${p.photos.map(x => `<img loading="lazy" decoding="async" src="${esc(pic(x.url, 640))}" alt="">`).join("")}</div>`) : ""}
+      ${p.photos && p.photos.length > 1 ? section("", T("Photos"), `<div class="photos">${p.photos.map(x => `<img loading="lazy" decoding="async" src="${esc(pic(x.url, 640))}" alt="">`).join("")}</div>`) : ""}
       ${p.partial ? `<p class="dim center">${T("More is on its way from MusicBrainz and Wikipedia&hellip;")}</p>` : ""}`;
     el.dataset.artist = realName;
     const ap = archiveOf(realName); // their shows, once the plugin has looked (cached; the first look takes seconds)
