@@ -723,9 +723,20 @@ const linkOf = (names, title) => (A.links || []).find(l => names.some(n => n && 
 function loadFound() { return api("/api/found").then(r => { A.found = new Map((r.found || []).map(x => [x[0], x])); }).catch(() => { A.found = A.found || new Map(); }); }
 const foundOf = a => a && a[1] && A.found ? A.found.get(copiesKey(a[2], a[1])) : null;
 const foundAlbums = () => A.found && A.found.size ? A.albums.map(a => [a, foundOf(a)]).filter(x => x[1]).sort((x, y) => y[1][3] - x[1][3]) : [];
-const VIA_WORDS = { discover: p => p ? `on Discover (${p})` : T("on Discover"), artist: p => p ? `on ${p}'s page` : T("on an artist's page"), album: p => p ? `beside ${p}` : T("beside another record"),
-  genre: p => p ? `in ${p}` : T("in a genre"), label: p => p ? `on ${p}'s list` : T("on a label's list"), person: p => p ? `among ${p}'s records` : T("among someone's records"),
-  show: () => T("beside a live show"), log: () => T("in the listening log"), playing: () => T("while it played"), record: () => T("beside a record on the shelf"), away: p => p ? `beside ${p}` : "" };
+// where the squatch's find was, said plainly: the page it was on
+const VIA_WORDS = {
+  discover: p => p ? T("on Discover, in {shelf}", { shelf: p }) : T("on Discover"),
+  artist: p => p ? T("on {name}'s page", { name: p }) : T("on an artist's page"),
+  album: p => p ? T("on the page for {album}", { album: p }) : T("on an album's page"),
+  away: p => p ? T("on the page for {album}", { album: p }) : T("on an album's page"),
+  genre: p => p ? T("on the {genre} page", { genre: p }) : T("on a genre's page"),
+  label: p => p ? T("on the page for the label {label}", { label: p }) : T("on a label's page"),
+  person: p => p ? T("on {name}'s credits page", { name: p }) : T("on a person's credits page"),
+  show: () => T("on a live show's page"),
+  record: () => T("on a record's page"),
+  log: () => T("in the listening log"),
+  playing: () => T("in Now Playing")
+};
 function foundWords(f) {
   const when = new Date(f[3] * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }), via = (VIA_WORDS[f[4]] || (() => ""))(f[5]);
   return when + (via ? ", " + via : "");
@@ -1590,7 +1601,7 @@ VIEWS.record = function (el, id) {
     <div class="record-art">${r[4] ? `<img src="${esc(pic(r[4], 1200))}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}</div>
     <div class="record-text"><div class="kicker">${icon("disc")} ${alb ? `On ${esc(formatWord(r).toLowerCase())}` : `On ${esc(formatWord(r).toLowerCase())} only`}</div>
       <h1>${esc(title)}</h1><a class="record-by" href="${artistHref(r[2])}">${esc(r[2])}</a>
-      ${vinylLinkLine(r, alb)}${alb ? `<a class="rec-digital" href="${albumHref(alb[0])}">${cover(alb[4], 150) ? `<img src="${cover(alb[4], 150)}" alt="">` : ""}<span><em>${T("Also among your digital albums")}</em><b>${esc(alb[1])}</b><i>${[cap(sourceWords(alb[9])), alb[6] || ""].filter(Boolean).map(esc).join(" &middot; ")}</i></span></a>` : ""}
+      ${vinylLinkLine(r, alb)}${alb ? `<a class="rec-digital" href="${albumHref(alb[0])}">${cover(alb[4], 150) ? `<img src="${cover(alb[4], 150)}" alt="">` : ""}<span><em>${T("Also in your library")}</em><b>${esc(alb[1])}</b><i>${[cap(sourceWords(alb[9])), alb[6] || ""].filter(Boolean).map(esc).join(" &middot; ")}</i></span></a>` : ""}
       <dl class="rec-facts">${[["Year", recordYear(r) && recordYear(r) !== r[3] ? T("{year} (this pressing {pressing})", { year: recordYear(r), pressing: r[3] }) : r[3] || ""], ["Format", r[5] + (d.t ? ", " + Array.from(new Set(d.t.split(/,\s*/))).join(", ") : "")], ["Label", r[6]],
         [T("Genre"), (d.s || d.g || []).join(", ")], ["Added", r[7] ? new Date(r[7] + "T12:00:00").toLocaleDateString(LOCALE, { month: "long", day: "numeric", year: "numeric" }) : ""]]
         .filter(x => x[1]).map(x => `<dt>${x[0]}</dt><dd>${esc(String(x[1]))}</dd>`).join("")}<dt class="rec-more-dt" hidden></dt></dl>
@@ -1831,7 +1842,7 @@ const recordYear = r => pressDetails(r).fy || (r[8] && A.byId.get(r[8]) && A.byI
 VIEWS.vinyl = function (el) {
   if (!A.physical.length) { // not connected yet (or an empty collection): how to bring it in, here
     el.innerHTML = `${pageBar(T("Let's get physical"), [T("The collection"), T("not connected yet")])}<div class="vinyl-empty">${icon("disc")}
-      <h2>${T("Your records, beside the digital ones")}</h2>
+      <h2>${T("Your records, shown with your digital albums")}</h2>
       <p>${T("Soundsquatch reads your collection from Discogs: the albums you have on vinyl say so, and the records you have only on vinyl are kept here with the rest. On discogs.com, go to Settings, Developers, and press Generate new token; paste it here.")}</p>
       <div class="seed-add"><input data-discogs type="password" placeholder="${T("your Discogs token")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="btn" data-act="discogsSave">${T("Read the collection")}</button></div>
       ${(A.cfg && A.cfg.discogs && A.cfg.discogs.error) ? `<p class="check bad">${esc(A.cfg.discogs.error)}</p>` : ""}</div>`;
@@ -2633,7 +2644,7 @@ function ttRow(c) {
 function discogsRow(c) {
   const d = c.discogs || {};
   const now = d.set ? (d.error ? `<span class="check bad">${esc(d.error)}</span>` : d.user ? `<span class="check good">${esc(d.user)}'s collection: ${nn(d.records, "record")}</span>` : `<span class="check">${T("reading the collection&hellip;")}</span>`) : `<span class="check bad">${T("not connected")}</span>`;
-  return `<div class="set-field conn" data-k="discogs"><span><b>Discogs</b><em>${T("your vinyl (and CDs) beside the digital albums: each matched to its album here, the rest listed as records you have only on vinyl. Read once a day. When the turntable plays a record, its Plays and Last played fields are written (add custom fields of those names to your collection on Discogs)")}</em></span>
+  return `<div class="set-field conn" data-k="discogs"><span><b>Discogs</b><em>${T("your vinyl (and CDs) shown with your digital albums: each matched to its album here, the rest listed as records you have only on vinyl. Read once a day. When the turntable plays a record, its Plays and Last played fields are written (add custom fields of those names to your collection on Discogs)")}</em></span>
     <span class="conn-now">${now}<button class="pill" data-act="connEdit">${d.set ? T("Change") : T("Connect")}</button></span>
     <input data-discogs type="password" placeholder="${d.set ? T("a new token (leave empty to disconnect)") : T("your Discogs token")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
     <p class="plan-note">${T("On discogs.com: Settings, Developers, then Generate new token. Copy it here.")}</p>
@@ -3427,7 +3438,7 @@ const ACT = {
       return loadLibrary().then(() => { // the album's page, and every page with its year or kind, drawn again
         Array.from(A.views.keys()).forEach(h => { const view = A.views.get(h); if (view !== current) { view.el.remove(); A.views.delete(h); } });
         if (current && current.kind === "album") ((magOn() && MAG.album) || VIEWS.album)(current.el, v);
-        toast({ rg: T("That record it is"), none: T("Not on MusicBrainz, then"), forget: T("It matches on its own again") }[t.dataset.what]);
+        toast({ rg: T("That record it is"), none: T("Not on MusicBrainz, then"), forget: T("Matched automatically again") }[t.dataset.what]);
       });
     }).catch(() => toast(T("The server didn't answer")));
   },
@@ -3445,7 +3456,7 @@ const ACT = {
       return loadPhysical().then(() => { // the record page, and every page that shows the pair, drawn again
         Array.from(A.views.keys()).forEach(h => { const view = A.views.get(h); if (view !== current) { view.el.remove(); A.views.delete(h); } });
         if (current && current.kind === "record") VIEWS.record(current.el, v);
-        toast({ album: T("Linked"), none: T("No digital copy, then"), forget: T("It matches on its own again") }[t.dataset.what]);
+        toast({ album: T("Linked"), none: T("No digital copy, then"), forget: T("Matched automatically again") }[t.dataset.what]);
       });
     }).catch(() => toast(T("The server didn't answer")));
   },
@@ -4144,7 +4155,7 @@ const ACT = {
     openSheet(`<div class="kicker">${T("It's one of mine…")}</div><h3>${esc(x[1])}</h3><p class="plan-note">${T("Which of your albums is it? It's listed as that one from now on, whatever either is called.")}</p>
       <div class="rooms">${mine.map(a => `<button class="room-go" data-act="recSame" data-v="${esc(JSON.stringify([x[0], x[1], albumKey(a), a[1]]))}"><img src="${cover(a[4], 150)}" alt=""><span><b>${esc(a[1])}</b><em>${a[3] || ""}</em></span></button>`).join("")}</div>`);
   },
-  recSame: v => { const x = JSON.parse(v); recLink({ what: "same", who: norm(x[0]), svc: recordKey(x[1], x[0]), album: x[2], title: x[1] }, T("Taken as your {album}", { album: x[3] })).then(() => { closeSheet(); history.back(); }); },
+  recSame: v => { const x = JSON.parse(v); recLink({ what: "same", who: norm(x[0]), svc: recordKey(x[1], x[0]), album: x[2], title: x[1] }, T("The same record as your {album}", { album: x[3] })).then(() => { closeSheet(); history.back(); }); },
   recApart: v => { const x = JSON.parse(v); recLink({ what: x[3] ? "forget" : "apart", who: norm(x[0]), svc: recordKey(x[1], x[0]), album: x[2], title: x[1] }, x[3] ? T("Undone") : T("Listed apart from now on")).then(() => { if (current && /^(artist|mag)$/.test(current.kind)) { const h = location.hash; current.el.remove(); A.views.delete(h); current = null; route(); } }); },
   digOpen: v => { A.digOpen = A.digOpen === v ? "" : v; (A.heard ? Promise.resolve() : loadHeard()).then(() => digRedraw(v)); },
   digPick: v => {
