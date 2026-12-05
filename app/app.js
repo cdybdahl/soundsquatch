@@ -291,7 +291,10 @@ function askPin(wrong) {
 }
 // ms: how long to wait before giving up (a phone's Wi-Fi can drop a request so it never answers nor fails)
 function lms(player, cmd, ms) {
-  if (A.hereAudio && player && player === device.get("here-id", "")) hereCutAt(cmd); // a change heard once the buffer runs out
+  if (A.hereAudio && player && player === device.get("here-id", "")) {
+    if (hereSkip(cmd)) return Promise.resolve({}); // given with a fresh stream: heard at once, not after the buffer
+    hereCutAt(cmd);
+  }
   const ac = ms && window.AbortController ? new AbortController() : null, t = ac ? setTimeout(() => ac.abort(), ms) : 0;
   const opts = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 1, method: "slim.request", params: [player, cmd] }) };
   if (ac) opts.signal = ac.signal;
@@ -4638,6 +4641,22 @@ function hereRow() {
 // after a skip, a jump, a new album or a seek sent from here, where the buffer ended when it was sent (that much plays
 // out first); a change made elsewhere, where the buffer ends when it's seen (a few seconds out at most)
 const hereEnd = () => { const a = A.hereAudio, b = a.buffered; return b.length ? b.end(b.length - 1) : a.currentTime; };
+// a skip, a song chosen, an album started or a jump in the song: given to the server with a fresh stream, which gives it
+// to Lyrion and lets go of what was queued; the old buffer goes with the old stream. The new song starts after the
+// half second of silence every stream opens with (at the jump's point, for a jump)
+const HERE_QUIET = 0.5;
+function hereSkip(cmd) {
+  const c = cmd.map(String), a = A.hereAudio;
+  const go = c[0] === "time" || c[0] === "playlistcontrol" && /cmd:load/.test(c.join(" ")) || c[0] === "playlist" && /^(index|play|jump)$/.test(c[1] || "");
+  if (!go || !a) return false;
+  A.hereMeasure = { at: HERE_QUIET, t: Date.now(), what: c.slice(0, 2).join(" ") + " (fresh)", waits: 0 };
+  a.src = R("/here.mp3?" + new URLSearchParams({ player: device.get("here-id", ""), then: JSON.stringify(c), n: Date.now() + "" }));
+  a.play().catch(() => {});
+  if (c[0] === "time") { A.hereAt = HERE_QUIET - (+c[1] || 0); A.hereCut = null; } // the same song, from the jump's point
+  else { A.hereCut = HERE_QUIET; A.herePrevDur = 0; }
+  setTimeout(poll, 700);
+  return true;
+}
 function hereCutAt(cmd) {
   const c = cmd.map(String);
   if (/^(playlistcontrol|playlist|time|pause|play)$/.test(c[0])) A.hereMeasure = { at: hereEnd(), t: Date.now(), what: c.slice(0, 2).join(" "), waits: 0 }; // how long until it's heard

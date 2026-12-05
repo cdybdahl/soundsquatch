@@ -134,6 +134,16 @@ def here_upstream(player):
         def read(self, n):
             return f.read(n)
 
+        def drain(self):  # what has already arrived, let go (the song being skipped)
+            sock.setblocking(False)
+            try:
+                while sock.recv(65536):
+                    pass
+            except (BlockingIOError, OSError):
+                pass
+            finally:
+                sock.setblocking(True)
+
         def close(self):
             try:
                 sock.close()
@@ -141,6 +151,7 @@ def here_upstream(player):
                 pass
     return Up()
 _here_quiet = []
+HERE_DONE = {}  # player → the last command-carrying stream's number: a browser asking again doesn't skip twice
 
 
 def here_silence():
@@ -7969,7 +7980,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/turntable/live":
                 return self.turntable_live()
             if url.path == "/here.mp3":  # this device as a player: Lyrion's own web stream, passed through
-                return self.here_stream(qs.get("player", ""))
+                return self.here_stream(qs.get("player", ""), qs.get("then", ""), qs.get("n", ""))
             if url.path in ("/turntable.flac", "/turntable.mp3"):
                 return self.turntable_stream(url.path.endswith(".mp3"))
             if url.path == "/api/turntable/signal":
@@ -8237,7 +8248,7 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             EAR.watchers.remove(q)
 
-    def here_stream(self, player):
+    def here_stream(self, player, then="", n=""):
         """Listen on this device: Lyrion's web stream (stream.mp3), which makes the device a player of Lyrion's own by
         the id it brings (one per device, as it keeps it), passed through until the device hangs up. Lyrion sends what
         that player plays, as MP3; the room picker, the queue and the rest work for it as for any room."""
@@ -8257,6 +8268,18 @@ class Handler(BaseHTTPRequestHandler):
             up = here_upstream(player)
         except Exception as e:
             return self.reply({"error": f"Lyrion didn't answer: {type(e).__name__}"}, status=502)
+        # a skip, a song chosen, an album started or a jump, sent with a fresh stream: the stream is Lyrion's from here on,
+        # so the command is given now and what was already on its way (the old song) is let go, and the device's old
+        # buffer goes with its old stream. Heard in a second or two, not after what was queued plays out
+        if then and n and HERE_DONE.get(player) != n:
+            HERE_DONE[player] = n
+            try:
+                cmd = [str(x) for x in json.loads(then)][:6]
+                if cmd and (cmd[0] in ("playlistcontrol", "time") or cmd[0] == "playlist" and cmd[1:2] and cmd[1] in ("index", "play", "jump")):
+                    rpc(player, *cmd)
+                    up.drain()
+            except Exception as e:
+                print(f"here: {player} command failed: {type(e).__name__}", flush=True)
         self.send_response(200)
         for h, v in (("Content-Type", "audio/mpeg"), ("Cache-Control", "no-store"), ("Connection", "close")):
             self.send_header(h, v)
