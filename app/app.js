@@ -142,7 +142,7 @@ const store = { get(k, d) { try { let v = localStorage.getItem(k); if (v == null
 // a room as the house's settings have it: its own name (else Lyrion's), and whether its volume is set on the device itself
 // (a WiiM kept at full, an amplifier's input): no volume slider there
 const houseRoom = id => (A.cfg && A.cfg.rooms && A.cfg.rooms[id]) || {};
-const fixedVolume = id => !!houseRoom(id).fixed;
+const fixedVolume = id => !!houseRoom(id).fixed || (!!id && id === device.get("here-id", "")); // this device: its own volume
 
 const ICONS = {
   compass: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
@@ -166,6 +166,7 @@ const ICONS = {
   next_up: '<path d="M4 6h16M4 11h10M15 15l4 3-4 3"/><path d="M4 16h7"/>',
   shuffle: '<path d="M4 7h3c5 0 5 10 10 10h3M4 17h3c2 0 3-1.5 4-3M14 9.5c1-1.5 2-2.5 3-2.5h3M18 4l3 3-3 3M18 14l3 3-3 3"/>',
   heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  headphones: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',
   speaker: '<rect x="6" y="3" width="12" height="18" rx="2"/><circle cx="12" cy="14" r="3.2"/><circle cx="12" cy="7" r="1"/>',
   down: '<path d="M6 9l6 6 6-6"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
@@ -290,6 +291,7 @@ function askPin(wrong) {
 }
 // ms: how long to wait before giving up (a phone's Wi-Fi can drop a request so it never answers nor fails)
 function lms(player, cmd, ms) {
+  if (A.hereAudio && player && player === device.get("here-id", "")) hereCutAt(cmd); // a change heard once the buffer runs out
   const ac = ms && window.AbortController ? new AbortController() : null, t = ac ? setTimeout(() => ac.abort(), ms) : 0;
   const opts = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 1, method: "slim.request", params: [player, cmd] }) };
   if (ac) opts.signal = ac.signal;
@@ -4412,7 +4414,8 @@ const ACT = {
   room: v => { A.room = v; store.set("sq-room", v); closeSheet(); A.st = null; A.curKey = "\u0000"; poll(); loadView().then(() => { if (current && /^(albums|artists)$/.test(current.kind)) redraw(); });
     if (current && current.kind === "settings") { A.lmMenu = null; drawSettings(current.el); } }, // Player settings: the room now playing
   rooms: () => openRooms(),
-  toggle: () => { if (A.st) { A.st.mode = A.st.mode === "play" ? "pause" : "play"; A.st.time = position(); A.stAt = Date.now(); paintPlayer(); } send(["pause"]); },
+  listenHere: () => { if (hereOn() || A.hereAudio) hereStop(); else hereStart(); },
+  toggle: () => { if (A.st) { A.st.mode = A.st.mode === "play" ? "pause" : "play"; A.st.time = position(); A.stAt = Date.now(); paintPlayer(); } if (hereOn()) { if (A.st && A.st.mode === "pause") A.hereAudio.pause(); else A.hereAudio.play().catch(() => {}); } send(["pause"]); },
   next: () => send(["playlist", "index", "+1"]),
   prev: () => send(A.st && A.st.time > 6 ? ["time", 0] : ["playlist", "index", "-1"]),
   jump: v => send(["playlist", "index", v]),
@@ -4586,11 +4589,83 @@ function openRooms() {
         ${me ? "" : `<span class="room-acts">${joined ? `<button data-act="syncLeave" data-v="${p.playerid}" aria-label="${T("Leave")}">${icon("close")}<span class="lb">${T("Leave")}</span></button>` : inStep(p) && inStep(here[0]) ? `<button data-act="syncJoin" data-v="${p.playerid}" aria-label="${T("Join")}">${icon("link")}<span class="lb">${T("Join")}</span></button>` : ""}
           ${playing && !joined ? `<button data-act="moveTo" data-v="${p.playerid}" aria-label="${T("Move music here")}">${icon("move")}<span class="lb">${T("Move music here")}</span></button>` : ""}</span>`}</div>`;
     }).join("")}</div>
+    ${hereRow()}
     ${isGroup(here[0]) ? `<p class="plan-note">${esc(roomName(A.room))} is a group: the rooms in it play together, and which rooms they are is set in ${isMA() ? T("Music Assistant's own Settings (its sync groups)") : T("Lyrion's Groups plugin")}.</p>`
       : here[0] && !inStep(here[0]) ? `<p class="plan-note">${esc(roomName(A.room))} plays through a bridge (a Chromecast or the like), which can't keep in step with other rooms, so it can't be grouped.</p>`
       : r[2].some(p => p.playerid !== A.room && !inStep(p) && !isGroup(p)) ? `<p class="plan-note">${T("Rooms without Join play through a bridge (a Chromecast or the like) and can't keep in step with others.")}</p>` : ""}
     ${has("radio") ? `<button class="radio-row radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioToggle">${icon("radio")}<span><b>Radio in ${esc(roomName(A.room))}</b><em>${T("When the queue runs out, more like it follows")}</em></span><i class="sw"></i></button>` : ""}`);
   });
+}
+
+/* ── Listen on this device (Lyrion): the page itself a player, for headphones or the device's own speaker. Lyrion's web
+   stream (MP3) makes a player of the device by an id it keeps (one per device); the server passes the stream through,
+   paced to the music, and it's a room like any other: Spin, the queue, autoplay. The position is the browser's own (what
+   it has played), a song starting where its buffer ended when Lyrion moved on; pause acts on the audio at once; the
+   device's volume is the one that counts; the lock screen and headphone buttons play, pause and skip. ── */
+function hereId() {
+  let id = device.get("here-id", "");
+  if (!/^02:5[0-9a-f](:[0-9a-f]{2}){4}$/.test(id)) {
+    const h = () => ("0" + Math.floor(Math.random() * 256).toString(16)).slice(-2);
+    id = "02:5d:" + [h(), h(), h(), h()].join(":"); device.set("here-id", id);
+  }
+  return id;
+}
+const hereOn = () => !!A.hereAudio && A.room === device.get("here-id", "");
+function hereName() {
+  const u = navigator.userAgent || "";
+  const what = /iPhone/.test(u) ? "iPhone" : /iPad/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1) ? "iPad" : /Android/.test(u) ? "Android" : /Mac/.test(u) ? "Mac" : /Windows/.test(u) ? "PC" : T("this device");
+  return T("Soundsquatch on {device}", { device: what });
+}
+function hereRow() {
+  if (isMA()) return "";
+  const on = !!A.hereAudio; // playing here, whichever room is on screen
+  return `<button class="radio-row here-btn ${on ? "on" : ""}" data-act="listenHere">${icon("headphones")}<span><b>${T("Listen on this device")}</b><em>${on ? T("Playing here: headphones or this device's own speaker") : T("Headphones or this device's own speaker, as a room of its own (MP3)")}</em></span><i class="sw"></i></button>`;
+}
+// where in the browser's audio each song starts: the first at its beginning; the next where the last one's length ends;
+// after a skip, a jump, a new album or a seek sent from here, where the buffer ended when it was sent (that much plays
+// out first); a change made elsewhere, where the buffer ends when it's seen (a few seconds out at most)
+const hereEnd = () => { const a = A.hereAudio, b = a.buffered; return b.length ? b.end(b.length - 1) : a.currentTime; };
+function hereCutAt(cmd) {
+  const c = cmd.map(String);
+  if (c[0] === "time") A.hereCut = hereEnd() - (+c[1] || 0);
+  else if (c[0] === "playlistcontrol" && /cmd:load/.test(c.join(" ")) || c[0] === "playlist" && /^(index|play|jump|clear)$/.test(c[1] || "")) A.hereCut = hereEnd();
+}
+function hereTrack() {
+  const st = A.st || {}, t = (st.playlist_loop || [])[0] || {};
+  if (!t.title) return; // nothing on yet
+  const k = (st.playlist_cur_index || 0) + "|" + (t.id || t.title);
+  if (k === A.hereKey) return;
+  A.hereAt = A.hereCut != null ? A.hereCut : !A.hereKey ? 0 : A.herePrevDur ? A.hereAt + A.herePrevDur : hereEnd();
+  A.hereCut = null; A.hereKey = k; A.herePrevDur = +st.duration || 0;
+  hereMedia(t);
+}
+function hereElapsed() { const st = A.st || {}; return Math.max(0, Math.min(+st.duration || 1e9, A.hereAudio.currentTime - (A.hereAt || 0))); }
+// the lock screen and the headphones' own buttons
+function hereMedia(t) {
+  const ms = navigator.mediaSession; if (!ms || !window.MediaMetadata) return;
+  try {
+    ms.metadata = new MediaMetadata({ title: t.title || "", artist: t.artist || "", album: t.album || "", artwork: t.artwork_url ? [{ src: R(pic(t.artwork_url, 600)), sizes: "600x600" }] : [] });
+    if (!A.hereKeys) { A.hereKeys = true; [["play", () => ACT.toggle()], ["pause", () => ACT.toggle()], ["nexttrack", () => ACT.next()], ["previoustrack", () => ACT.prev()]].forEach(x => { try { ms.setActionHandler(x[0], () => { if (hereOn()) x[1](); }); } catch (e) {} }); }
+  } catch (e) {}
+}
+function hereStart() {
+  const id = hereId(), a = A.hereAudio || new Audio();
+  a.preload = "none"; a.src = R("/here.mp3?player=" + encodeURIComponent(id));
+  a.play().catch(() => {}); // in the tap itself: a phone plays sound only for a tap
+  A.hereAudio = a; A.hereFrom = A.room !== id ? A.room : A.hereFrom; A.hereKey = ""; A.hereCut = null; A.herePrevDur = 0;
+  toast(T("Making this device a room…"));
+  let n = 0;
+  const look = () => lms("", ["players", 0, 50]).then(r => {
+    if (!A.hereAudio) return;
+    if ((r.players_loop || []).some(p => p.playerid === id)) { lms(id, ["name", hereName()]).catch(() => {}); ACT.room(id); toast(T("Listening on this device")); return; }
+    if (++n < 30) setTimeout(look, 500); else { hereStop(); toast(T("Lyrion didn't take this device as a player")); }
+  }).catch(() => { if (++n < 30) setTimeout(look, 500); });
+  setTimeout(look, 400);
+}
+function hereStop() {
+  const a = A.hereAudio; A.hereAudio = null;
+  if (a) { a.pause(); a.removeAttribute("src"); try { a.load(); } catch (e) {} }
+  if (A.room === device.get("here-id", "") && A.hereFrom) ACT.room(A.hereFrom); else closeSheet();
 }
 
 /* ───────────────────────── the player: the bar along the bottom, and Now Playing over everything ───────────────────────── */
@@ -4604,7 +4679,7 @@ function poll() {
   // no room (no player on): Lyrion hangs up on a player's status asked of no player, so it's asked how the server is instead
   lms(room, room ? ["status", "-", 12, "tags:aAlKcdjJNtyeuoIrTsq"] : ["serverstatus", 0, 0], 6000).then(st => {
     if (seq !== A.pollSeq || room !== A.room) return;
-    A.st = room ? st : {}; A.stAt = Date.now(); paintPlayer();
+    A.st = room ? st : {}; A.stAt = Date.now(); if (hereOn()) hereTrack(); paintPlayer();
     if (A.viewFor !== room) { A.viewFor = room; const had = !!A.view; loadView().then(() => { if ((had || A.view) && current && /^(albums|artists)$/.test(current.kind)) redraw(); }); } // the room's library view, once the room is known
     if (/[?&]np\b/.test(location.search) && !A.npOnce) { A.npOnce = true; openNp(); } // ?np opens straight onto Now Playing
     if (/[?&]rooms\b/.test(location.search) && !A.roomsOnce) { A.roomsOnce = true; openRooms(); } // ?rooms, onto the rooms
@@ -4660,7 +4735,7 @@ if (window.parent !== window) {
 window.addEventListener("pageshow", () => { settleScreen(); setTimeout(settleScreen, 400); });
 
 window.addEventListener("orientationchange", () => setTimeout(settleScreen, 300));
-function position() { const st = A.st || {}; return Math.min(+st.duration || 0, (+st.time || 0) + (st.mode === "play" ? (Date.now() - A.stAt) / 1000 : 0)); }
+function position() { if (hereOn()) return hereElapsed(); const st = A.st || {}; return Math.min(+st.duration || 0, (+st.time || 0) + (st.mode === "play" ? (Date.now() - A.stAt) / 1000 : 0)); }
 // the rooms playing together: this one first, then those joined to it (Lyrion's sync group, from the room's status)
 function groupRooms(st) {
   st = st || A.st || {};

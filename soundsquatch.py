@@ -103,6 +103,8 @@ PICTURE_HOSTS = ("archive.org", "static.qobuz.com", "upload.wikimedia.org", "thu
                  "www.omnycontent.com",  # KEXP's session pictures
                  "i.scdn.co")  # 1001 Albums' covers (Spotify's)  # Last.fm's, as Music & Artist Information names them
 backend_ma.DIRECT_HOSTS.update(PICTURE_HOSTS)
+HERE_RATE = 320000 // 8  # Listen on this device: Lyrion's web stream, bytes a second (its MP3 is 320 kbps)
+HERE_LEAD = 6  # seconds of music the device may hold ahead of what it plays
 LRCLIB = "https://lrclib.net/api/"  # lyrics, synced where it has them; free and keyless
 MUSIC_DIRS = ["/share/music"]  # Lyrion's media folders, as Lyrion has them (asked with each look at the library)
 CAPTURE_DIR = os.environ.get("CAPTURE_DIR", "")  # the turntable's songs, one folder a record (default: "From vinyl" in the music folder, so the library has them)
@@ -7917,6 +7919,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(turntable_pressings(int(qs.get("master") or 0)))
             if url.path == "/api/turntable/live":
                 return self.turntable_live()
+            if url.path == "/here.mp3":  # this device as a player: Lyrion's own web stream, passed through
+                return self.here_stream(qs.get("player", ""))
             if url.path in ("/turntable.flac", "/turntable.mp3"):
                 return self.turntable_stream(url.path.endswith(".mp3"))
             if url.path == "/api/turntable/signal":
@@ -8182,6 +8186,44 @@ class Handler(BaseHTTPRequestHandler):
             pass
         finally:
             EAR.watchers.remove(q)
+
+    def here_stream(self, player):
+        """Listen on this device: Lyrion's web stream (stream.mp3), which makes the device a player of Lyrion's own by
+        the id it brings (one per device, as it keeps it), passed through until the device hangs up. Lyrion sends what
+        that player plays, as MP3; the room picker, the queue and the rest work for it as for any room."""
+        if backend_ma.ON or not re.fullmatch(r"02:5[0-9a-f](:[0-9a-f]{2}){4}", player or ""):
+            return self.reply({"error": "no such player"}, status=404)
+        try:
+            up = urllib.request.urlopen(LMS + "/stream.mp3?" + urllib.parse.urlencode({"player": player}), timeout=30)
+        except Exception as e:
+            return self.reply({"error": f"Lyrion didn't answer: {type(e).__name__}"}, status=502)
+        self.send_response(200)
+        for h, v in (("Content-Type", "audio/mpeg"), ("Cache-Control", "no-store"), ("Connection", "close")):
+            self.send_header(h, v)
+        self.end_headers()
+        self.close_connection = True
+        # Lyrion sends as fast as it's read, and counts a song as played once it's sent: paced to the music's own rate
+        # (320 kbps) with a few seconds in hand, so the song Lyrion says is playing is the one being heard
+        rate, lead = HERE_RATE, HERE_LEAD
+        allowed, last = rate * lead, time.time()
+        try:
+            while True:
+                chunk = up.read(8192)
+                if not chunk:
+                    break
+                while True:
+                    now = time.time()
+                    allowed, last = min(rate * lead, allowed + (now - last) * rate), now
+                    if allowed >= len(chunk):
+                        break
+                    time.sleep(0.05)
+                allowed -= len(chunk)
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except Exception:
+            pass  # the device stopped listening
+        finally:
+            up.close()
 
     def turntable_stream(self, mp3=False):
         """The turntable, live, for any player in the house: lossless FLAC (or MP3 for a player that wants it), from

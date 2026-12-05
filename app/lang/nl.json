@@ -1152,5 +1152,13 @@
  "Finding the credits&hellip;": "De credits zoeken&hellip;",
  "Your records, alongside digital albums": "Je platen, naast digitale albums",
  "Soundsquatch reads your collection from Discogs: albums you also have on vinyl are marked, and records you only have on vinyl are listed with the rest. On discogs.com, go to Settings, Developers, and press Generate new token; paste it here.": "Soundsquatch leest je collectie van Discogs: albums die je ook op vinyl hebt worden gemarkeerd, en platen die je alleen op vinyl hebt staan bij de rest. Ga op discogs.com naar Settings, Developers en druk op Generate new token; plak het hier.",
- "Lyrion doesn't have {plugins}, so their features are hidden. Settings lists what each plugin does.": "Lyrion heeft {plugins} niet, dus wat die toevoegen is verborgen. Instellingen vertelt wat elke plugin doet."
+ "Lyrion doesn't have {plugins}, so their features are hidden. Settings lists what each plugin does.": "Lyrion heeft {plugins} niet, dus wat die toevoegen is verborgen. Instellingen vertelt wat elke plugin doet.",
+ "Soundsquatch on {device}": "Soundsquatch op {device}",
+ "this device": "dit apparaat",
+ "Listen on this device": "Luister op dit apparaat",
+ "Playing here: headphones or this device's own speaker": "Speelt hier: koptelefoon of de eigen luidspreker van dit apparaat",
+ "Headphones or this device's own speaker, as a room of its own (MP3)": "Koptelefoon of de eigen luidspreker van dit apparaat, als een eigen kamer (MP3)",
+ "Making this device a room…": "Dit apparaat wordt een kamer…",
+ "Listening on this device": "Luistert op dit apparaat",
+ "Lyrion didn't take this device as a player": "Lyrion nam dit apparaat niet aan als speler"
 }
