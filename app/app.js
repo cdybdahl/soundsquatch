@@ -305,6 +305,19 @@ const snap = (sizes, s) => sizes.filter(x => x >= s)[0] || sizes[sizes.length - 
 // an album with no cover of its own: a plain dark square where its picture would be (never a broken image)
 const NO_COVER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3Crect width='1' height='1' fill='%23221e1b'/%3E%3C/svg%3E";
 const cover = (art, s) => !art ? NO_COVER : /^https?:/.test(art) ? pic(art, s || 300) : R(`/cover/${art}/${snap(COVER_SIZES, s || 300)}.jpg`); // a joining album's is its service's
+// A cover or picture that fails (the server restarting under a page as it loads: Traefik's 502s, 2026-12-04) asks again
+// after 2, 5 and 10 s, then gives up: a cover for the plain dark square, never a broken image. Images with their own
+// onerror (an artist's letter, a picture that goes) keep their own way.
+document.addEventListener("error", e => {
+  const img = e.target;
+  if (!img || img.tagName !== "IMG" || img.hasAttribute("onerror")) return;
+  const src = (img.getAttribute("src") || "").replace(/[?&]r=\d+$/, "");
+  if (!/\/cover\/|\/img\?/.test(src)) return;
+  const n = +(img.dataset.retry || 0);
+  if (n >= 3) { if (/\/cover\//.test(src)) img.src = NO_COVER; return; }
+  img.dataset.retry = n + 1;
+  setTimeout(() => { img.src = src + (src.indexOf("?") < 0 ? "?" : "&") + "r=" + (n + 1); }, [2000, 5000, 10000][n]);
+}, true);
 const pic = (u, w) => !u ? "" : R(u.charAt(0) === "/" ? u : "/img?u=" + encodeURIComponent(u) + (w ? "&w=" + snap(PICTURE_WIDTHS, w) : ""));
 const artistHref = n => "#/artist/" + encodeURIComponent(shelfName(n)); // the shelves' spelling of a name, where they have it
 // an album just added and still joining the shelves (the server's negative id) opens from its service until Lyrion has it
