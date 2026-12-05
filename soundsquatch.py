@@ -104,7 +104,42 @@ PICTURE_HOSTS = ("archive.org", "static.qobuz.com", "upload.wikimedia.org", "thu
                  "i.scdn.co")  # 1001 Albums' covers (Spotify's)  # Last.fm's, as Music & Artist Information names them
 backend_ma.DIRECT_HOSTS.update(PICTURE_HOSTS)
 HERE_RATE = 320000 // 8  # Listen on this device: Lyrion's web stream, bytes a second (its MP3 is 320 kbps)
-HERE_LEAD = 6  # seconds of music the device may hold ahead of what it plays
+HERE_LEAD = 3  # seconds of music the device may hold ahead of what it plays
+HERE_RCVBUF = 16384  # how much Lyrion may queue on this side: it pushes as far ahead as the connection lets it (2.4 MB,
+# a minute, was seen), and after a skip all of that is the old song still to come
+
+
+def here_upstream(player):
+    """Lyrion's web stream for a player, on a connection opened with a small receive buffer (set before connecting, so
+    it holds): its body, readable like a file."""
+    import socket
+    u = urllib.parse.urlparse(LMS)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, HERE_RCVBUF)
+    sock.settimeout(30)
+    sock.connect((u.hostname, u.port or 80))
+    sock.sendall(f"GET /stream.mp3?{urllib.parse.urlencode({'player': player})} HTTP/1.0\r\nHost: {u.hostname}\r\n\r\n".encode())
+    f = sock.makefile("rb", buffering=0)
+    head = b""
+    while not head.endswith(b"\r\n\r\n"):
+        c = f.read(1)
+        if not c:
+            raise ConnectionError("Lyrion closed the stream")
+        head += c
+    if b" 200 " not in head.split(b"\r\n", 1)[0]:
+        raise ConnectionError(head.split(b"\r\n", 1)[0].decode("latin-1"))
+    sock.settimeout(None)  # paused, Lyrion sends nothing for as long as it likes
+
+    class Up:
+        def read(self, n):
+            return f.read(n)
+
+        def close(self):
+            try:
+                sock.close()
+            except Exception:
+                pass
+    return Up()
 _here_quiet = []
 
 
@@ -8162,7 +8197,8 @@ class Handler(BaseHTTPRequestHandler):
                    "/api/ban", "/api/station-edit", "/api/artist-tags", "/api/artist-who"}  # what changes the house for everyone: settings, files, never-play, stations
         if self.path in guarded and not pin_ok(self.headers.get("X-Soundsquatch-PIN")):
             return self.reply({"error": "pin", "pin": True}, status=403)
-        routes = {"/api/album-rg": album_rg, "/api/vinyl-link": vinyl_link, "/api/spoken-play": spoken_play, "/api/spoken-mark": spoken_mark, "/api/record-link": record_link, "/api/ban": ban, "/api/station-edit": station_edit, "/api/settings": save_settings, "/api/keep": keep_from_log, "/api/repair-options": repair_options, "/api/repair": repair_do,
+        routes = {"/api/here-timing": lambda r: (print(f"here: heard {int(r.get('ms') or 0)} ms after {str(r.get('what') or '')[:30]!r} ({int(r.get('waits') or 0)} waits) from {(self.headers.get('User-Agent') or '')[:60]!r}", flush=True), {"ok": True})[1],
+                  "/api/album-rg": album_rg, "/api/vinyl-link": vinyl_link, "/api/spoken-play": spoken_play, "/api/spoken-mark": spoken_mark, "/api/record-link": record_link, "/api/ban": ban, "/api/station-edit": station_edit, "/api/settings": save_settings, "/api/keep": keep_from_log, "/api/repair-options": repair_options, "/api/repair": repair_do,
                   "/api/ma/play": lambda r: backend_ma.play_uri(r.get("player"), r.get("uri"), r.get("how")) if backend_ma.ON and lms_qobuz.PLAYER.match(r.get("player") or "") and r.get("uri") else {"error": "nothing to play"},
                   "/api/ma/config/save": lambda r: (backend_ma.config_save(r.get("kind"), r.get("id"), r.get("values") or {}), {"ok": True})[1] if backend_ma.ON else {"error": "not Music Assistant"},
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
@@ -8218,7 +8254,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(quiet[:2])
             return
         try:
-            up = urllib.request.urlopen(LMS + "/stream.mp3?" + urllib.parse.urlencode({"player": player}), timeout=30)
+            up = here_upstream(player)
         except Exception as e:
             return self.reply({"error": f"Lyrion didn't answer: {type(e).__name__}"}, status=502)
         self.send_response(200)

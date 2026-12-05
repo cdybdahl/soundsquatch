@@ -4640,6 +4640,7 @@ function hereRow() {
 const hereEnd = () => { const a = A.hereAudio, b = a.buffered; return b.length ? b.end(b.length - 1) : a.currentTime; };
 function hereCutAt(cmd) {
   const c = cmd.map(String);
+  if (/^(playlistcontrol|playlist|time|pause|play)$/.test(c[0])) A.hereMeasure = { at: hereEnd(), t: Date.now(), what: c.slice(0, 2).join(" "), waits: 0 }; // how long until it's heard
   if (c[0] === "time") A.hereCut = hereEnd() - (+c[1] || 0);
   else if (c[0] === "playlistcontrol" && /cmd:load/.test(c.join(" ")) || c[0] === "playlist" && /^(index|play|jump|clear)$/.test(c[1] || "")) A.hereCut = hereEnd();
 }
@@ -4668,6 +4669,12 @@ function hereStart() {
     a.hereWatched = true;
     a.addEventListener("error", () => { if (A.hereAudio === a) toast(T("This device couldn't play the stream ({code})", { code: (a.error && a.error.code) || "?" })); });
     a.addEventListener("stalled", () => { if (A.hereAudio === a && !a.paused) toast(T("Waiting for the stream…")); });
+    a.addEventListener("waiting", () => { if (A.hereMeasure) A.hereMeasure.waits++; });
+    a.addEventListener("timeupdate", () => { // the delay from a tap to the music, sent to the server's log (to find where it goes)
+      const m = A.hereMeasure; if (A.hereAudio !== a || !m || a.currentTime < m.at + 0.2) return;
+      A.hereMeasure = null;
+      api("/api/here-timing", { ms: Date.now() - m.t, what: m.what, waits: m.waits, ahead: Math.round((m.at - a.currentTime) * 10) / 10 }).catch(() => {});
+    });
   }
   a.play().catch(() => {}); // in the tap itself: a phone plays sound only for a tap
   A.hereAudio = a; A.hereFrom = A.room !== id ? A.room : A.hereFrom; A.hereKey = ""; A.hereCut = null; A.herePrevDur = 0;
