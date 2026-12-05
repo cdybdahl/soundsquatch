@@ -579,8 +579,6 @@
  "Opening your library&hellip;": "Je bibliotheek openen&hellip;",
  "Original": "Origineel",
  "Other records": "Andere platen",
- "Out lately": "Onlangs verschenen",
- "Out today": "Vandaag verschenen",
  "password (unchanged)": "wachtwoord (ongewijzigd)",
  "Paste its token too": "Plak ook het token",
  "Paste the token first": "Plak eerst het token",
@@ -1162,5 +1160,7 @@
  "Listening on this device": "Luistert op dit apparaat",
  "Lyrion didn't take this device as a player": "Lyrion nam dit apparaat niet aan als speler",
  "This device couldn't play the stream ({code})": "Dit apparaat kon de stream niet afspelen ({code})",
- "Waiting for the stream…": "Wachten op de stream…"
+ "Waiting for the stream…": "Wachten op de stream…",
+ "Recent releases": "Recente releases",
+ "Released today": "Vandaag uitgebracht"
 }

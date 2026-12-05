@@ -909,7 +909,7 @@ function drawDiscover(el) {
   if (on("discover", "because") && playing) put("because", `<div id="d-because"></div>`);
   if (on("discover", "rotation") && h.rotation.length) put("rotation", section(T("From the listening log"), T("On rotation"), shelf(h.rotation.map(n => face(n, "", nn(albumsBy(n).length, "album") + " " + T("in your library"))))));
   if (on("discover", "back") && h.back.length) put("back", section(T("Not finished"), T("Pick up where you left off"), shelf(h.back.map(id => albumCard(A.byId.get(id))))));
-  if (on("discover", "new") && (h.new || []).length) put("new", section(T("Out lately"), T("New from your artists"), shelf(h["new"].map(newCard))));
+  if (on("discover", "new") && (h.new || []).length) put("new", section(T("Recent releases"), T("New from your artists"), shelf(h["new"].map(newCard))));
   PLUG_SHELVES.forEach(p => { if (on("discover", p.k) && A.cfg && A.cfg.have && A.cfg.have[p.have]) put(p.k, `<div id="d-${p.k}"></div>`); });
   if (on("discover", "spotlight") && h.spotlight && (A.heroPick || A.heroAlbum || (on("discover", "cover") && coverStories().length))) put("spotlight", `<div id="d-spot"></div>`); // the artist of the day, when something else leads
   if (on("discover", "vinyl") && physicalShelf()) put("vinyl", section(T("Let's get physical"), T("From the record shelf"), physicalShelf(), `<a class="more" href="#/vinyl">${T("All of them")}</a>`));
@@ -1018,7 +1018,7 @@ function coverSlide(st, i) {
   let kicker, head, title, by, bg, href, acts, stamp, text = st.text || "", credit = "";
   const when = st.date ? MON[+st.date.slice(5, 7) - 1] + " " + (+st.date.slice(8, 10)) : "";
   if (st.kind === "day") {
-    kicker = T("On this day"); head = st.years ? cap(inWords(st.years)) + (st.years === 1 ? " year" : " years") + " ago today" : T("Out today");
+    kicker = T("On this day"); head = st.years ? (st.years === 1 ? T("One year ago today") : T("{years} years ago today", { years: cap(inWords(st.years)) })) : T("Released today");
     title = st.title; by = esc(st.artist); bg = cover(st.art, 1600); href = albumHref(st.album_id);
     acts = `<button class="btn" data-act="playAlbum" data-v="${st.album_id}">${icon("play")} ${T("Spin it")}</button><a class="btn ghost" href="${href}">${T("The record")}</a>`;
     stamp = `<div class="stamp-date"><b>${when}</b><span>${st.date.slice(0, 4)}</span></div>`;
@@ -1553,7 +1553,7 @@ VIEWS.front = function (el) {
     else if (D("stations") && on("features", "stations") && A.settling && !A.settling.settled) P.stations = sec(T("On the radio"), T("Stations"), `<p class="dim squatch-note">${T("Stations come once the squatch has sniffed out your biggest genres.")}</p>`);
     if (D("spotlight") && h.spotlight) P.spotlight = `<section class="fp-artist" id="fp-artist"><div class="mag-dept">${T("Artist of the day")}</div></section>`;
     if (D("rotation") && (h.rotation || []).length) P.rotation = sec(T("What the house is playing"), T("On rotation"), `<div class="fp-faces">${h.rotation.slice(0, 8).map(n => face(n, "", nn(albumsBy(n).length, "album") + " " + T("in your library"))).join("")}</div>`);
-    if (D("new") && (h["new"] || []).length) P["new"] = sec(T("New records"), T("Out lately"), `<div class="fp-covers">${h["new"].slice(0, 6).map(newCard).join("")}</div>`);
+    if (D("new") && (h["new"] || []).length) P["new"] = sec(T("New records"), T("Recent releases"), `<div class="fp-covers">${h["new"].slice(0, 6).map(newCard).join("")}</div>`);
     if (D("back") && (h.back || []).length) P.back = sec(T("Pick up where you left off"), T("Back to it"), shelf(cards(h.back).map(a => albumCard(a))));
     PLUG_SHELVES.forEach(p => { if (D(p.k) && A.cfg && A.cfg.have && A.cfg.have[p.have]) P[p.k] = `<div id="fp-${p.k}"></div>`; });
     if (D("round") && round.length) P.round = sec(T("Round numbers"), T("This month's anniversaries"), shelf(round.map(x => `<div class="rn"><span class="rn-age">${x[0]}</span>${albumCard(x[1])}</div>`)));
