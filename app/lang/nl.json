@@ -172,8 +172,6 @@
  "Bands and groups": "Bands en groepen",
  "Because you're listening to {name}": "Omdat je naar {name} luistert",
  "Best known": "Bekendste",
- "Best new music": "Beste nieuwe muziek",
- "Best new music (Pitchfork)": "Beste nieuwe muziek (Pitchfork)",
  "Beyond your library": "Buiten je bibliotheek",
  "beyond your library": "buiten je bibliotheek",
  "Bliss Mixer": "Bliss Mixer",
@@ -591,7 +589,6 @@
  "PIN": "Pincode",
  "PIN set": "Pincode ingesteld",
  "Pitchfork Reviews": "Pitchfork Reviews",
- "Pitchfork's Best New Music on Discover": "Pitchforks Best New Music bij Ontdekken",
  "Player settings": "Spelerinstellingen",
  "Playing": "Speelt",
  "Playing now": "Speelt nu",
@@ -1162,5 +1159,8 @@
  "This device couldn't play the stream ({code})": "Dit apparaat kon de stream niet afspelen ({code})",
  "Waiting for the stream…": "Wachten op de stream…",
  "Recent releases": "Recente releases",
- "Released today": "Vandaag uitgebracht"
+ "Released today": "Vandaag uitgebracht",
+ "Highly rated": "Hoog gewaardeerd",
+ "Pitchfork's highest-rated albums (8.0 and up) on Discover": "De hoogst gewaardeerde albums van Pitchfork (8.0 en hoger) bij Ontdekken",
+ "Highly rated (Pitchfork)": "Hoog gewaardeerd (Pitchfork)"
 }

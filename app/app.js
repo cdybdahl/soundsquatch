@@ -947,7 +947,7 @@ function drawDiscover(el) {
 const PLUG_SHELVES = [
   { k: "listenlater", have: "ll_shelf", tag: "LLHome", kicker: T("For another day"), title: T("Listen later"), badge: "" },
   { k: "lbfresh", have: "lbf", tag: "LBFForYou", kicker: T("From ListenBrainz"), title: T("Fresh releases for you"), badge: "ListenBrainz" },
-  { k: "pitchfork", have: "pfr", tag: "PFRBnm", kicker: T("From Pitchfork"), title: T("Best new music"), badge: "Pitchfork" }];
+  { k: "pitchfork", have: "pfr", tag: "PFRHsa", kicker: T("From Pitchfork"), title: T("Highly rated"), badge: "Pitchfork" }]; // every album it scores 8.0 or more (Best New Music too): several a week, where Best New Music alone is a few a month
 A.plug = {}; // each shelf's items as last read (five minutes)
 function plugItems(p) {
   const hit = A.plug[p.tag];
@@ -2616,7 +2616,7 @@ const PLUGINS = [["qobuz", T("Qobuz"), T("Qobuz's releases and similar artists o
   ["radio", T("Don't Stop the Music, with LastMix"), T("autoplay when a queue runs out, and the stations")],
   ["listenlater", T("Listen Later"), T("a Listen Later button on every album, and your saved list on Discover"), true],
   ["lbf", T("ListenBrainz Fresh Releases"), T("fresh releases for you on Discover, your artists first"), true],
-  ["pfr", T("Pitchfork Reviews"), T("Pitchfork's Best New Music on Discover"), true]];
+  ["pfr", T("Pitchfork Reviews"), T("Pitchfork's highest-rated albums (8.0 and up) on Discover"), true]];
 // a Lyrion that asks for a password: its username and password, under its address (the password is never sent back)
 const loginFields = c => `<div class="conn-login"><input data-conn="lms_user" value="${esc(c.connections.lms_user || "")}" placeholder="${T("Lyrion username")}" autocomplete="off" autocapitalize="off" spellcheck="false">
   <input data-conn="lms_password" type="password" value="" placeholder="${c.lms_password_set ? T("password (unchanged)") : "password"}" autocomplete="off"></div>`;
@@ -2633,7 +2633,7 @@ function discOrder(mag) {
   return out;
 }
 const DISC = [["cover", T("Cover stories")], ["stations", T("Stations")], ["because", T("Kindred spirits")], ["rotation", T("On rotation")], ["back", T("Back to it")], ["new", T("New from your artists")],
-  ["spotlight", T("Artist of the day")], ["fresh", T("New in your library")], ["found", T("Found by the squatch")], ["rediscover", T("Rediscover")], ["loved", T("Rated the highest")], ["archive", T("Live in your library")], ["listenlater", T("Listen later")], ["lbfresh", T("Fresh releases (ListenBrainz)")], ["pitchfork", T("Best new music (Pitchfork)")],
+  ["spotlight", T("Artist of the day")], ["fresh", T("New in your library")], ["found", T("Found by the squatch")], ["rediscover", T("Rediscover")], ["loved", T("Rated the highest")], ["archive", T("Live in your library")], ["listenlater", T("Listen later")], ["lbfresh", T("Fresh releases (ListenBrainz)")], ["pitchfork", T("Highly rated (Pitchfork)")],
   ["connections", T("Connections")], ["beyond", T("Beyond your library")], ["round", T("Round numbers")], ["decade", T("A decade")], ["genre", T("Genre of the day")], ["vinyl", T("From the record shelf")], ["kexp", T("Live on KEXP")], ["sounds", T("Sounds like what you've played")], ["a1001", T("1001 Albums")], ["explored", T("Recently explored")]];
 const toggle = (act, v, isOn, label, note) => `<button class="set-row toggle ${isOn ? "on" : ""}" data-act="${act}" data-v="${v}"><span><b>${label}</b>${note ? `<em>${note}</em>` : ""}</span><i class="sw"></i></button>`;
 VIEWS.settings = function (el, arg) {
