@@ -8229,7 +8229,7 @@ class Handler(BaseHTTPRequestHandler):
         # Lyrion sends as fast as it's read, and counts a song as played once it's sent: paced to the music's own rate
         # (320 kbps) with a few seconds in hand, so the song Lyrion says is playing is the one being heard
         rate, lead = HERE_RATE, HERE_LEAD
-        allowed, last, began, sent, said = rate * lead, time.time(), time.time(), 0, time.time()
+        allowed, last, began, sent = rate * lead, time.time(), time.time(), 0
         print(f"here: {player} opened by {(self.headers.get('User-Agent') or '')[:80]!r} range={self.headers.get('Range')!r}", flush=True)
         try:
             self.wfile.write(quiet)  # something to play at once, before Lyrion sends: a browser waits on a silent stream
@@ -8248,9 +8248,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 self.wfile.flush()
                 sent += len(chunk)
-                if time.time() - said > 10:
-                    said = time.time()
-                    print(f"here: {player} {sent // 1000} kB sent in {said - began:.0f} s", flush=True)
         except Exception as e:
             print(f"here: {player} stopped listening ({type(e).__name__})", flush=True)
         finally:
