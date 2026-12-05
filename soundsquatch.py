@@ -105,6 +105,20 @@ PICTURE_HOSTS = ("archive.org", "static.qobuz.com", "upload.wikimedia.org", "thu
 backend_ma.DIRECT_HOSTS.update(PICTURE_HOSTS)
 HERE_RATE = 320000 // 8  # Listen on this device: Lyrion's web stream, bytes a second (its MP3 is 320 kbps)
 HERE_LEAD = 6  # seconds of music the device may hold ahead of what it plays
+_here_quiet = []
+
+
+def here_silence():
+    """Half a second of silence as MP3 frames (320 kbps, 44.1 kHz stereo, as Lyrion sends), made once: the first thing
+    a device listening here gets, so it has something to start on."""
+    if not _here_quiet:
+        try:
+            out = subprocess.run(["ffmpeg", "-v", "quiet", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "0.5", "-c:a", "libmp3lame",
+                                  "-b:a", "320k", "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "-"], capture_output=True, timeout=20).stdout
+        except Exception:
+            out = b""
+        _here_quiet.append(out)
+    return _here_quiet[0]
 LRCLIB = "https://lrclib.net/api/"  # lyrics, synced where it has them; free and keyless
 MUSIC_DIRS = ["/share/music"]  # Lyrion's media folders, as Lyrion has them (asked with each look at the library)
 CAPTURE_DIR = os.environ.get("CAPTURE_DIR", "")  # the turntable's songs, one folder a record (default: "From vinyl" in the music folder, so the library has them)
@@ -8193,6 +8207,16 @@ class Handler(BaseHTTPRequestHandler):
         that player plays, as MP3; the room picker, the queue and the rest work for it as for any room."""
         if backend_ma.ON or not re.fullmatch(r"02:5[0-9a-f](:[0-9a-f]{2}){4}", player or ""):
             return self.reply({"error": "no such player"}, status=404)
+        quiet = here_silence()
+        # Safari first asks for two bytes to see what it's dealing with: answered as a stream of no fixed length, two
+        # bytes of it, without opening Lyrion (its real request follows); held open, it never got going (0:00)
+        if re.fullmatch(r"bytes=0-1", (self.headers.get("Range") or "").strip()):
+            self.send_response(206)
+            for h, v in (("Content-Type", "audio/mpeg"), ("Content-Range", "bytes 0-1/*"), ("Content-Length", "2"), ("Cache-Control", "no-store")):
+                self.send_header(h, v)
+            self.end_headers()
+            self.wfile.write(quiet[:2])
+            return
         try:
             up = urllib.request.urlopen(LMS + "/stream.mp3?" + urllib.parse.urlencode({"player": player}), timeout=30)
         except Exception as e:
@@ -8205,8 +8229,11 @@ class Handler(BaseHTTPRequestHandler):
         # Lyrion sends as fast as it's read, and counts a song as played once it's sent: paced to the music's own rate
         # (320 kbps) with a few seconds in hand, so the song Lyrion says is playing is the one being heard
         rate, lead = HERE_RATE, HERE_LEAD
-        allowed, last = rate * lead, time.time()
+        allowed, last, began, sent, said = rate * lead, time.time(), time.time(), 0, time.time()
+        print(f"here: {player} opened by {(self.headers.get('User-Agent') or '')[:80]!r} range={self.headers.get('Range')!r}", flush=True)
         try:
+            self.wfile.write(quiet)  # something to play at once, before Lyrion sends: a browser waits on a silent stream
+            self.wfile.flush()
             while True:
                 chunk = up.read(8192)
                 if not chunk:
@@ -8220,10 +8247,15 @@ class Handler(BaseHTTPRequestHandler):
                 allowed -= len(chunk)
                 self.wfile.write(chunk)
                 self.wfile.flush()
-        except Exception:
-            pass  # the device stopped listening
+                sent += len(chunk)
+                if time.time() - said > 10:
+                    said = time.time()
+                    print(f"here: {player} {sent // 1000} kB sent in {said - began:.0f} s", flush=True)
+        except Exception as e:
+            print(f"here: {player} stopped listening ({type(e).__name__})", flush=True)
         finally:
             up.close()
+            print(f"here: {player} closed after {time.time() - began:.0f} s, {sent // 1000} kB sent", flush=True)
 
     def turntable_stream(self, mp3=False):
         """The turntable, live, for any player in the house: lossless FLAC (or MP3 for a player that wants it), from

@@ -4651,6 +4651,11 @@ function hereMedia(t) {
 function hereStart() {
   const id = hereId(), a = A.hereAudio || new Audio();
   a.preload = "none"; a.src = R("/here.mp3?player=" + encodeURIComponent(id));
+  if (!a.hereWatched) { // a failure said, not silence
+    a.hereWatched = true;
+    a.addEventListener("error", () => { if (A.hereAudio === a) toast(T("This device couldn't play the stream ({code})", { code: (a.error && a.error.code) || "?" })); });
+    a.addEventListener("stalled", () => { if (A.hereAudio === a && !a.paused) toast(T("Waiting for the stream…")); });
+  }
   a.play().catch(() => {}); // in the tap itself: a phone plays sound only for a tap
   A.hereAudio = a; A.hereFrom = A.room !== id ? A.room : A.hereFrom; A.hereKey = ""; A.hereCut = null; A.herePrevDur = 0;
   toast(T("Making this device a room…"));

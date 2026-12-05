@@ -1160,5 +1160,7 @@
  "Headphones or this device's own speaker, as a room of its own (MP3)": "Koptelefoon of de eigen luidspreker van dit apparaat, als een eigen kamer (MP3)",
  "Making this device a room…": "Dit apparaat wordt een kamer…",
  "Listening on this device": "Luistert op dit apparaat",
- "Lyrion didn't take this device as a player": "Lyrion nam dit apparaat niet aan als speler"
+ "Lyrion didn't take this device as a player": "Lyrion nam dit apparaat niet aan als speler",
+ "This device couldn't play the stream ({code})": "Dit apparaat kon de stream niet afspelen ({code})",
+ "Waiting for the stream…": "Wachten op de stream…"
 }
