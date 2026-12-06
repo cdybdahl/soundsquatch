@@ -218,6 +218,7 @@ h4.sub { margin: 1.4em 0 .5em; font: 600 12px var(--sans); letter-spacing: .18em
 .faces .face { margin: 0 auto; }
 .letters { position: fixed; right: 6px; top: 120px; bottom: calc(var(--barh) + var(--safe-b) + 20px); display: flex; flex-direction: column; justify-content: space-between; z-index: 3; }
 .letters button { font: 700 11px var(--sans); color: var(--faint); padding: 1px 8px; }
+.letters button.on { color: var(--accent); transform: scale(1.25); } /* the letter being looked at */
 .v-artists:not([hidden]) .letters { display: flex; }
 .view:not(.v-artists):not(.v-albums):not(.v-vinyl):not(.v-genre) .letters { display: none; }
 /* the bins (the Artist sort): a letter for each, the records under it; the letters beside the page to jump to */
@@ -418,8 +419,8 @@ input[type=range].vol::-webkit-slider-thumb { -webkit-appearance: none; width: 2
   .np-ctl button { width: 56px; height: 56px; }
   .np-ctl .big { width: 76px; height: 76px; }
   /* the letters on a phone too: a slim rail down the right, the page kept clear of it */
-  .letters { right: 0; top: calc(var(--safe-t, 0px) + 84px); bottom: calc(64px + var(--barh) + var(--safe-b) + 12px); }
-  .letters button { font-size: 10px; padding: 0 5px; line-height: 1.2; }
+  .letters { right: 0; width: 28px; top: calc(var(--safe-t, 0px) + 84px); bottom: calc(64px + var(--barh) + var(--safe-b) + 12px); touch-action: none; }
+  .letters button { flex: 1 1 0; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; font-size: 11px; padding: 0; line-height: 1; } /* each letter's share of the rail is its to tap */
   .faces { margin-right: 18px; }
   .v-albums .grid, .v-vinyl .grid, .v-genre .az-h ~ .grid { margin-right: 16px; }
   .az-h { margin-right: 22px; }

@@ -726,9 +726,17 @@ let current = null;
 // albums added from something the squatch showed, not searched for: by their key, [key, artist, album, when, via, place]
 // the house's word on records the matching can't settle (record_link on the server): [{who, svc, album, same}]
 // a link saved; every artist page drawn afresh when next opened
+// every artist page kept (the one showing too) drawn again where it stands: same tab, same place on the page, its
+// pictures already loaded; one that can't be is dropped, and drawn afresh when it's next opened
+function redrawArtists() {
+  const top = main().scrollTop;
+  Array.from(A.views.keys()).forEach(h => { const v = A.views.get(h); if (!/^(artist|mag)$/.test(v.kind)) return;
+    if (v.el.redraw) v.el.redraw(); else if (v !== current) { v.el.remove(); A.views.delete(h); } });
+  main().scrollTop = top;
+}
 function recLink(body, said) {
   return api("/api/record-link", body).then(r => { if (r.error) throw new Error(r.error); A.links = r.links || []; toast(said);
-    Array.from(A.views.keys()).forEach(h => { const v = A.views.get(h); if (v !== current && /^(artist|mag)$/.test(v.kind)) { v.el.remove(); A.views.delete(h); } }); })
+    redrawArtists(); })
     .catch(() => toast(T("The server didn't take it")));
 }
 // banned artists (Settings' ban list): never suggested anywhere (similar artists, kindred spirits, new and fresh
@@ -758,6 +766,27 @@ function foundWords(f) {
   return when + (via ? ", " + via : "");
 }
 const foundChip = a => { const f = foundOf(a); return f ? `<a class="found-chip" href="#/found">${icon("squatch")} ${T("Found by the squatch,")} ${esc(foundWords(f))}</a>` : ""; };
+// the letter being looked at, lit on the rail beside the page (Albums, Vinyl, a genre, Artists), as the page scrolls
+function letterSpy() {
+  if (A.letterRaf) return;
+  A.letterRaf = requestAnimationFrame(() => {
+    A.letterRaf = 0;
+    const v = current && current.el, rail = v && v.querySelector(".letters"); if (!rail) return;
+    const heads = v.querySelectorAll(".az-h[data-l], [id^='L-']"), line = main().getBoundingClientRect().top + 120;
+    let L = heads.length ? heads[0].dataset.l || heads[0].id.slice(2) : "";
+    for (const h of heads) { if (h.getBoundingClientRect().top <= line) L = h.dataset.l || h.id.slice(2); else break; }
+    const m = main(); if (heads.length && m.scrollTop + m.clientHeight >= m.scrollHeight - 4) { const h = heads[heads.length - 1]; L = h.dataset.l || h.id.slice(2); } // at the end: the last letter, though its heading can't reach the top
+    rail.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === L));
+  });
+}
+// a finger on the rail: the letter under it, and on along it as it slides (as a phone's own lists do)
+function letterTouch(e) {
+  const rail = e.target && e.target.closest && e.target.closest(".letters"); if (!rail || !e.touches || !e.touches[0]) return;
+  e.preventDefault(); // the page holds still while the finger picks
+  const r = rail.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, Math.max(r.top + 1, Math.min(r.bottom - 1, e.touches[0].clientY)));
+  const b = at && at.closest && at.closest(".letters button");
+  if (b && b.dataset.v !== A.letterAt) { A.letterAt = b.dataset.v; ACT.letter(b.dataset.v); letterSpy(); }
+}
 // the shelf a tap was on (its heading), for the page it opens to know where it was found; a sheet's own taps don't move it
 let tapShelf = "";
 function tapHeading(t) {
@@ -799,6 +828,7 @@ function route() {
   v.el.hidden = false; current = v;
   if (fresh) { v.arg = arg; v.from = prev && prev !== v ? { kind: prev.kind, arg: prev.arg, el: prev.el, shelf: tapShelf } : null; } // where it was opened from: the squatch's finds say so
   if (fresh) { v.scroll = 0; ((magOn() && MAG[kind]) || VIEWS[kind] || VIEWS.discover)(v.el, arg); }
+  setTimeout(letterSpy, 60);
   if (fresh && kind === "artist" && arg && A.artistInfo && !onShelves(arg)) noteExplored({ kind: "artist", name: arg });
   main().scrollTop = v.scroll;
   v.el.classList.remove("enter"); void v.el.offsetWidth; v.el.classList.add("enter");
@@ -1282,6 +1312,7 @@ VIEWS.artist = function (el, name) {
   if (known && known.name) draw(known);
   else el.innerHTML = `${pageBar(esc(name), [T("Artist")], "", true)}${gathering()}`;
   let tries = 0;
+  el.redraw = () => { const p = A.profiles.get(norm(name)); if (p && p.name && drawn) { drawn = ""; draw(p); } }; // the house's word on its records changed: drawn again where it stands
   const load = () => profile(name).then(p => {
     if (!el.isConnected) return;
     if (drawn || !p.partial || p.qobuz || p.wiki || p.hero || tries > 8) draw(p); // a profile with nothing in it yet keeps the disc turning, a while
@@ -1436,6 +1467,7 @@ VIEWS.mag = function (el, name) {
     </article>`;
     if (p.partial && tries++ < 40) setTimeout(load, tries < 10 ? 1200 : 4000);
   }).catch(() => { el.innerHTML = `<div class="mag"><p class="dim">${T("The presses jammed.")}</p></div>`; });
+  el.redraw = () => { tries = 40; load(); }; // the house's word on its records changed: drawn again where it stands (the profile's kept)
   load();
 };
 
@@ -1452,9 +1484,16 @@ function fillLead(el, lead) {
     if (!text || !l.isConnected || bottom(l) >= bottom(also) - 120) return;
     const box = document.createElement("div");
     box.className = "fp-about";
-    box.innerHTML = `<div class="mag-dept">About ${esc(lead.member ? lead.artist : name)}</div>`;
+    box.innerHTML = `<div class="mag-dept">${T("About {name}", { name: esc(lead.member ? lead.artist : name) })}</div>`;
     l.insertBefore(box, $(".fp-theirs", l));
-    for (const para of paras(text).filter(x => x.charAt(0) !== "\u00a7")) { // not the section headings tidy() marks
+    const ps = paras(text).filter(x => x.charAt(0) !== "\u00a7"); // not the section headings tidy() marks
+    // a phone: the column is below, not beside, so matching its height made a very long page. One paragraph, the rest
+    // a tap away (Read more), in place
+    if (also.getBoundingClientRect().top >= l.getBoundingClientRect().bottom - 20) {
+      box.insertAdjacentHTML("beforeend", `<p>${esc(ps[0])}</p>${ps.length > 1 ? `<div class="rest" hidden>${ps.slice(1).map(x => `<p>${esc(x)}</p>`).join("")}</div><button class="more-story" data-act="unfold">${T("Read more")}</button>` : ""}`);
+      return;
+    }
+    for (const para of ps) {
       if (bottom(l) >= bottom(also) - 120) break;
       const p = document.createElement("p");
       p.textContent = para;
@@ -2238,7 +2277,7 @@ function digRedraw(page) {
   const y = main().scrollTop;
   if (page === "albums") { const v = A.views.get("#/albums"); if (v && v !== current) { v.el.remove(); A.views.delete("#/albums"); } }
   if (current && current.kind === (page === "genre" ? "genre" : page)) VIEWS[current.kind](current.el, current.arg);
-  main().scrollTop = y;
+  main().scrollTop = y; letterSpy();
 }
 const focusOn = () => Object.keys(A.focus).filter(f => (A.focus[f] || []).length).length;
 const focusMatch = a => digMatch("albums", a);
@@ -4172,7 +4211,7 @@ const ACT = {
       <div class="rooms">${mine.map(a => `<button class="room-go" data-act="recSame" data-v="${esc(JSON.stringify([x[0], x[1], albumKey(a), a[1]]))}"><img src="${cover(a[4], 150)}" alt=""><span><b>${esc(a[1])}</b><em>${a[3] || ""}</em></span></button>`).join("")}</div>`);
   },
   recSame: v => { const x = JSON.parse(v); recLink({ what: "same", who: norm(x[0]), svc: recordKey(x[1], x[0]), album: x[2], title: x[1] }, T("The same as your {album}", { album: x[3] })).then(() => { closeSheet(); history.back(); }); },
-  recApart: v => { const x = JSON.parse(v); recLink({ what: x[3] ? "forget" : "apart", who: norm(x[0]), svc: recordKey(x[1], x[0]), album: x[2], title: x[1] }, x[3] ? T("Undone") : T("Listed separately")).then(() => { if (current && /^(artist|mag)$/.test(current.kind)) { const h = location.hash; current.el.remove(); A.views.delete(h); current = null; route(); } }); },
+  recApart: v => { const x = JSON.parse(v); recLink({ what: x[3] ? "forget" : "apart", who: norm(x[0]), svc: recordKey(x[1], x[0]), album: x[2], title: x[1] }, x[3] ? T("Undone") : T("Listed separately")); },
   digOpen: v => { A.digOpen = A.digOpen === v ? "" : v; (A.heard ? Promise.resolve() : loadHeard()).then(() => digRedraw(v)); },
   digPick: v => {
     const a = v.indexOf("|"), b = v.indexOf("|", a + 1), page = v.slice(0, a), f = v.slice(a + 1, b), val = v.slice(b + 1);
@@ -5462,6 +5501,9 @@ function begin(house) {
     if (!A.rooms.some(p => p.playerid === A.room) && A.rooms.length) A.room = (A.rooms.find(p => p.playerid === home) || A.rooms.find(p => p.modelname !== "Group") || A.rooms[0]).playerid;
   }).catch(() => {}).then(() => { poll(); ttPoll(); });
   $("#main").addEventListener("scroll", watchHead, { passive: true });
+  $("#main").addEventListener("scroll", letterSpy, { passive: true });
+  ["touchstart", "touchmove"].forEach(ev => document.addEventListener(ev, letterTouch, { passive: false }));
+  document.addEventListener("touchend", () => { A.letterAt = ""; }, { passive: true });
   loadAll(house);
 }
 /* An album's headings among its tracks: each disc (or side) as it starts, when there's more than one, and each grouping
