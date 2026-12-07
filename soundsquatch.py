@@ -5795,6 +5795,8 @@ def import_bans():
                     title, _, artist = name.rpartition(" - ")
                     if title and artist:
                         rows.append(("track", ban_key("track", artist, title), f"{title} — {artist}", time.time()))
+        except urllib.error.HTTPError:
+            continue  # Home Assistant answered: no such list in this house (only this one's had them), nothing to bring
         except Exception:
             return  # Home Assistant not answering: tried again next time
     with db_lock, db() as c:
