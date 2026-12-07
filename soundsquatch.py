@@ -5776,34 +5776,6 @@ def ban_key(kind, artist, title=""):
     return key(artist) if kind == "artist" else key(title) + "|" + key(artist)
 
 
-def import_bans():
-    """Once: the house's banned artists and tracks from the Home Assistant lists they were kept in (tracks there read
-    "title - artist")."""
-    if kv_get("bans_imported") or not settings["features"]["home_assistant"]:
-        return
-    rows = []
-    for entity, kind in (("todo.banned_artists", "artist"), ("todo.banned_tracks", "track")):
-        try:
-            got = ha_call("/api/services/todo/get_items?return_response", {"entity_id": entity, "status": ["needs_action"]})
-            for i in ((got or {}).get("service_response") or {}).get(entity, {}).get("items", []):
-                name = (i.get("summary") or "").strip()
-                if not name:
-                    continue
-                if kind == "artist":
-                    rows.append(("artist", ban_key("artist", name), name, time.time()))
-                else:
-                    title, _, artist = name.rpartition(" - ")
-                    if title and artist:
-                        rows.append(("track", ban_key("track", artist, title), f"{title} — {artist}", time.time()))
-        except urllib.error.HTTPError:
-            continue  # Home Assistant answered: no such list in this house (only this one's had them), nothing to bring
-        except Exception:
-            return  # Home Assistant not answering: tried again next time
-    with db_lock, db() as c:
-        c.executemany("insert or replace into bans values (?,?,?,?)", rows)
-    kv_set("bans_imported", True)
-
-
 def bans():
     with db() as c:
         return [{"kind": k, "key": kk, "label": l, "at": round(a)} for k, kk, l, a in c.execute("select * from bans order by at desc")]
@@ -6003,7 +5975,6 @@ def sweeper():
     time.sleep(60)
     while True:
         try:
-            import_bans()
             for p in rpc("", "players", "0", "50").get("players_loop") or []:
                 if p.get("connected") and p.get("isplaying") and radio_added.get(p["playerid"]):
                     n = sweep_room(p["playerid"])
