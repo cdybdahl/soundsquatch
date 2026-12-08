@@ -5633,6 +5633,7 @@ def start_station(req):
     for u in first:
         shelf_add(player, u)
     radio_added[player] = {u for u in first if "://" in u}
+    radio_keep()
     shelf_sessions.pop(player, None)
     if st["beyond"]:
         if (rpc(player, "playerpref", DSTM, "?").get("_p2") or "0") in ("0", ""):
@@ -5884,7 +5885,21 @@ def banned(t, keys):
 # Lyrion's event stream tells: a batch of tracks added with no command from any app just before it is the radio's own
 # (Don't Stop the Music works inside Lyrion); anything an app asked for comes after its command ("playlistcontrol …",
 # "playlist add …"). A new queue (loaded, cleared) starts the room's record afresh.
-radio_added = {}  # player → {track url}
+radio_added = {}  # player → {track url}; kept in kv too, so a restart of Soundsquatch mid-queue still knows the radio's songs
+radio_loaded = []
+
+
+def radio_keep():
+    kv_set("radio_added", {p: sorted(u for u in v if u) for p, v in radio_added.items() if v})
+
+
+def radio_load():
+    """Once: what the radio had added before Soundsquatch last restarted (a queue keeps playing through a restart)."""
+    if radio_loaded:
+        return
+    radio_loaded.append(1)
+    for p, urls in (kv_get("radio_added", {}) or {}).items():
+        radio_added.setdefault(p, set()).update(urls)
 recent_cmd = {}  # player → when an app last changed its queue
 quiet_reset = {}  # player → until when its queue's being emptied is Soundsquatch's own doing (a station starting)
 CMD = re.compile(r"^(playlistcontrol|playlist (add|insert|play|load|resume|append|inserttracks|playalbum|addalbum|loadalbum|insertalbum|move|delete)\b)")
@@ -5904,6 +5919,7 @@ def radio_events():
     """Lyrion's event stream (its CLI), kept open, for what the radio adds to each queue."""
     if backend_ma.ON:
         return  # Music Assistant in Lyrion's place: no Lyrion to find or listen to
+    radio_load()
     while True:
         try:
             with socket.create_connection((urllib.parse.urlparse(LMS).hostname or "127.0.0.1", cli_port()), timeout=30) as sock:
@@ -5943,36 +5959,40 @@ def radio_event(line):
             time.sleep(1)
             got = rpc(player, "status", str(start), "100", "tags:u").get("playlist_loop") or []
             radio_added.setdefault(player, set()).update(t.get("url") for t in got if t.get("url"))
+            radio_keep()
         threading.Thread(target=note, daemon=True).start()
     elif (rest.startswith("playlist loadtracks") or rest.startswith("playlist clear")) and now > quiet_reset.get(player, 0):
         radio_added[player] = set()
+        radio_keep()
         shelf_sessions.pop(player, None)  # something else put on: the station that stayed home is over
 
 
 def sweep_room(player):
-    """Takes banned music, and excluded albums, out of a room's queue after what is playing: only what the radio brought
-    (or a station started with). Music put on by hand plays whole."""
+    """Takes banned music, and excluded albums, out of a room's queue after what is playing, and skips one already
+    playing: only what the radio brought (or a station started with). Music put on by hand plays whole."""
     with db() as c:
         keys = {(k, kk) for k, kk in c.execute("select kind, k from bans")}
     exclude = [x.lower() for x in kv_get("exclude_albums", [])]
     st = rpc(player, "status", "0", "1000", "tags:atlu")
     cur = int(st.get("playlist_cur_index") or 0)
     gone = 0
+    out = lambda t: t.get("url") in radio_added.get(player, ()) and ((keys and banned(t, keys)) or any(x in (t.get("album") or "").lower() for x in exclude))
     for t in reversed(st.get("playlist_loop") or []):
         i = int(t.get("playlist index") or 0)
-        if i <= cur:
-            continue
-        if t.get("url") not in radio_added.get(player, ()):
-            continue
-        if (keys and banned(t, keys)) or any(x in (t.get("album") or "").lower() for x in exclude):
+        if i > cur and out(t):
             rpc(player, "playlist", "delete", str(i))
             gone += 1
+    now = next((t for t in st.get("playlist_loop") or [] if int(t.get("playlist index") or 0) == cur), None)
+    if now and st.get("mode") == "play" and out(now):  # one already playing (it began before the sweep came round): skipped
+        rpc(player, "playlist", "index", "+1")
+        gone += 1
     return gone
 
 
 def sweeper():
     """Every half minute, the queues of the rooms playing: banned music the radio brought taken out."""
     time.sleep(60)
+    radio_load()
     while True:
         try:
             for p in rpc("", "players", "0", "50").get("players_loop") or []:
