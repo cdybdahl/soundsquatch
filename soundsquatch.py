@@ -5343,12 +5343,31 @@ def import_(req):
 
 
 # ───────────────────────── playlists (Lyrion's own) ─────────────────────────
+# a streaming service's playlists the server keeps a copy of (Lyrion's Qobuz, TIDAL and Spotty plugins bring them in, as
+# "Qobuz: name", when importing to the library), by the copy's address: the service's own, replaced on its next import
+PLAYLIST_SOURCES = {"qobuz": "Qobuz", "tidal": "TIDAL", "wimp": "TIDAL", "spotify": "Spotify", "deezer": "Deezer", "youtube": "YouTube"}
+
+
+def playlist_source(pl):
+    """(the service, the name without the plugin's "Qobuz: " before it) for a service's own playlist; ("", name) for the
+    house's own."""
+    name = pl.get("playlist") or ""
+    if pl.get("source"):  # Music Assistant's: said already
+        return pl["source"], name
+    src = PLAYLIST_SOURCES.get(re.split(r":", pl.get("url") or "", 1)[0].lower(), "")
+    if src and name.lower().startswith(src.lower() + ": "):
+        name = name[len(src) + 2:]
+    return src, name
+
+
 def playlists():
-    """Every playlist Lyrion keeps, with how many tracks and the covers of its first few."""
+    """Every playlist the server keeps, with how many tracks and the covers of its first few: the house's own first, then
+    the streaming services' (played from here, changed only on the service)."""
     out = []
-    for pl in rpc("", "playlists", "0", "500").get("playlists_loop") or []:
-        if pl.get("source"):  # a streaming service's own: its picture, not its tracks read for covers and a count (dozens, each slow)
-            out.append({"id": pl["id"], "name": pl.get("playlist") or "", "count": None, "arts": [pl["image"]] if pl.get("image") else [], "source": pl["source"]})
+    for pl in rpc("", "playlists", "0", "500", "tags:u").get("playlists_loop") or []:
+        src, name = playlist_source(pl)
+        if pl.get("source"):  # Music Assistant's from a service: its picture, not its tracks read for covers and a count (dozens, each slow)
+            out.append({"id": pl["id"], "name": name, "count": None, "arts": [pl["image"]] if pl.get("image") else [], "source": src})
             continue
         got = rpc("", "playlists", "tracks", "0", "12", f"playlist_id:{pl['id']}", "tags:JK")
         arts, seen = [], set()
@@ -5359,13 +5378,15 @@ def playlists():
                 arts.append(art)
         if pl.get("builtin") and not int(got.get("count") or 0):
             continue  # Music Assistant's own mixes with nothing in them yet (its empty favourites lists): not the house's playlists
-        out.append({"id": pl["id"], "name": pl.get("playlist") or "", "count": int(got.get("count") or 0), "arts": arts[:4], "source": ""})
+        out.append({"id": pl["id"], "name": name, "count": int(got.get("count") or 0), "arts": arts[:4], "source": src})
     return {"playlists": sorted(out, key=lambda p: (bool(p["source"]), p["name"].lower()))}  # the server's own first, then the services' (played from here, changed only there)
 
 
 def playlist(pid):
     got = rpc("", "playlists", "tracks", "0", "1000", f"playlist_id:{pid}", "tags:altdJKu")
-    return {"id": pid, "tracks": [{"id": t.get("id"), "title": t.get("title") or "", "artist": t.get("artist") or "", "album": t.get("album") or "", "duration": float(t.get("duration") or 0),
+    pl = next((p for p in rpc("", "playlists", "0", "500", "tags:u").get("playlists_loop") or [] if str(p.get("id")) == str(pid)), {})
+    src, name = playlist_source(pl) if pl else ("", "")
+    return {"id": pid, "name": name, "source": src, "tracks": [{"id": t.get("id"), "title": t.get("title") or "", "artist": t.get("artist") or "", "album": t.get("album") or "", "duration": float(t.get("duration") or 0),
                                    "art": t.get("artwork_track_id") or "", "remote_art": t.get("artwork_url") or "", "url": t.get("url") or ""} for t in got.get("playlisttracks_loop") or []]}
 
 
