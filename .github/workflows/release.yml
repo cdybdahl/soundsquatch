@@ -44,4 +44,5 @@ jobs:
       - name: The release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" --title "Soundsquatch ${GITHUB_REF_NAME#v}" --generate-notes --prerelease=false
+        run: | # one written by hand (its notes) first is left as it is
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Soundsquatch ${GITHUB_REF_NAME#v}" --generate-notes --prerelease=false
