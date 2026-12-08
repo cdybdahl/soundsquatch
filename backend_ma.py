@@ -404,15 +404,29 @@ def lms(pid, cmd):
             if not sub:
                 got = c.call("music/playlists/library_items", limit=500) or []
                 builtin = lambda x: x.get("provider") == "builtin" or any(m.get("provider_domain") == "builtin" for m in x.get("provider_mappings") or [])
-                loop = [{"id": int(x["item_id"]), "playlist": x.get("name") or "", "builtin": builtin(x)} for x in got]
-                loop += [{"id": k, "playlist": v["name"], "source": v["source"], "image": v["image"]} for k, v in source_playlists().items()]
+                # what each may have done to it here: Music Assistant changes only one it marks editable, and has no
+                # moving within one; a playlist made in it may go, a service's only from the service
+                can = lambda x, own: (["add", "remove"] + (["delete"] if own else [])) if x.get("is_editable") else []
+                loop = [{"id": int(x["item_id"]), "playlist": x.get("name") or "", "builtin": builtin(x), "can": can(x, builtin(x))} for x in got]
+                loop += [{"id": k, "playlist": v["name"], "source": v["source"], "image": v["image"], "can": ["add", "remove"] if v["editable"] else []}
+                         for k, v in source_playlists().items()]
                 return {"count": len(loop), "playlists_loop": loop}
-            if pl and str(pl).startswith("s"):  # a streaming service's own playlist: read and played, never changed here
+            if pl and str(pl).startswith("s") and str(pl) in _brought:  # brought into the library by an earlier change
+                pl = tagged["playlist_id"] = _brought[str(pl)]
+            elif pl and str(pl).startswith("s"):  # a streaming service's own playlist, not in the library
                 sp = source_playlists().get(str(pl)) or source_playlists(again=True).get(str(pl))
                 if sub == "tracks" and sp:
                     got = c.call("music/playlists/playlist_tracks", item_id=sp["item_id"], provider_instance_id_or_domain=sp["provider"]) or []
                     return {"count": len(got), "playlisttracks_loop": [_track_row(t) for t in got]}
-                return {}
+                if sub == "edit" and sp and sp["editable"]:  # changed: brought into the library first (Music Assistant changes only those), then as one of its own
+                    made = c.call("music/library/add_item", item=sp["uri"]) or {}
+                    if not made.get("item_id"):
+                        return {}
+                    _brought[str(pl)] = str(made["item_id"])
+                    pl = tagged["playlist_id"] = str(made["item_id"])
+                    _source_pls[0] = 0  # listed again: it's the library's now
+                else:
+                    return {}
             if sub == "tracks" and pl:
                 got = c.call("music/playlists/playlist_tracks", item_id=str(pl), provider_instance_id_or_domain="library") or []
                 return {"count": len(got), "playlisttracks_loop": [_track_row(t) for t in got]}
@@ -421,10 +435,10 @@ def lms(pid, cmd):
                 return {"playlist_id": made.get("item_id")}
             if sub == "edit" and pl and tagged.get("cmd") == "add" and tagged.get("url"):
                 c.call("music/playlists/add_playlist_tracks", db_playlist_id=str(pl), uris=[tagged["url"]])
-                return {}
+                return {"playlist_id": str(pl)}  # the library's id, for one brought in just now
             if sub == "edit" and pl and tagged.get("cmd") == "delete" and tagged.get("index", "").isdigit():
                 c.call("music/playlists/remove_playlist_tracks", db_playlist_id=str(pl), positions_to_remove=[int(tagged["index"]) + 1])
-                return {}
+                return {"playlist_id": str(pl)}
             if sub == "delete" and pl:
                 c.call("music/library/remove_item", media_type="playlist", library_item_id=str(pl))
                 return {}
@@ -631,6 +645,7 @@ def streaming_providers():
 
 
 _source_pls = [0, {}]  # when asked, and the streaming services' own playlists then: "s" + a hash of each one's address → it
+_brought = {}  # a service's playlist brought into the library to be changed: its "s" id → the library's
 
 
 def source_playlists(again=False):
@@ -652,7 +667,8 @@ def source_playlists(again=False):
             if x.get("media_type") != "playlist" or not uri or uri.startswith("library://"):
                 continue  # the library's own, listed already
             out["s" + hashlib.sha1(uri.encode()).hexdigest()[:12]] = {"name": x.get("name") or "", "source": prov["name"], "uri": uri,
-                                                                     "item_id": str(x.get("item_id") or ""), "provider": x.get("provider") or prov["instance"], "image": picture(x)}
+                                                                     "item_id": str(x.get("item_id") or ""), "provider": x.get("provider") or prov["instance"], "image": picture(x),
+                                                                     "editable": bool(x.get("is_editable"))}
     _source_pls[:] = [_t.time(), out]
     return out
 

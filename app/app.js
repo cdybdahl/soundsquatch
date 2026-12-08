@@ -2547,6 +2547,7 @@ function npCredits(t) {
 }
 
 /* ───────────────────────── playlists: Lyrion's own ───────────────────────── */
+const plId = v => /^\d+$/.test(String(v)) ? +v : String(v); // the server's own number, or a service's playlist's "s…" id (Music Assistant)
 function playlistsList() { return api("/api/playlists").then(r => { A.playlists = r.playlists; return r.playlists; }); }
 function forgetPlaylists() { Array.from(A.views.keys()).filter(h => h.indexOf("#/playlist") === 0).forEach(h => { const v = A.views.get(h); if (v !== current) { v.el.remove(); A.views.delete(h); } }); }
 VIEWS.playlists = function (el) {
@@ -2571,29 +2572,32 @@ VIEWS.playlists = function (el) {
 };
 VIEWS.playlist = function (el, id) {
   const known = (A.playlists || []).find(p => String(p.id) === String(id)), name = known ? known.name : T("Playlist");
-  let theirs = !!(known && known.source) || /^s/.test(String(id)); // a streaming service's own: played from here, changed only on the service (its next import would undo it)
+  // what may be done to it here (the server says: a service's own is changed only on the service, or through Music
+  // Assistant when it marks it editable; Music Assistant can't move songs within one)
+  let can = known && known.can ? known.can : [];
+  const may = w => can.indexOf(w) >= 0, menuOk = () => may("rename") || may("delete");
   el.innerHTML = `${pageBar(esc(name), [known && known.source ? T("From {svc}", { svc: esc(known.source) }) : T("Playlist"), "&nbsp;"], `<button class="pill" data-act="playPlaylist" data-v="${id}:0">${icon("play")}<span class="pl">${T("Spin it")}</span></button>
-    ${theirs ? "" : `<button class="pill" data-act="playlistMenu" data-v="${id}" aria-label="${T("More")}">${icon("more")}</button>`}`, true)}<div class="pltracks" ${theirs ? "" : `data-drag="playlist:${id}"`}><div class="trk ph"></div><div class="trk ph"></div></div>`;
+    ${menuOk() ? `<button class="pill" data-act="playlistMenu" data-v="${id}" aria-label="${T("More")}">${icon("more")}</button>` : ""}`, true)}<div class="pltracks" ${may("move") ? `data-drag="playlist:${id}"` : ""}><div class="trk ph"></div><div class="trk ph"></div></div>`;
   api("/api/playlist?id=" + encodeURIComponent(id)).then(r => {
     if (!el.isConnected) return;
     if (!known && r.name) $(".mast-name", el).textContent = r.name; // opened before the list was known (a link, a reload)
-    if (r.source && !theirs) {
-      theirs = true;
-      const menu = $("[data-act=playlistMenu]", el); if (menu) menu.remove();
-      $(".pltracks", el).removeAttribute("data-drag");
-      $(".mast-line span", el).innerHTML = T("From {svc}", { svc: esc(r.source) });
+    if (!known) { // opened before the list was known: what it is, and what may be done, from its own answer
+      can = r.can || [];
+      if (r.source) $(".mast-line span", el).innerHTML = T("From {svc}", { svc: esc(r.source) });
+      if (menuOk()) $(".mast-acts", el).insertAdjacentHTML("beforeend", `<button class="pill" data-act="playlistMenu" data-v="${id}" aria-label="${T("More")}">${icon("more")}</button>`);
+      if (may("move")) $(".pltracks", el).setAttribute("data-drag", "playlist:" + id);
     }
     const total = r.tracks.reduce((s, t) => s + t.duration, 0);
     $(".mast-line span:last-child", el).innerHTML = `${nn(r.tracks.length, "track")} &middot; ${total >= 3600 ? Math.floor(total / 3600) + " hr " : ""}${Math.round(total % 3600 / 60)} min`;
-    $(".pltracks", el).innerHTML = r.tracks.length ? r.tracks.map((t, i) => `<div class="nx plrow" data-i="${i}">${theirs ? "" : `<span class="grip">${icon("grip")}</span>`}
+    $(".pltracks", el).innerHTML = r.tracks.length ? r.tracks.map((t, i) => `<div class="nx plrow" data-i="${i}">${may("move") ? `<span class="grip">${icon("grip")}</span>` : ""}
       <button class="nx-go" data-act="playPlaylist" data-v="${id}:${i}">${t.art ? `<img loading="lazy" src="${cover(t.art, 150)}" alt="">` : t.remote_art ? `<img loading="lazy" src="${esc(pic(t.remote_art, 160))}" alt="">` : `<span class="noimg"></span>`}
       <span><b>${esc(t.title)}</b><em>${esc(t.artist)}${t.album ? " &middot; " + esc(t.album) : ""}</em></span></button><span class="pd">${mmss(t.duration)}</span>
-      ${theirs ? "" : `<button class="nx-x" data-act="plRemove" data-v="${id}:${i}" aria-label="${T("Remove")}">${icon("close")}</button>`}</div>`).join("") : `<p class="dim">${T("This playlist is empty.")}</p>`;
+      ${may("remove") ? `<button class="nx-x" data-act="plRemove" data-v="${id}:${i}" aria-label="${T("Remove")}">${icon("close")}</button>` : ""}</div>`).join("") : `<p class="dim">${T("This playlist is empty.")}</p>`;
   }).catch(() => { $(".pltracks", el).innerHTML = `<p class="dim">${SERVER()} didn't answer.</p>`; });
 };
 function openPlaylistPicker(what) {
   playlistsList().then(list => {
-    const own = list.filter(p => !p.source);
+    const own = list.filter(p => (p.can || []).indexOf("add") >= 0); // the ones songs may be added to here
     openSheet(`<div data-what="${esc(what)}"><div class="kicker">${T("Add to")}</div><h3>${T("A playlist")}</h3><div class="rooms">
       <button class="room-go pl-new" data-act="plPick" data-v="">${icon("list")}<span><b>${T("New playlist&hellip;")}</b><em>${T("name it next")}</em></span></button>
       ${own.map(p => `<button class="room-go" data-act="plPick" data-v="${p.id}">${icon("list")}<span><b>${esc(p.name)}</b><em>${nn(p.count, "track")}</em></span></button>`).join("")}</div></div>`);
@@ -4409,7 +4413,7 @@ const ACT = {
   findWork: v => { lastQ = v; const s = A.views.get("#/search"); if (s) { s.el.remove(); A.views.delete("#/search"); } location.hash = "#/search"; },
   addToPlaylist: v => openPlaylistPicker(v),
   plPick: (v, t) => {
-    const what = t.closest("[data-what]").dataset.what.split(":"), body = { playlist_id: v ? +v : null };
+    const what = t.closest("[data-what]").dataset.what.split(":"), body = { playlist_id: v ? plId(v) : null };
     if (!v) { body.name = (prompt(T("Name the new playlist:")) || "").trim(); if (!body.name) return; }
     if (what[0] === "urls") body.urls = A.plUrls || []; // songs off the shelves, by their addresses
     else body[what[0] === "album" ? "album_id" : "track_id"] = +what[1];
@@ -4418,9 +4422,15 @@ const ACT = {
       .catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
   },
   playPlaylist: v => { const p = v.split(":"); inOrder().then(() => send(["playlistcontrol", "cmd:load", "playlist_id:" + p[0], "play_index:" + p[1]], T("Spinning the playlist"))); },
-  plRemove: v => { const p = v.split(":"); api("/api/playlist-do", { what: "remove", playlist_id: +p[0], index: +p[1] }).then(() => { forgetPlaylists(); VIEWS.playlist(current.el, p[0]); }); },
-  playlistMenu: v => openSheet(`<div data-pl="${v}"><div class="kicker">${T("Playlist")}</div><h3>${esc(((A.playlists || []).find(p => String(p.id) === v) || {}).name || "")}</h3>
-    <div class="acts col"><button class="btn ghost" data-act="plRename" data-v="${v}">${T("Rename")}</button><button class="btn ghost danger" data-act="plDelete" data-v="${v}">${T("Delete the playlist")}</button></div></div>`),
+  plRemove: v => { const p = v.split(":"); api("/api/playlist-do", { what: "remove", playlist_id: plId(p[0]), index: +p[1] }).then(r => {
+    forgetPlaylists();
+    const now = String(r.playlist_id || p[0]);
+    if (now !== p[0]) return playlistsList().then(() => location.replace("#/playlist/" + now)); // a service's, brought into Music Assistant's library by the change
+    VIEWS.playlist(current.el, p[0]);
+  }); },
+  playlistMenu: v => { const p = (A.playlists || []).find(x => String(x.id) === v) || {}, can = p.can || [];
+    openSheet(`<div data-pl="${v}"><div class="kicker">${T("Playlist")}</div><h3>${esc(p.name || "")}</h3>
+    <div class="acts col">${can.indexOf("rename") >= 0 ? `<button class="btn ghost" data-act="plRename" data-v="${v}">${T("Rename")}</button>` : ""}${can.indexOf("delete") >= 0 ? `<button class="btn ghost danger" data-act="plDelete" data-v="${v}">${T("Delete the playlist")}</button>` : ""}</div></div>`); },
   plRename: v => {
     const name = (prompt(T("A new name:")) || "").trim(); if (!name) return; closeSheet();
     api("/api/playlist-do", { what: "rename", playlist_id: +v, name: name }).then(() => { forgetPlaylists(); (A.playlists || []).forEach(p => { if (String(p.id) === v) p.name = name; }); VIEWS.playlist(current.el, v); });

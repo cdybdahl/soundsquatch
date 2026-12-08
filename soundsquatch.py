@@ -5360,6 +5360,14 @@ def playlist_source(pl):
     return src, name
 
 
+def playlist_can(pl, src):
+    """What may be done to a playlist here: Music Assistant says for each of its own; on Lyrion the house's own take
+    everything, and a service's copy nothing (the plugin's next import would undo it)."""
+    if "can" in pl:
+        return pl["can"]
+    return [] if src else ["add", "remove", "move", "rename", "delete"]
+
+
 def playlists():
     """Every playlist the server keeps, with how many tracks and the covers of its first few: the house's own first, then
     the streaming services' (played from here, changed only on the service)."""
@@ -5367,7 +5375,7 @@ def playlists():
     for pl in rpc("", "playlists", "0", "500", "tags:u").get("playlists_loop") or []:
         src, name = playlist_source(pl)
         if pl.get("source"):  # Music Assistant's from a service: its picture, not its tracks read for covers and a count (dozens, each slow)
-            out.append({"id": pl["id"], "name": name, "count": None, "arts": [pl["image"]] if pl.get("image") else [], "source": src})
+            out.append({"id": pl["id"], "name": name, "count": None, "arts": [pl["image"]] if pl.get("image") else [], "source": src, "can": playlist_can(pl, src)})
             continue
         got = rpc("", "playlists", "tracks", "0", "12", f"playlist_id:{pl['id']}", "tags:JK")
         arts, seen = [], set()
@@ -5378,7 +5386,7 @@ def playlists():
                 arts.append(art)
         if pl.get("builtin") and not int(got.get("count") or 0):
             continue  # Music Assistant's own mixes with nothing in them yet (its empty favourites lists): not the house's playlists
-        out.append({"id": pl["id"], "name": name, "count": int(got.get("count") or 0), "arts": arts[:4], "source": src})
+        out.append({"id": pl["id"], "name": name, "count": int(got.get("count") or 0), "arts": arts[:4], "source": src, "can": playlist_can(pl, src)})
     return {"playlists": sorted(out, key=lambda p: (bool(p["source"]), p["name"].lower()))}  # the server's own first, then the services' (played from here, changed only there)
 
 
@@ -5386,7 +5394,7 @@ def playlist(pid):
     got = rpc("", "playlists", "tracks", "0", "1000", f"playlist_id:{pid}", "tags:altdJKu")
     pl = next((p for p in rpc("", "playlists", "0", "500", "tags:u").get("playlists_loop") or [] if str(p.get("id")) == str(pid)), {})
     src, name = playlist_source(pl) if pl else ("", "")
-    return {"id": pid, "name": name, "source": src, "tracks": [{"id": t.get("id"), "title": t.get("title") or "", "artist": t.get("artist") or "", "album": t.get("album") or "", "duration": float(t.get("duration") or 0),
+    return {"id": pid, "name": name, "source": src, "can": playlist_can(pl, src) if pl else [], "tracks": [{"id": t.get("id"), "title": t.get("title") or "", "artist": t.get("artist") or "", "album": t.get("album") or "", "duration": float(t.get("duration") or 0),
                                    "art": t.get("artwork_track_id") or "", "remote_art": t.get("artwork_url") or "", "url": t.get("url") or ""} for t in got.get("playlisttracks_loop") or []]}
 
 
@@ -5430,7 +5438,7 @@ def playlist_add(req):
     else:
         urls = song_urls(req)
     for u in [u for u in urls if u]:
-        rpc("", "playlists", "edit", "cmd:add", f"playlist_id:{pid}", f"url:{u}")
+        pid = rpc("", "playlists", "edit", "cmd:add", f"playlist_id:{pid}", f"url:{u}").get("playlist_id") or pid  # a service's, brought into Music Assistant's library by the first
     return {"ok": True, "playlist_id": pid, "added": len([u for u in urls if u])}
 
 
@@ -5450,7 +5458,8 @@ def playlist_do(req):
     elif what == "move":
         rpc("", "playlists", "edit", "cmd:move", f"playlist_id:{pid}", f"index:{int(req['from'])}", f"toindex:{int(req['to'])}")
     elif what == "remove":
-        rpc("", "playlists", "edit", "cmd:delete", f"playlist_id:{pid}", f"index:{int(req['index'])}")
+        pid = rpc("", "playlists", "edit", "cmd:delete", f"playlist_id:{pid}", f"index:{int(req['index'])}").get("playlist_id") or pid
+        return {"ok": True, "playlist_id": pid}  # a service's (Music Assistant): brought into its library, by a new id
     elif what == "rename":
         rpc("", "playlists", "rename", f"playlist_id:{pid}", f"newname:{(req.get('name') or '').strip()[:100]}")
     elif what == "delete":

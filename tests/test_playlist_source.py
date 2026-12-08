@@ -17,5 +17,11 @@ class PlaylistSource(unittest.TestCase):
         self.assertEqual(f({"playlist": "Road trip", "source": "Spotify"}), ("Spotify", "Road trip"))
 
 
+    def test_what_may_be_done(self):
+        self.assertEqual(ss.playlist_can({"playlist": "Mine"}, ""), ["add", "remove", "move", "rename", "delete"])
+        self.assertEqual(ss.playlist_can({"playlist": "Qobuz: cabin"}, "Qobuz"), [])  # Lyrion's copy: the next import would undo it
+        self.assertEqual(ss.playlist_can({"playlist": "Road trip", "can": ["add", "remove"]}, "Spotify"), ["add", "remove"])  # Music Assistant says
+
+
 if __name__ == "__main__":
     unittest.main()
