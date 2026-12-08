@@ -5347,6 +5347,9 @@ def playlists():
     """Every playlist Lyrion keeps, with how many tracks and the covers of its first few."""
     out = []
     for pl in rpc("", "playlists", "0", "500").get("playlists_loop") or []:
+        if pl.get("source"):  # a streaming service's own: its picture, not its tracks read for covers and a count (dozens, each slow)
+            out.append({"id": pl["id"], "name": pl.get("playlist") or "", "count": None, "arts": [pl["image"]] if pl.get("image") else [], "source": pl["source"]})
+            continue
         got = rpc("", "playlists", "tracks", "0", "12", f"playlist_id:{pl['id']}", "tags:JK")
         arts, seen = [], set()
         for t in got.get("playlisttracks_loop") or []:
@@ -5356,8 +5359,8 @@ def playlists():
                 arts.append(art)
         if pl.get("builtin") and not int(got.get("count") or 0):
             continue  # Music Assistant's own mixes with nothing in them yet (its empty favourites lists): not the house's playlists
-        out.append({"id": pl["id"], "name": pl.get("playlist") or "", "count": int(got.get("count") or 0), "arts": arts[:4]})
-    return {"playlists": sorted(out, key=lambda p: p["name"].lower())}
+        out.append({"id": pl["id"], "name": pl.get("playlist") or "", "count": int(got.get("count") or 0), "arts": arts[:4], "source": ""})
+    return {"playlists": sorted(out, key=lambda p: (bool(p["source"]), p["name"].lower()))}  # the server's own first, then the services' (played from here, changed only there)
 
 
 def playlist(pid):

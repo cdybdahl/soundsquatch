@@ -404,7 +404,15 @@ def lms(pid, cmd):
             if not sub:
                 got = c.call("music/playlists/library_items", limit=500) or []
                 builtin = lambda x: x.get("provider") == "builtin" or any(m.get("provider_domain") == "builtin" for m in x.get("provider_mappings") or [])
-                return {"count": len(got), "playlists_loop": [{"id": int(x["item_id"]), "playlist": x.get("name") or "", "builtin": builtin(x)} for x in got]}
+                loop = [{"id": int(x["item_id"]), "playlist": x.get("name") or "", "builtin": builtin(x)} for x in got]
+                loop += [{"id": k, "playlist": v["name"], "source": v["source"], "image": v["image"]} for k, v in source_playlists().items()]
+                return {"count": len(loop), "playlists_loop": loop}
+            if pl and str(pl).startswith("s"):  # a streaming service's own playlist: read and played, never changed here
+                sp = source_playlists().get(str(pl)) or source_playlists(again=True).get(str(pl))
+                if sub == "tracks" and sp:
+                    got = c.call("music/playlists/playlist_tracks", item_id=sp["item_id"], provider_instance_id_or_domain=sp["provider"]) or []
+                    return {"count": len(got), "playlisttracks_loop": [_track_row(t) for t in got]}
+                return {}
             if sub == "tracks" and pl:
                 got = c.call("music/playlists/playlist_tracks", item_id=str(pl), provider_instance_id_or_domain="library") or []
                 return {"count": len(got), "playlisttracks_loop": [_track_row(t) for t in got]}
@@ -437,6 +445,11 @@ def lms(pid, cmd):
             how = {"load": "replace", "add": "add", "insert": "next"}.get(tagged.get("cmd"), "replace")
             if tagged.get("album_id"):
                 media = f"library://album/{tagged['album_id']}"
+            elif tagged.get("playlist_id", "").startswith("s"):  # a streaming service's own playlist, by its address
+                sp = source_playlists().get(tagged["playlist_id"]) or source_playlists(again=True).get(tagged["playlist_id"])
+                if not sp:
+                    return {}
+                media = sp["uri"]
             elif tagged.get("playlist_id"):
                 media = f"library://playlist/{tagged['playlist_id']}"
             elif tagged.get("track_id"):  # one song, or several (track_id:1,2,3)
@@ -615,6 +628,33 @@ def streaming_providers():
                                  for p in got if p.get("type") == "music" and p.get("domain") not in STREAMING_SKIP
                                  and "artist_albums" in (p.get("supported_features") or [])]]
     return _providers[1]
+
+
+_source_pls = [0, {}]  # when asked, and the streaming services' own playlists then: "s" + a hash of each one's address → it
+
+
+def source_playlists(again=False):
+    """Each streaming service's own playlists (Spotify's, TIDAL's, Qobuz's…) that aren't in Music Assistant's library,
+    which is all its playlists list has: whether a service's playlists are brought into the library is that service's
+    setting in Music Assistant. {id: {name, source, uri, item_id, provider}}, asked again after five minutes."""
+    import hashlib
+    import time as _t
+    if not again and _t.time() - _source_pls[0] < 300:
+        return _source_pls[1]
+    out = {}
+    for prov in streaming_providers():
+        try:
+            got = client().call("music/browse", path=f"{prov['instance']}://playlists") or []
+        except Exception:
+            continue  # a service not answering: its playlists are left out this time
+        for x in got:
+            uri = x.get("uri") or ""
+            if x.get("media_type") != "playlist" or not uri or uri.startswith("library://"):
+                continue  # the library's own, listed already
+            out["s" + hashlib.sha1(uri.encode()).hexdigest()[:12]] = {"name": x.get("name") or "", "source": prov["name"], "uri": uri,
+                                                                     "item_id": str(x.get("item_id") or ""), "provider": x.get("provider") or prov["instance"], "image": picture(x)}
+    _source_pls[:] = [_t.time(), out]
+    return out
 
 
 def artist_full(name):
