@@ -89,7 +89,7 @@ def artist_page(name, player):
         return None
     # several of the name (three Placebos: the London band, Marc Moulin's Belgian one, another): the house's one
     at = named[0] if len(named) == 1 else whose(name, [(n, lambda n=n: [split(r[2])[1] for r in artist_releases(name, player, (n, name, "", page_sections(n, name, player)))]) for n in named])
-    return at, found[at].get("name") or name, found[at].get("image") or "", page_sections(at, name, player)
+    return at, found[at].get("name") or name, found[at].get("image") or "", page_sections(at, name, player), named[0] if at != named[0] else None
 
 
 def page_sections(at, name, player):
@@ -262,14 +262,15 @@ def artist_sheet(name, player):
     page = artist_page(name, player)
     if not page:
         return {"error": "Qobuz knows no such artist"}
-    _, title, img, parts = page
+    _, title, img, parts, first = page
     every = artist_releases(name, player, page)  # its numbering is the one aplay, aqueue and akeep go by
     own = {r[0] for r in (theirs(title, every) if VET_HERE else every)}  # Soundsquatch vets them itself (vet_releases)
-    bio = ""
-    if parts.get("Biography"):
-        got = rpc(player, "qobuz", "items", "0", "1", f"item_id:{parts['Biography']}", f"search:{name}").get("loop_loop") or []
-        bio = (got[0].get("name") if got else "") or ""
-    similar = (rpc(player, "qobuz", "items", "0", "24", f"item_id:{parts['Similar Artists']}", f"search:{name}").get("loop_loop") or []) if parts.get("Similar Artists") else []
+    bio, similar = page_story(parts, name, player)
+    if first is not None:  # a namesake: Qobuz gives some the first one's story and similar artists (by the name, the
+        # Belgian Placebo the London band's), word for word; those are the first one's, not this one's
+        bio0, similar0 = page_story(page_sections(first, name, player), name, player)
+        bio = "" if bio and bio == bio0 else bio
+        similar = [] if similar and [x.get("name") for x in similar] == [x.get("name") for x in similar0] else similar
     photo = cover(img).replace("/covers/small/", "/covers/medium/")  # Qobuz's own; Music & Artist Information's photo lookup hangs as often as not
     out = {"name": title, "bio": bio.strip(), "photo": photo, "heard": heard(title),
            "releases": [{"i": i, "group": g, "artist": split(n)[0], "album": split(n)[1], "cover": cover(c)} for i, (item, g, n, c, _) in enumerate(every) if item in own],
@@ -277,6 +278,16 @@ def artist_sheet(name, player):
     if VET_HERE:
         out["shared"] = len(own) < len(every)  # other artists' releases on it: namesakes, one page (Soundsquatch: vet_releases says)
     return out
+
+
+def page_story(parts, name, player):
+    """An artist page's biography and similar artists."""
+    bio = ""
+    if parts.get("Biography"):
+        got = rpc(player, "qobuz", "items", "0", "1", f"item_id:{parts['Biography']}", f"search:{name}").get("loop_loop") or []
+        bio = (got[0].get("name") if got else "") or ""
+    similar = (rpc(player, "qobuz", "items", "0", "24", f"item_id:{parts['Similar Artists']}", f"search:{name}").get("loop_loop") or []) if parts.get("Similar Artists") else []
+    return bio, similar
 
 
 def top_songs(name, player, n=3):
