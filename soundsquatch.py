@@ -5996,9 +5996,11 @@ def radio_load():
     radio_loaded.append(1)
     for p, urls in (kv_get("radio_added", {}) or {}).items():
         radio_added.setdefault(p, set()).update(urls)
-recent_cmd = {}  # player → when an app last changed its queue
+recent_cmd = {}  # player → when an app last put music in its queue
 quiet_reset = {}  # player → until when its queue's being emptied is Soundsquatch's own doing (a station starting)
-CMD = re.compile(r"^(playlistcontrol|playlist (add|insert|play|load|resume|append|inserttracks|playalbum|addalbum|loadalbum|insertalbum|move|delete)\b)")
+# only commands that put music in: a song taken out or moved (the played songs trimmed at each new song, a sweep) is no
+# one's add, and one just before the radio's batch made that batch look an app's (Helloween played, 2026-12-10)
+CMD = re.compile(r"^(playlistcontrol cmd:(add|insert|load|play)|playlist (add|insert|play|load|resume|append|inserttracks|playalbum|addalbum|loadalbum|insertalbum)\b)")
 
 
 def cli_port():

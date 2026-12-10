@@ -1,6 +1,7 @@
 """Banned music the radio brought: taken out of the queue, and skipped when it's already playing, even after Soundsquatch
 restarted with the queue still going (the record of what the radio added was in memory only, so after a restart nothing
-was swept: Helloween played in the living room, 2026-12-08). Music put on by hand still plays whole.
+was swept: Helloween played in the living room, 2026-12-08), and a batch right after the played songs were trimmed
+was taken for an app's (2026-12-10). Music put on by hand still plays whole.
 
 Run: python3 tests/test_ban_sweep.py (check.py runs it too)."""
 import os
@@ -47,6 +48,30 @@ class BanSweep(unittest.TestCase):
         self.assertIn(("playlist", "delete", "2"), self.sent)  # the radio's Dr. Stein
         self.assertNotIn(("playlist", "delete", "3"), self.sent)  # I Want Out, put on by hand, stays
         self.assertIn(("playlist", "index", "+1"), self.sent)  # How Many Tears, playing, skipped
+
+    def test_radio_batch_after_a_trim_is_the_radios(self):
+        """At each new song the played songs are trimmed ("playlist delete 0"); at the last one the radio's batch follows
+        within the second. The trim made the batch look an app's, so it was never swept (Helloween, 2026-12-10)."""
+        ss.recent_cmd.pop(P, None)
+        real_thread, real_sleep = ss.threading.Thread, ss.time.sleep
+        class Now:  # the batch read at once, not a second later
+            def __init__(self, target, daemon=None): self.target = target
+            def start(self): self.target()
+        ss.threading.Thread, ss.time.sleep = Now, lambda s: None
+        try:
+            ss.radio_event(P + " playlist newsong Ala Vida 10")
+            ss.radio_event(P + " playlist delete 0")
+            ss.radio_event(P + " playlist move 3 1")  # a move is no one's add either
+            ss.radio_event(P + " playlist addtracks listRef ARRAY(0x55d1) index:1")
+        finally:
+            ss.threading.Thread, ss.time.sleep = real_thread, real_sleep
+        self.assertIn("qobuz://2.flac", ss.radio_added.get(P, set()))
+
+    def test_an_apps_add_is_not_the_radios(self):
+        ss.recent_cmd.pop(P, None)
+        ss.radio_event(P + " playlistcontrol cmd:add album_id:12")
+        ss.radio_event(P + " playlist addtracks listRef ARRAY(0x55d1) index:1")
+        self.assertEqual(ss.radio_added.get(P, set()), set())
 
 
 if __name__ == "__main__":
