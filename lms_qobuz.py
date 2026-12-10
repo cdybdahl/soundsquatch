@@ -266,11 +266,12 @@ def artist_sheet(name, player):
     every = artist_releases(name, player, page)  # its numbering is the one aplay, aqueue and akeep go by
     own = {r[0] for r in (theirs(title, every) if VET_HERE else every)}  # Soundsquatch vets them itself (vet_releases)
     bio, similar = page_story(parts, name, player)
-    if first is not None:  # a namesake: Qobuz gives some the first one's story and similar artists (by the name, the
-        # Belgian Placebo the London band's), word for word; those are the first one's, not this one's
+    if first is not None:  # a namesake: Qobuz gives some the first one's story (word for word) and similar artists (most
+        # of the same, in another order: made by the name) — the Belgian Placebo the London band's; those are the first one's
         bio0, similar0 = page_story(page_sections(first, name, player), name, player)
         bio = "" if bio and bio == bio0 else bio
-        similar = [] if similar and [x.get("name") for x in similar] == [x.get("name") for x in similar0] else similar
+        ours, theirs = {x.get("name") for x in similar}, {x.get("name") for x in similar0}
+        similar = [] if ours and len(ours & theirs) * 2 >= len(ours) else similar
     photo = cover(img).replace("/covers/small/", "/covers/medium/")  # Qobuz's own; Music & Artist Information's photo lookup hangs as often as not
     out = {"name": title, "bio": bio.strip(), "photo": photo, "heard": heard(title),
            "releases": [{"i": i, "group": g, "artist": split(n)[0], "album": split(n)[1], "cover": cover(c)} for i, (item, g, n, c, _) in enumerate(every) if item in own],

@@ -31,8 +31,8 @@ def rpc(player, *cmd):
         return {"loop_loop": [{"id": f"r{k}", "name": n} for k, n in enumerate(PAGES[int(parts[3])])]}
     if len(parts) == 5 and parts[4] == "2":  # Qobuz gives the Belgian band the London band's story, word for word
         return {"loop_loop": [{"name": "Placebo is an alternative rock band from London."}]}
-    if len(parts) == 5 and parts[4] == "3":
-        return {"loop_loop": [{"name": "Muse"}, {"name": "Suede"}]}
+    if len(parts) == 5 and parts[4] == "3":  # made by the name: mostly the same artists, in another order (as Qobuz has them)
+        return {"loop_loop": [{"name": n} for n in (["Muse", "Suede", "Garbage", "Ash"] if parts[3] == "0" else ["Suede", "Ash", "Muse", "Hole"])]}
     return {"loop_loop": []}
 
 
@@ -52,7 +52,7 @@ class Qobuz(unittest.TestCase):
         self.assertEqual([r["album"] for r in got["releases"]], ["Ball of Eyes", "1973", "Lost & Found"])
         with mock.patch.object(lq, "rpc", rpc), mock.patch.object(lq, "shelved", lambda n: set()), mock.patch.object(lq, "chosen", lambda n: set()):
             got = lq.artist_sheet("Placebo", "aa:bb:cc:dd:ee:ff")  # the London band's own page keeps them
-        self.assertEqual((got["bio"][:7], len(got["similar"])), ("Placebo", 2))
+        self.assertEqual((got["bio"][:7], len(got["similar"])), ("Placebo", 4))
 
     def test_the_house_chose(self):
         self.assertEqual(self.page(set(), lq.sides("Some Single"))[0], 2)
