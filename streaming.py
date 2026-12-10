@@ -202,14 +202,22 @@ class Tidal:
 
     def _artist(self, name, player):
         found = self._items(player, f"{self.SEARCH}.{self.S_ARTISTS}", name, 10)
-        at = next((n for n, x in enumerate(found) if same_name(self._name(x)[1], name)), None)
-        if at is None:
+        named = [n for n, x in enumerate(found) if same_name(self._name(x)[1], name)]
+        if not named:
             return None, {}
+        # several of the name: the house's one (lms_qobuz.whose: the one whose records are on the shelves)
+        at = named[0] if len(named) == 1 else lms_qobuz.whose(name, [(n, lambda n=n: [r["album"] for r in self._releases(name, player, self._sections(n, name, player))]) for n in named])
+        return found[at], self._sections(at, name, player)
+
+    def _sections(self, at, name, player):
         parts = self._items(player, f"{self.SEARCH}.{self.S_ARTISTS}.{at}", name, 20)
-        return found[at], {(x.get("text") or "").split("\n")[0]: f"{self.SEARCH}.{self.S_ARTISTS}.{at}.{k}" for k, x in enumerate(parts)}
+        return {(x.get("text") or "").split("\n")[0]: f"{self.SEARCH}.{self.S_ARTISTS}.{at}.{k}" for k, x in enumerate(parts)}
 
     def _artist_releases(self, name, player):
         art, sections = self._artist(name, player)
+        return art, sections, self._releases(name, player, sections)
+
+    def _releases(self, name, player, sections):
         out = []
         for group in ("Albums", "Singles & EPs", "Compilations"):  # TRIAL: the artist menu's names, from the plugin's strings
             if sections.get(group):
@@ -217,7 +225,7 @@ class Tidal:
                     if self._album_id(x):
                         a, t = self._name(x)
                         out.append({"id": self._album_id(x), "group": group, "artist": a or name, "album": re.sub(r"\s+-\s+" + re.escape(a or name) + r"$", "", t), "cover": self._cover(x)})
-        return art, sections, out
+        return out
 
     def sheet(self, name, player):
         art, sections, rels = self._artist_releases(name, player)

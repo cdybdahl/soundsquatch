@@ -673,6 +673,11 @@ def source_playlists(again=False):
     return out
 
 
+def whose(name, candidates):
+    """Which of several artists of one name is the house's (Soundsquatch sets this: lms_qobuz.whose); alone, the first."""
+    return candidates[0][0]
+
+
 def artist_full(name):
     """The library's artist of that name, whole (its metadata: the story, pictures and genres Music Assistant's
     metadata providers found), or None."""
@@ -761,15 +766,24 @@ class Service:
         search's own), as (item_id, provider instance, the artist as found)."""
         able = {p["instance"] for p in streaming_providers()}
         got = client().call("music/search", search_query=name, media_types=["artist"], limit=10) or {}
-        for a in got.get("artists") or []:
-            if _norm(a.get("name")) != _norm(name):
-                continue
-            if a.get("provider") in able:
-                return a["item_id"], a["provider"], a
-            for m in a.get("provider_mappings") or []:
-                if m.get("provider_instance") in able:
-                    return m["item_id"], m["provider_instance"], a
-        return None, None, None
+        named = [a for a in got.get("artists") or [] if _norm(a.get("name")) == _norm(name)]
+        # the house's own link first: the library's artist tied to one artist on a service (through the albums kept)
+        for a in named:
+            if a.get("provider") == "library":
+                linked = [m for m in a.get("provider_mappings") or [] if m.get("provider_instance") in able]
+                if len(linked) == 1:
+                    return linked[0]["item_id"], linked[0]["provider_instance"], a
+        found, seen = [], set()
+        for a in named:
+            for i, prov in ([(a["item_id"], a["provider"])] if a.get("provider") in able else []) + [(m["item_id"], m["provider_instance"]) for m in a.get("provider_mappings") or [] if m.get("provider_instance") in able]:
+                if (i, prov) not in seen:
+                    seen.add((i, prov))
+                    found.append((i, prov, a))
+        if len(found) <= 1:
+            return found[0] if found else (None, None, None)
+        # several of the name on the services (three Placebos): the one whose albums are the house's
+        albums = lambda i, prov: [x.get("name") or "" for x in client().call("music/artists/artist_albums", item_id=i, provider_instance_id_or_domain=prov, in_library_only=False) or []]
+        return whose(name, [(f, lambda f=f: albums(f[0], f[1])) for f in found])
 
     def _releases(self, name):
         aid, prov, art = self._streaming_artist(name)

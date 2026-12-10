@@ -1533,8 +1533,7 @@ def _artist_who_choose(req):
         d["lock"] = {"mbid": mbid, "story": "wiki" if req.get("story") == "wiki" else "qobuz", "at": time.time()}
     for p in ("mb", "wiki", "rgs", "photos", "_tried", "_photos_at"):
         d.pop(p, None)
-    if not d.get("lock") or d["lock"]["story"] == "wiki" or req.get("reset"):
-        d.pop("qobuz", None)  # the service's sheet again: its story left out, or put back
+    d.pop("qobuz", None)  # the service's sheet again: the chosen artist's (lms_qobuz.whose), its story left out or put back
     pre = WHO_PREVIEW.pop((key(name), (d.get("lock") or {}).get("mbid")), None)
     if pre:
         d["mb"], d["wiki"], d["rgs"] = pre
@@ -2140,6 +2139,19 @@ def shelved_titles(name):
 lms_qobuz.shelved = shelved_titles
 
 
+def chosen_titles(name):
+    """The records of the MusicBrainz artist the house chose for the name (Who this is), as kept from the lookup: so the
+    service's artist of that name follows the choice too (lms_qobuz.whose)."""
+    mbid = ((get_profile(name)[0] or {}).get("lock") or {}).get("mbid")
+    if not mbid:
+        return set()
+    return next((t for i, _, t in lms_qobuz.mb_releases(name, kept_only=True) or [] if i == mbid), set())
+
+
+lms_qobuz.chosen = chosen_titles
+backend_ma.whose = lms_qobuz.whose
+
+
 def get_json(url, timeout=15):
     with urllib.request.urlopen(urllib.request.Request(url, headers=dict(AGENT, Accept="application/json")), timeout=timeout) as r:
         return json.load(r)
@@ -2410,6 +2422,52 @@ def vet_kept_releases():
     payload["version"] += 1
     kv_set("releases-vetted", {"at": time.time(), "changed": changed})
     print(f"releases: {changed} artist pages kept to the artist's own records", flush=True)
+
+
+def namesakes_on_service(name):
+    """Whether the streaming service lists more than one artist of the name (Qobuz asked; elsewhere, MusicBrainz's kept
+    lookups say)."""
+    if svc() and svc().key == "qobuz":
+        found = lms_qobuz.rpc(PLAYER, "qobuz", "items", "0", "10", "item_id:0.0.1", f"search:{name}").get("loop_loop") or []
+        return sum(1 for x in found if lms_qobuz.same_name(x.get("name") or "", name)) > 1
+    return shared_name(name)
+
+
+def recheck_namesakes():
+    """Once, for the profiles kept before the service's artist was chosen among namesakes (lms_qobuz.whose): the sheet
+    (story, photo, similar artists, records) of each name the service lists more than once is made again, the house's
+    one (Placebo had the London band's story over Marc Moulin's records)."""
+    if kv_get("namesakes-checked") or not svc():
+        return
+    while True:
+        with lib_lock:
+            if library["albums"]:
+                break
+        time.sleep(60)  # the shelves (which one is the house's) not read yet
+    redone = []
+    for k in list(profiles):
+        d = profiles.get(k, (None,))[0]
+        if not d or "qobuz" not in d:
+            continue
+        name = d.get("name") or k
+        try:
+            if not namesakes_on_service(name):
+                continue
+            new = part_qobuz(name)
+            old = d["qobuz"]
+            if not new or (new.get("name"), new.get("photo"), new.get("bio")) == (old.get("name"), old.get("photo"), old.get("bio") if (d.get("lock") or {}).get("story") != "wiki" else ""):
+                continue
+            d = dict(d)
+            d.pop("qobuz", None)
+            put_profile(name, d, False)
+            build(name, only=["qobuz"])
+            redone.append(name)
+        except Exception as e:
+            note_error(f"namesakes {k}: {type(e).__name__}: {e}"[:200])
+        time.sleep(0.5)
+    payload["version"] += 1
+    kv_set("namesakes-checked", {"at": time.time(), "redone": redone})
+    print(f"namesakes: {len(redone)} artist pages made again as the house's own: {', '.join(redone[:40])}", flush=True)
 
 
 def vet_kept_similar():
@@ -8394,7 +8452,7 @@ if __name__ == "__main__":
     start_recorder()
     start_turntable()
     lapsed_local_artwork()
-    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), stall_watch, lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, shelf_keeper, refresh_rgs_loop, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
+    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: threading.Thread(target=recheck_namesakes, name="namesakes", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), stall_watch, lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, shelf_keeper, refresh_rgs_loop, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
         threading.Thread(target=job, name=job.__name__, daemon=True).start()
     threading.Thread(target=credits_loop, name="credits", daemon=True).start()
     threading.Thread(target=lifedates_loop, name="credits", daemon=True).start()  # stands aside at MusicBrainz as the credits pass does

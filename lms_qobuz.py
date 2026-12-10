@@ -84,14 +84,45 @@ def artist_page(name, player):
     found = rpc(player, "qobuz", "items", "0", "10", "item_id:0.0.1", f"search:{name}").get("loop_loop") or []
     if not found:
         return None
-    at = next((n for n, x in enumerate(found) if same_name(x.get("name") or "", name)), None)
-    if at is None:  # nobody of that name: none (better no story than someone else's)
+    named = [n for n, x in enumerate(found) if same_name(x.get("name") or "", name)]
+    if not named:  # nobody of that name: none (better no story than someone else's)
         return None
+    # several of the name (three Placebos: the London band, Marc Moulin's Belgian one, another): the house's one
+    at = named[0] if len(named) == 1 else whose(name, [(n, lambda n=n: [split(r[2])[1] for r in artist_releases(name, player, (n, name, "", page_sections(n, name, player)))]) for n in named])
+    return at, found[at].get("name") or name, found[at].get("image") or "", page_sections(at, name, player)
+
+
+def page_sections(at, name, player):
+    """The sections of the search's artist at that place: {section name: item id}."""
     parts = rpc(player, "qobuz", "items", "0", "10", f"item_id:0.0.1.{at}", f"search:{name}").get("loop_loop") or []
     sections = {x.get("name"): f"0.0.1.{at}.{k}" for k, x in enumerate(parts)}
     if len(parts) >= 4 and "Releases" not in sections:  # a Lyrion in another language: the page's sections by their places
         sections.update({s: f"0.0.1.{at}.{k}" for k, s in enumerate(("Releases", "Songs", "Biography", "Similar Artists"))})
-    return at, found[at].get("name") or name, found[at].get("image") or "", sections
+    return sections
+
+
+def chosen(name):
+    """The titles of the MusicBrainz artist the house chose for the name (Who this is); Soundsquatch sets this."""
+    return set()
+
+
+def wanted_titles(name):
+    """What says who the house means by a name: its own albums of that name's, and the chosen artist's records."""
+    return shelved(name) | chosen(name)
+
+
+def whose(name, candidates):
+    """Which of a streaming service's artists of one name is the house's: candidates [(the artist, a function giving
+    their release titles)] in the service's order; the one with most of the house's titles (wanted_titles). The house
+    knowing none of theirs (an artist only browsed to), the service's first, its best known."""
+    want = wanted_titles(name)
+    best, top = candidates[0][0], 0
+    if want:
+        for who, titles in candidates:
+            got = len(want & set().union(*[sides(t) | old_sides(t) for t in titles()] or [set()]))
+            if got > top:
+                best, top = who, got
+    return best
 
 
 def artist_releases(name, player, page):
