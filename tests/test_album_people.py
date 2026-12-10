@@ -34,6 +34,8 @@ def songs(n, albumartist=(), artist=(), trackartist=(), band=()):
 
 class AlbumPeople(unittest.TestCase):
     def check(self, shelf_artist, tracks, own, appears_on):
+        real = ss.rpc
+        self.addCleanup(setattr, ss, "rpc", real)  # put back: other tests use the real one
         ss.rpc = lambda player, *cmd, **kw: {"artists_loop": [{"id": int(i), "artist": n} for i, n in PEOPLE.items()]}
         joint, appears = ss.album_people([[10, "The Record", shelf_artist]], tracks)
         self.assertEqual(sorted(joint.get(10, [])), sorted(own), "whose own album it is besides the shelves' artist")

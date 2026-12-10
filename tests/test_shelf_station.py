@@ -34,6 +34,8 @@ class ShelfStation(unittest.TestCase):
     def setUp(self):
         # three albums of four songs each, every one long enough to play
         self.songs = {i: [{"id": i * 10 + n, "title": f"Song {n}", "duration": 240, "artist": "Band"} for n in range(4)] for i in (1, 2, 3)}
+        real = (ss.album_tracks, ss.rpc)
+        self.addCleanup(lambda: (setattr(ss, "album_tracks", real[0]), setattr(ss, "rpc", real[1])))  # put back: other tests use the real ones
         ss.album_tracks = lambda i: self.songs[i]
         ss.shelf_sessions.clear()
 

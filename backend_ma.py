@@ -8,8 +8,12 @@ Assistant's websocket API (ws://host:8095/ws, a token from its Settings → Prof
 Anything else answers {} (as Lyrion does for a plugin that isn't there), so Lyrion-only features stay hidden.
 
 Music Assistant's ids aren't Lyrion's numbers: an album keeps its library number; a song gets a number of our own,
-mapped to its uri for as long as the server runs.
+made from its uri and kept on disk (song_id).
+
+A command Music Assistant refuses (a room it can't group with this one) or can't be asked (not answering, a token it
+won't take) is said so: Trouble, with its own words when it gave them, never an empty answer taken for done.
 """
+import hashlib
 import json
 import os
 import re
@@ -36,6 +40,22 @@ def configure(url, token_file):
     if (url, token_file) != (MA_URL, MA_TOKEN_FILE):
         _client = None  # asked again with the new address or token
     MA_URL, MA_TOKEN_FILE, ON = url, token_file, bool(url)
+
+
+class Refused(RuntimeError):
+    """Music Assistant answered, and said no: said is its own reason ("Player X can not be grouped with Y")."""
+
+    def __init__(self, text, said):
+        super().__init__(text)
+        self.said = said
+
+
+class Trouble(Exception):
+    """A command that wasn't carried out: refused (said, Music Assistant's reason) or never answered (said empty)."""
+
+    def __init__(self, text, said=""):
+        super().__init__(text)
+        self.said = said
 
 
 class Client:
@@ -84,7 +104,7 @@ class Client:
                         if not attempt and "uthentication" in str(got.get("details")):  # the login didn't hold: log in again, once
                             self.ws = None
                             continue
-                        raise RuntimeError(f"{command}: {got.get('details')}")
+                        raise Refused(f"{command}: {got.get('details')}", str(got.get("details") or ""))
                     return got.get("result")
                 except (websocket.WebSocketException, OSError):
                     self.ws = None
@@ -118,15 +138,46 @@ def client():
 
 
 # ───────────────────────── ids: songs get numbers of our own ─────────────────────────
-_ids, _uris, _id_lock = {}, {}, threading.Lock()
+# A song's number is made from its address and kept on disk (ID_FILE), so a page left open across a restart still means
+# the same song (numbered as they were met, an old page's number came to mean another song, or none).
+ID_FILE = ""  # set by the server: where the numbers are kept
+_uris, _id_lock, _id_db = {}, threading.Lock(), [None]
+
+
+def _ids_db():
+    if _id_db[0] is None and ID_FILE:
+        import sqlite3
+        db = sqlite3.connect(ID_FILE, check_same_thread=False)
+        db.execute("create table if not exists songs (id integer primary key, uri text)")
+        _id_db[0] = db
+    return _id_db[0]
 
 
 def song_id(uri):
+    """The song's number: from its address (52 bits, a whole number the app's JavaScript keeps exactly)."""
+    if not uri:
+        return 0
+    n = int(hashlib.sha1(uri.encode()).hexdigest()[:13], 16)
     with _id_lock:
-        if uri not in _ids:
-            _ids[uri] = len(_ids) + 1
-            _uris[_ids[uri]] = uri
-        return _ids[uri]
+        if n not in _uris:
+            _uris[n] = uri
+            db = _ids_db()
+            if db:
+                db.execute("insert or ignore into songs values (?,?)", (n, uri))
+                db.commit()
+    return n
+
+
+def uri_of(n):
+    """A song's address by its number, or None."""
+    with _id_lock:
+        if n not in _uris:
+            db = _ids_db()
+            row = db.execute("select uri from songs where id = ?", (n,)).fetchone() if db else None
+            if not row:
+                return None
+            _uris[n] = row[0]
+        return _uris[n]
 
 
 DIRECT_HOSTS = set()  # the picture sites the server's own proxy fetches from (Qobuz's, Wikimedia's…): set by the server
@@ -277,8 +328,71 @@ def _args(cmd):
     return tagged, plain
 
 
-def _player(pid):
-    return next((p for p in client().call("players/all") or [] if p.get("player_id") == pid), None)
+def _player(pid, every=None):
+    return next((p for p in (every if every is not None else client().call("players/all") or []) if p.get("player_id") == pid), None)
+
+
+def _outside(p, every):
+    """What a room plays that Music Assistant didn't queue (its Spotify Connect or AirPlay receiver, the speaker's own app):
+    (the source's name, its media, the source's abilities), or None. A room following another plays that room's queue."""
+    src, media = p.get("active_source"), p.get("current_media") or {}
+    if not src or src == p.get("player_id") or p.get("synced_to") or media.get("queue_item_id") or not (media.get("title") or media.get("uri")):
+        return None
+    if any(x.get("player_id") == src for x in every):  # another room's queue (a group's leader)
+        return None
+    source = next((x for x in p.get("source_list") or [] if x.get("id") == src), {})
+    return source.get("name") or str(src), media, source
+
+
+def _outside_row(name, m):
+    return {"id": song_id(m.get("uri") or ""), "title": m.get("title") or "", "artist": m.get("artist") or "", "album": m.get("album") or "",
+            "duration": float(m.get("duration") or 0), "artwork_url": m.get("image_url") or "", "url": m.get("uri") or "", "through": name, "playlist index": 0}
+
+
+def _elapsed(x, playing):
+    el = float(x.get("elapsed_time") or 0)
+    at = x.get("elapsed_time_last_updated")
+    return el + (time.time() - float(at) if playing and at else 0)
+
+
+# What a room's queue has that a Soundsquatch command put there (Music Assistant marks nothing as its autoplay's):
+# {room: {queue item ids}}, kept across restarts (STORE). The rest, in a room with autoplay or a radio on, is the
+# radio's: what the ban sweep may take out (autoplay_uris).
+HAND = {}
+STORE = {"get": lambda k, d: d, "set": lambda k, v: None}  # the server's kept values (kv_get, kv_set)
+_hand_loaded = [False]
+
+
+def _hand():
+    if not _hand_loaded[0]:
+        _hand_loaded[0] = True
+        HAND.update({k: set(v) for k, v in (STORE["get"]("ma-hand", {}) or {}).items()})
+    return HAND
+
+
+def _item_ids(pid):
+    return {it.get("queue_item_id") for it in client().call("player_queues/items", queue_id=pid, limit=5000, offset=0) or []} - {None}
+
+
+def enqueue(pid, media, option, **more):
+    """play_media, and what it put in the queue noted as put there by hand."""
+    before = set() if option == "replace" else _item_ids(pid)
+    client().call("player_queues/play_media", queue_id=pid, media=media, option=option, **more)
+    after, hand = _item_ids(pid), _hand()
+    hand[pid] = (set() if more.get("radio_mode") else after) if option == "replace" else (hand.get(pid, set()) & after) | (after - before)
+    STORE["set"]("ma-hand", {k: sorted(v) for k, v in hand.items()})
+
+
+def autoplay_uris(pid):
+    """The songs Music Assistant put in a room's queue itself (its autoplay, a radio's top-ups): in a room with either on,
+    every one not put there by a Soundsquatch command. Songs added from Music Assistant's own app count as its too."""
+    c = client()
+    q = c.call("player_queues/get", queue_id=pid) or {}
+    if not (q.get("dont_stop_the_music_enabled") or q.get("autoplay_enabled") or q.get("sources") or q.get("radio_source")):
+        return set()
+    mine = _hand().get(pid, set())
+    return {(it.get("media_item") or {}).get("uri") for it in c.call("player_queues/items", queue_id=pid, limit=5000, offset=0) or []
+            if it.get("queue_item_id") not in mine} - {None, ""}
 
 
 def _track_row(item, index=None):
@@ -290,32 +404,12 @@ def _track_row(item, index=None):
            "artist": artist_names(media), "album": album.get("name") or "", "duration": float(media.get("duration") or item.get("duration") or 0),
            "artwork_url": picture(media) or picture(album), "url": media.get("uri") or "", "album_id": album.get("item_id") or "",
            "tracknum": media.get("track_number") or "", "disc": media.get("disc_number") or "", "year": album.get("year") or "",
-           "samplerate": str(int(f.get("sample_rate") or 0)), "samplesize": str(f.get("bit_depth") or ""), "type": f.get("content_type") or ""}
+           "samplerate": str(int(f.get("sample_rate") or 0)), "samplesize": str(f.get("bit_depth") or ""), "type": f.get("content_type") or "",
+           "src": source_of(media)}  # where it plays from: "local", or the service's ("qobuz", "spotify"), and its name
+    row["src_name"] = next((p["name"] for p in streaming_providers() if p["domain"] == row["src"]), "") if row["src"] != "local" else ""
     if index is not None:
         row["playlist index"] = index
     return row
-
-
-def artist_uris(names):
-    """The library's artists by these names: their Music Assistant addresses (library://artist/N)."""
-    out = []
-    for n in names:
-        got = client().call("music/search", search_query=n, media_types=["artist"], limit=5, library_only=True) or {}
-        a = next((a for a in got.get("artists") or [] if _norm(a.get("name")) == _norm(n)), None)
-        if a:
-            out.append(a["uri"])
-    return out
-
-
-def radio(player, names):
-    """A station from these artists: Music Assistant's radio mode plays them and carries on with more like them, and the
-    room's own radio (its Don't Stop the Music) keeps it going when the queue ends."""
-    uris = artist_uris(names)
-    if not uris:
-        return []
-    client().call("player_queues/play_media", queue_id=player, media=uris, option="replace", radio_mode=True)
-    client().call("player_queues/dont_stop_the_music", queue_id=player, dont_stop_the_music_enabled=True)
-    return uris
 
 
 def move_queue(src, dst):
@@ -336,7 +430,8 @@ def players():
 
 
 def status(pid, start, count):
-    p, q = _player(pid), client().call("player_queues/get", queue_id=pid) or {}
+    every = client().call("players/all") or []
+    p, q = _player(pid, every), client().call("player_queues/get", queue_id=pid) or {}
     if not p:
         return {}
     cur = q.get("current_index")
@@ -358,6 +453,14 @@ def status(pid, start, count):
         members = [p["synced_to"]] + [m for m in lead.get("group_members") or [] if m and m != p["synced_to"]]
     if len(members) > 1:
         st["sync_master"], st["sync_slaves"] = members[0], ",".join(members[1:])
+    out = _outside(p, every)
+    if out:  # something Music Assistant didn't queue: the song as the source tells it, a queue of one
+        name, m, source = out
+        playing = (p.get("playback_state") or p.get("state")) == "playing"
+        st.update({"mode": "play" if playing else "pause" if (p.get("playback_state") or p.get("state")) == "paused" else "stop", "time": _elapsed(m if m.get("elapsed_time") is not None else p, playing),
+                   "playlist_tracks": 1, "playlist_cur_index": 0, "can_seek": int(bool(source.get("can_seek"))), "duration": float(m.get("duration") or 0),
+                   "playlist shuffle": 0, "playlist repeat": 0, "through": name, "playlist_loop": [_outside_row(name, m)]})
+        return st
     first = cur if start == "-" and cur is not None else int(start) if str(start).isdigit() else 0
     if st["playlist_tracks"]:
         items = client().call("player_queues/items", queue_id=pid, limit=max(1, int(count)), offset=first) or []
@@ -374,6 +477,13 @@ def snapshot():
         item = (q.get("current_item") or {}).get("media_item") or {}
         mode = {"playing": "play", "paused": "pause"}.get(q.get("state"), "stop")
         out[q["queue_id"]] = (mode, item.get("uri") or "" if mode != "stop" else "")
+    every = client().call("players/all") or []
+    for p in every:  # what plays from outside the queue (Spotify Connect through Music Assistant), as the queue's would
+        got = _outside(p, every)
+        if got:
+            mode = {"playing": "play", "paused": "pause"}.get(p.get("playback_state") or p.get("state"), "stop")
+            m = got[1]
+            out[p["player_id"]] = (mode, (m.get("uri") or f"{got[0]}:{m.get('artist')}|{m.get('title')}") if mode != "stop" else "")
     return out
 
 
@@ -410,7 +520,26 @@ def lms(pid, cmd):
                 loop = [{"id": int(x["item_id"]), "playlist": x.get("name") or "", "builtin": builtin(x), "can": can(x, builtin(x))} for x in got]
                 loop += [{"id": k, "playlist": v["name"], "source": v["source"], "image": v["image"], "can": ["add", "remove"] if v["editable"] else []}
                          for k, v in source_playlists().items()]
+                try:
+                    songs = own_songs()
+                except Exception:  # its songs not to be had just now: the playlists still listed
+                    songs = []
+                if songs:
+                    loop.insert(0, {"id": "songs", "playlist": "Your songs", "songs": True, "count": len(songs), "image": picture(songs[0]) or picture(songs[0].get("album") or {}), "can": ["remove"]})
                 return {"count": len(loop), "playlists_loop": loop}
+            if pl == "songs":  # Your songs: its songs, or one taken out (no longer a favourite; liked on a service, out of the library, which tells the service)
+                got = own_songs()
+                if sub == "tracks":
+                    return {"count": len(got), "playlisttracks_loop": [_track_row(t) for t in got]}
+                if sub == "edit" and tagged.get("cmd") == "delete" and tagged.get("index", "").isdigit() and int(tagged["index"]) < len(got):
+                    t = got[int(tagged["index"])]
+                    if t.get("favorite"):
+                        c.call("music/favorites/remove_item", media_type="track", library_item_id=str(t["item_id"]))
+                    if _liked_on_service(t):
+                        c.call("music/library/remove_item", media_type="track", library_item_id=str(t["item_id"]))
+                    _songs[0] = 0
+                    return {"playlist_id": "songs"}
+                return {}
             if pl and str(pl).startswith("s") and str(pl) in _brought:  # brought into the library by an earlier change
                 pl = tagged["playlist_id"] = _brought[str(pl)]
             elif pl and str(pl).startswith("s"):  # a streaming service's own playlist, not in the library
@@ -443,15 +572,31 @@ def lms(pid, cmd):
                 c.call("music/library/remove_item", media_type="playlist", library_item_id=str(pl))
                 return {}
             return {}
-        if head == "titles" and tagged.get("track_id") and int(tagged["track_id"]) in _uris:  # one song, by our number for it
-            t = c.call("music/item_by_uri", uri=_uris[int(tagged["track_id"])]) or {}
+        if head == "titles" and tagged.get("track_id", "").isdigit() and uri_of(int(tagged["track_id"])):  # one song, by our number for it
+            t = c.call("music/item_by_uri", uri=uri_of(int(tagged["track_id"]))) or {}
             return {"count": 1, "titles_loop": [_track_row(t)]} if t else {}
         if head == "playlist" and len(plain) > 2 and plain[1] in ("add", "insert") and "://" in plain[2]:  # a song by its address (one off the shelves): next, or at the end
-            c.call("player_queues/play_media", queue_id=pid, media=plain[2], option="add" if plain[1] == "add" else "next")
+            enqueue(pid, plain[2], "add" if plain[1] == "add" else "next")
             return {}
         if head == "playlist" and len(plain) > 2 and plain[1] == "play" and "://" in plain[2]:  # an address: the turntable's live stream, or a song off the shelves (an artist's best-known)
-            c.call("player_queues/play_media", queue_id=pid, media=plain[2], option="replace")
+            enqueue(pid, plain[2], "replace")
             return {}
+        if head == "playlist" and len(plain) > 2 and plain[1] == "save":  # the queue kept as a new playlist of Music Assistant's
+            uris = [(it.get("media_item") or {}).get("uri") for it in c.call("player_queues/items", queue_id=pid, limit=5000, offset=0) or []]
+            made = c.call("music/playlists/create_playlist", name=plain[2]) or {}
+            if uris and made.get("item_id"):
+                c.call("music/playlists/add_playlist_tracks", db_playlist_id=str(made["item_id"]), uris=[u for u in uris if u])
+            return {"playlist_id": made.get("item_id")}
+        if head == "titles" and tagged.get("search"):  # the library's songs by name (the app's search)
+            got = c.call("music/tracks/library_items", search=tagged["search"], limit=min(int(plain[2]) if len(plain) > 2 and plain[2].isdigit() else 30, 200)) or []
+            return {"count": len(got), "titles_loop": [_track_row(t) for t in got]}
+        if head == "artists" and tagged.get("search"):  # the library's artists by name, with their numbers (a station's seeds)
+            got = c.call("music/search", search_query=tagged["search"], media_types=["artist"], limit=20, library_only=True) or {}
+            loop = [{"id": int(a["item_id"]), "artist": a.get("name") or ""} for a in got.get("artists") or [] if a.get("provider") == "library" and str(a.get("item_id", "")).isdigit()]
+            return {"count": len(loop), "artists_loop": loop}
+        if head == "titles" and tagged.get("artist_id"):  # an artist's songs in the library
+            got = c.call("music/artists/artist_tracks", item_id=str(tagged["artist_id"]), provider_instance_id_or_domain="library", in_library_only=True) or []
+            return {"count": len(got), "titles_loop": [_track_row(t) for t in got]}
         if head == "titles" and tagged.get("album_id"):
             songs = album_songs(tagged["album_id"])
             return {"count": len(songs), "titles_loop": [_track_row(s) for s in songs]}
@@ -459,6 +604,10 @@ def lms(pid, cmd):
             how = {"load": "replace", "add": "add", "insert": "next"}.get(tagged.get("cmd"), "replace")
             if tagged.get("album_id"):
                 media = f"library://album/{tagged['album_id']}"
+            elif tagged.get("playlist_id") == "songs":  # Your songs
+                media = [t["uri"] for t in own_songs() if t.get("uri")]
+                if not media:
+                    return {}
             elif tagged.get("playlist_id", "").startswith("s"):  # a streaming service's own playlist, by its address
                 sp = source_playlists().get(tagged["playlist_id"]) or source_playlists(again=True).get(tagged["playlist_id"])
                 if not sp:
@@ -467,16 +616,35 @@ def lms(pid, cmd):
             elif tagged.get("playlist_id"):
                 media = f"library://playlist/{tagged['playlist_id']}"
             elif tagged.get("track_id"):  # one song, or several (track_id:1,2,3)
-                media = [_uris[int(t)] for t in tagged["track_id"].split(",") if t.isdigit() and int(t) in _uris]
+                media = [u for u in (uri_of(int(t)) for t in tagged["track_id"].split(",") if t.isdigit()) if u]
                 if not media:
                     return {}
                 media = media[0] if len(media) == 1 else media
             else:
                 return {}
-            c.call("player_queues/play_media", queue_id=pid, media=media, option=how)
+            enqueue(pid, media, how)
             if how == "replace" and tagged.get("play_index", "0") not in ("", "0"):
                 c.call("player_queues/play_index", queue_id=pid, index=int(tagged["play_index"]))
             return {"count": 1}
+        if pid and (head in ("play", "pause", "stop", "mode") or head == "time" and len(plain) > 1 and plain[1] != "?" or head == "playlist" and plain[1:3] in (["index", "+1"], ["index", "-1"])):
+            every = c.call("players/all") or []
+            p = _player(pid, every)
+            if p and _outside(p, every):  # Spotify Connect and the like: the player's own buttons, not the queue's
+                verb = plain[1] if head == "mode" and len(plain) > 1 else head
+                if head == "time":
+                    c.call("players/cmd/seek", player_id=pid, position=int(float(plain[1])))
+                elif head == "playlist":
+                    c.call("players/cmd/next" if plain[2] == "+1" else "players/cmd/previous", player_id=pid)
+                elif verb == "pause" and (plain[1] if len(plain) > 1 else "") == "0":
+                    c.call("players/cmd/play", player_id=pid)
+                elif verb == "pause":
+                    c.call("players/cmd/pause" if (plain[1] if len(plain) > 1 else "") == "1" else "players/cmd/play_pause", player_id=pid)
+                elif verb in ("play", "stop"):
+                    c.call(f"players/cmd/{verb}", player_id=pid)
+                return {}
+        if head == "mode" and len(plain) > 1 and plain[1] in ("play", "pause", "stop"):
+            c.call({"play": "player_queues/play", "pause": "player_queues/pause", "stop": "player_queues/stop"}[plain[1]], queue_id=pid)
+            return {}
         if head == "playlist" and len(plain) > 1:
             what = plain[1]
             if what == "index" and len(plain) > 2:
@@ -510,7 +678,8 @@ def lms(pid, cmd):
             c.call(f"player_queues/{head}", queue_id=pid)
             return {}
         if head == "pause":
-            c.call("player_queues/pause" if (plain[1] if len(plain) > 1 else "") == "1" else "player_queues/play_pause", queue_id=pid)
+            arg = plain[1] if len(plain) > 1 else ""
+            c.call("player_queues/pause" if arg == "1" else "player_queues/play" if arg == "0" else "player_queues/play_pause", queue_id=pid)
             return {}
         if head == "mixer" and len(plain) > 2 and plain[1] == "volume":
             v = plain[2]
@@ -536,6 +705,8 @@ def lms(pid, cmd):
         if head == "time" and len(plain) > 1 and plain[1] != "?":
             c.call("player_queues/seek", queue_id=pid, position=int(float(plain[1])))
             return {}
+    except Refused as e:
+        return {"_error": f"{e} [{pid[:8]} {' '.join(cmd)}]"[:300], "_said": e.said[:200]}
     except Exception as e:
         return {"_error": f"{type(e).__name__}: {e} [{pid[:8]} {' '.join(cmd)}]"[:300]}
     return {}
@@ -646,6 +817,49 @@ def streaming_providers():
 
 _source_pls = [0, {}]  # when asked, and the streaming services' own playlists then: "s" + a hash of each one's address → it
 _brought = {}  # a service's playlist brought into the library to be changed: its "s" id → the library's
+
+
+_songs = [0, []]  # when asked, and Your songs then
+
+
+def _liked_on_service(t):
+    """A song in a streaming service's own library: liked there (a Spotify like, a Qobuz favourite)."""
+    able = {p["instance"] for p in streaming_providers()}
+    return any(m.get("in_library") and m.get("provider_instance") in able for m in t.get("provider_mappings") or [])
+
+
+def own_songs(again=False):
+    """Your songs: every favourite song, and every song liked on a streaming service (Music Assistant's library holds a
+    service's liked songs as the songs in that service's own library), newest first. The shelves are albums; these are
+    the songs liked one by one. Asked again after five minutes, or after a change here."""
+    if not again and time.time() - _songs[0] < 300:
+        return _songs[1]
+    c, out, seen = client(), [], set()
+    def pages(**q):  # 500 at a time, until a short page
+        got = []
+        while True:
+            page = c.call("music/tracks/library_items", limit=500, offset=len(got), order_by="timestamp_added_desc", **q) or []
+            got += page
+            if len(page) < 500:
+                return got
+    for t in pages(favorite=True) + [t for p in streaming_providers() for t in pages(provider=p["instance"])]:
+        if t.get("item_id") not in seen:
+            seen.add(t.get("item_id"))
+            out.append(t)
+    _songs[:] = [time.time(), out]
+    return out
+
+
+def keep_song(url):
+    """A song made a favourite: into the library on its own, and told to its service (a Spotify like, a Qobuz favourite)."""
+    t = client().call("music/item_by_uri", uri=url) or {}
+    if not t:
+        return {"error": "Music Assistant didn't find that song"}
+    already = bool(t.get("favorite"))
+    if not already:
+        client().call("music/favorites/add_item", item=url)
+        _songs[0] = 0
+    return {"song": t.get("name") or "", "artist": artist_names(t), "result": "already" if already else "added"}
 
 
 def source_playlists(again=False):
@@ -833,7 +1047,7 @@ class Service:
         return found[i] if i < len(found) else None
 
     def _play(self, player, media, how, start=None):
-        client().call("player_queues/play_media", queue_id=player, media=media, option=how)
+        enqueue(player, media, how)
         if start:
             client().call("player_queues/play_index", queue_id=player, index=int(start))
 
@@ -927,7 +1141,7 @@ def browse(path=None):
 
 def play_uri(player, uri, how="play"):
     """Anything Music Assistant can play (a song, a playlist, a radio station), played, next, or at the end."""
-    client().call("player_queues/play_media", queue_id=player, media=uri, option={"play": "replace", "next": "next", "add": "add"}.get(how, "replace"))
+    enqueue(player, uri, {"play": "replace", "next": "next", "add": "add"}.get(how, "replace"))
     return {"ok": True}
 
 
@@ -1001,7 +1215,7 @@ def podcast(item_id, provider="library"):
 
 def spoken_play(player, uri):
     """An episode or audiobook played now in the room; Music Assistant picks it up where it was left."""
-    client().call("player_queues/play_media", queue_id=player, media=uri, option="replace")
+    enqueue(player, uri, "replace")
 
 
 def spoken_mark(uri, played):

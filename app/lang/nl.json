@@ -1164,5 +1164,12 @@
  "Highly rated (Pitchfork)": "Hoog gewaardeerd (Pitchfork)",
  "About {name}": "Over {name}",
  "Read more": "Lees meer",
- "From {svc}": "Van {svc}"
+ "From {svc}": "Van {svc}",
+ "Couldn't save the queue: {why}": "Kon de wachtrij niet bewaren: {why}",
+ "Songs you've liked": "Nummers die je leuk vindt",
+ "Through {source}": "Via {source}",
+ "Your songs": "Jouw nummers",
+ "{server} couldn't do that: {why}": "{server} kon dat niet: {why}",
+ "{song} is in your songs": "{song} staat bij jouw nummers",
+ "{song} is in your songs already": "{song} staat al bij jouw nummers"
 }

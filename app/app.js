@@ -299,9 +299,15 @@ function lms(player, cmd, ms) {
   const opts = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: 1, method: "slim.request", params: [player, cmd] }) };
   if (ac) opts.signal = ac.signal;
   return fetch("/jsonrpc.js", opts)
-    .then(r => { if (!r.ok) { const e = new Error("HTTP " + r.status); e.lyrion = true; throw e; } shelvesTag(r.headers.get("X-Shelves")); return r.json(); }).then(j => j.result || {})
+    .then(r => {
+      if (!r.ok) return r.json().catch(() => ({})).then(j => { const e = new Error("HTTP " + r.status); e.lyrion = true; e.said = j.said || ""; e.refused = !!j.refused; throw e; });
+      shelvesTag(r.headers.get("X-Shelves")); return r.json();
+    }).then(j => j.result || {})
     .then(v => { clearTimeout(t); return v; }, e => { clearTimeout(t); throw e; });
 }
+// a command the music server didn't carry out, said so: its own reason when it gave one (Music Assistant: a room it can't
+// group with this one), else that it didn't answer. Never the toast for having done it.
+function noAnswer(e) { toast(e && e.refused && e.said ? T("{server} couldn't do that: {why}", { server: SERVER(), why: e.said }) : T("{server} didn't answer", { server: SERVER() })); }
 // covers and pictures come from the server's own cache, at the sizes it keeps (soundsquatch.py COVER_SIZES, PICTURE_WIDTHS)
 const COVER_SIZES = [150, 300, 600, 800], PICTURE_WIDTHS = [160, 320, 640, 1600];
 const snap = (sizes, s) => sizes.filter(x => x >= s)[0] || sizes[sizes.length - 1];
@@ -1964,8 +1970,10 @@ const SOURCE = { qobuz: "Qobuz", tidal: "TIDAL", vinyl: T("Vinyl, captured by So
 // where the song playing comes from, by its address: Qobuz, the house's files, or the turntable's own recording
 const isCapture = t => /^file:/.test(t.url || "") && /\/From%20vinyl\//.test(t.url);
 function trackSource(t) {
-  const u = t.url || "", s = /^qobuz:/.test(u) ? "qobuz" : /^file:/.test(u) ? (isCapture(t) ? "vinyl" : "local") : "";
-  return s ? `<span class="np-src">${s === "vinyl" ? icon("disc") + " " : ""}${SOURCE[s]}</span>` : "";
+  if (t.through) return `<span class="np-src">${T("Through {source}", { source: esc(t.through) })}</span>`; // played from outside the queue (Spotify Connect)
+  const u = t.url || "", s = t.src ? (t.src === "local" && isCapture(t) ? "vinyl" : t.src) : /^qobuz:/.test(u) ? "qobuz" : /^file:/.test(u) ? (isCapture(t) ? "vinyl" : "local") : "";
+  const name = SOURCE[s] || t.src_name || "";
+  return name ? `<span class="np-src">${s === "vinyl" ? icon("disc") + " " : ""}${esc(name)}</span>` : "";
 }
 // the pressings button names the one open (the one Spin it plays), then how many there are
 const versionWords = (a, n) => `${a[9] === "vinyl" ? icon("disc") + " " : ""}${SOURCE[a[9]] || SOURCE.local} &middot; ${nn(n, "version")}`; // versions of an album in the library; "pressing" is the vinyl's word
@@ -2548,7 +2556,7 @@ function npCredits(t) {
 
 /* ───────────────────────── playlists: Lyrion's own ───────────────────────── */
 const plId = v => /^\d+$/.test(String(v)) ? +v : String(v); // the server's own number, or a service's playlist's "s…" id (Music Assistant)
-function playlistsList() { return api("/api/playlists").then(r => { A.playlists = r.playlists; return r.playlists; }); }
+function playlistsList() { return api("/api/playlists").then(r => { r.playlists.forEach(p => { if (p.songs) p.name = T("Your songs"); }); A.playlists = r.playlists; return r.playlists; }); }
 function forgetPlaylists() { Array.from(A.views.keys()).filter(h => h.indexOf("#/playlist") === 0).forEach(h => { const v = A.views.get(h); if (v !== current) { v.el.remove(); A.views.delete(h); } }); }
 VIEWS.playlists = function (el) {
   el.innerHTML = `${pageBar(T("Playlists"), [SERVER() + T("'s playlists"), "&nbsp;"], `<button class="pill" data-act="plNew" aria-label="${T("New playlist")}">${icon("list")}<span class="pl">${T("New playlist")}</span></button>`)}<div class="gtiles"></div>`;
@@ -2576,11 +2584,12 @@ VIEWS.playlist = function (el, id) {
   // Assistant when it marks it editable; Music Assistant can't move songs within one)
   let can = known && known.can ? known.can : [];
   const may = w => can.indexOf(w) >= 0, menuOk = () => may("rename") || may("delete");
-  el.innerHTML = `${pageBar(esc(name), [known && known.source ? T("From {svc}", { svc: esc(known.source) }) : T("Playlist"), "&nbsp;"], `<button class="pill" data-act="playPlaylist" data-v="${id}:0">${icon("play")}<span class="pl">${T("Spin it")}</span></button>
+  el.innerHTML = `${pageBar(esc(name), [known && known.source ? T("From {svc}", { svc: esc(known.source) }) : known && known.songs ? T("Songs you've liked") : T("Playlist"), "&nbsp;"], `<button class="pill" data-act="playPlaylist" data-v="${id}:0">${icon("play")}<span class="pl">${T("Spin it")}</span></button>
     ${menuOk() ? `<button class="pill" data-act="playlistMenu" data-v="${id}" aria-label="${T("More")}">${icon("more")}</button>` : ""}`, true)}<div class="pltracks" ${may("move") ? `data-drag="playlist:${id}"` : ""}><div class="trk ph"></div><div class="trk ph"></div></div>`;
   api("/api/playlist?id=" + encodeURIComponent(id)).then(r => {
     if (!el.isConnected) return;
-    if (!known && r.name) $(".mast-name", el).textContent = r.name; // opened before the list was known (a link, a reload)
+    if (!known && r.name) $(".mast-name", el).textContent = r.songs ? T("Your songs") : r.name; // opened before the list was known (a link, a reload)
+    if (!known && r.songs) $(".mast-line span", el).textContent = T("Songs you've liked");
     if (!known) { // opened before the list was known: what it is, and what may be done, from its own answer
       can = r.can || [];
       if (r.source) $(".mast-line span", el).innerHTML = T("From {svc}", { svc: esc(r.source) });
@@ -3156,7 +3165,7 @@ document.addEventListener("submit", e => {
   const val = inp.type === "time" ? String(+inp.value.split(":")[0] * 3600 + +inp.value.split(":")[1] * 60) : inp.value.trim();
   const params = {}; Object.keys(a.params).forEach(k => { params[k] = String(a.params[k]).replace("__TAGGEDINPUT__", val).replace("__INPUT__", val); });
   const cmd = a.cmd.map(c => String(c).replace("__TAGGEDINPUT__", val).replace("__INPUT__", val));
-  lms(A.room || "", lmArgs(cmd, params)).then(() => { toast(T("Done")); lmRefresh(); }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+  lms(A.room || "", lmArgs(cmd, params)).then(() => { toast(T("Done")); lmRefresh(); }).catch(noAnswer);
 }, true);
 // a search item: the words put where Lyrion asks for them, and its next level opened
 document.addEventListener("submit", e => {
@@ -3194,7 +3203,7 @@ function lmRun(v, name, words) {
     if (words) toast(words);
     if (playing) setTimeout(poll, 600);
     if (a.next || x.nextWindow || name === "do" || name === "go") lmRefresh();
-  }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+  }).catch(noAnswer);
 }
 /* ───────────────────────── Music Assistant's own settings ─────────────────────────
    With Music Assistant as the music server, its page (where Lyrion's is) holds its settings, drawn here: they describe
@@ -3316,8 +3325,9 @@ const awayUrls = () => (((current && current.el.away) || {}).tracks || []).map(s
 function addToSheet(ctx) {
   const c = ctxOf(ctx), row = (what, ic, words, off) => `<button class="btn ghost" data-act="addToDo" data-v="${what}" ${off ? "disabled" : ""}>${icon(ic)} ${words}</button>`;
   const streamed = ctx.k === "away" || (ctx.k === "np" && /^\w+:\/\/\d+\./.test(ctx.url || "") && !/^file:/.test(ctx.url || ""));
+  const song = isMA() && ctx.k === "np" && /:\/\/track\//.test(ctx.url || ""); // Music Assistant: the song itself, a favourite of its own
   const rows = [
-    c.kept ? row("", "check", T("In your library"), true) : streamed ? row("library", "plus", T("Your library")) : "",
+    song ? row("library", "plus", T("Your songs")) : c.kept ? row("", "check", T("In your library"), true) : streamed ? row("library", "plus", T("Your library")) : "",
     ctx.k !== "np" ? row("next", "next_up", T("Spin next")) + row("queue", "queue", T("End of the queue")) : "",
     ctx.k === "album" || (ctx.k === "np" && (+ctx.id > 0 || ctx.url)) || (ctx.k === "away" && awayUrls().length) ? row("playlist", "list", T("A playlist…")) : "",
     on("features", "stations") && c.artist ? row("station", "radio_plus", `${T("A station")} <span class="dim">(${esc(splitArtist(c.artist))})</span>`) : "",
@@ -3427,7 +3437,7 @@ function runSearch(el, q) {
     const b = $("#s-tracks", el);
     settle(lastQ === q ? t.length : 0);
     if (!b || lastQ !== q || !t.length) return;
-    b.innerHTML = section(T("In your library"), T("Songs"), `<div class="songs">${t.map(x => `<button class="song" data-act="playSong" data-v="${x.id}">${x.coverid || x.artwork_track_id ? `<img loading="lazy" src="${cover(x.artwork_track_id || x.coverid, 100)}" alt="">` : `<span class="noimg"></span>`}<span><b>${esc(x.title)}</b><em>${esc(x.artist)} &middot; ${esc(x.album)}</em></span></button>`).join("")}</div>`);
+    b.innerHTML = section(T("In your library"), T("Songs"), `<div class="songs">${t.map(x => `<button class="song" data-act="playSong" data-v="${x.id}">${trackArt(x, 100) ? `<img loading="lazy" src="${esc(trackArt(x, 100))}" alt="">` : `<span class="noimg"></span>`}<span><b>${esc(x.title)}</b><em>${esc(x.artist)} &middot; ${esc(x.album)}</em></span></button>`).join("")}</div>`);
   }).catch(() => settle(0));
   if (asksQobuz) qobuzT = setTimeout(() => {
     const b = $("#s-qobuz", el); if (!b) return;
@@ -3482,7 +3492,7 @@ function asTurntable(t) {
 }
 function trackArt(t, s) { if (!t) return ""; if (t.artwork_url) return pic(t.artwork_url); return t.coverid && String(t.coverid).charAt(0) !== "-" ? cover(t.coverid, s) : t.artwork_track_id ? cover(t.artwork_track_id, s) : ""; }
 function send(cmd, words) {
-  return lms(A.room, cmd).then(r => { if (words) toast(words); setTimeout(poll, 250); return r; }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+  return lms(A.room, cmd).then(r => { if (words) toast(words); setTimeout(poll, 250); return r; }).catch(noAnswer);
 }
 function inOrder() { return A.st && +A.st["playlist shuffle"] ? lms(A.room, ["playlist", "shuffle", 0]) : Promise.resolve(); }
 const ACT = {
@@ -3530,7 +3540,7 @@ const ACT = {
   spokenPlay: v => {
     if (!A.room) return toast(T("Choose a room first"));
     api("/api/spoken-play", { uri: v, player: A.room }).then(r => { if (r.error) return toast(r.error); toast(T("Spinning it in {room}", { room: roomName(A.room) })); setTimeout(poll, 800); })
-      .catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+      .catch(noAnswer);
   },
   spokenMore: (v, t) => spokenEpisodes(t.closest(".view")),
   spokenMark: (v, t) => {
@@ -3540,7 +3550,7 @@ const ACT = {
       const row = t.closest(".sp-ep"); if (row) row.classList.toggle("done", played);
       t.dataset.played = played ? "0" : "1"; t.setAttribute("aria-label", played ? T("Mark as not heard") : T("Mark as heard"));
       toast(played ? T("Marked as heard") : T("Marked as not heard"));
-    }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+    }).catch(noAnswer);
   },
   back: () => back(),
   playAlbum: v => { const a = A.byId.get(+v); if (+v < 0) return a && ACT.awayChip(JSON.stringify([a[2], a[1], a[4] || ""])); inOrder().then(() => send(["playlistcontrol", "cmd:load", "album_id:" + v], `Spinning ${a ? a[1] : T("the album")} in ${roomName(A.room)}`)); },
@@ -4054,7 +4064,7 @@ const ACT = {
       document.querySelectorAll(`.lr-stars[data-album="${id}"]`).forEach(b => { lrPaint(b, r); if (n) hopIn(b, n); });
       if (!r.scanning) { (A.rated = A.rated || {})[id] = r.stars; dropOtherViews(); } // the five-squatch shelf and filters follow at once
       toast(r.scanning ? "Lyrion is scanning: try again once it's done" : n ? `${nn(r.count, "track")} rated` : `${nn(r.count, "track")} cleared`);
-    }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+    }).catch(noAnswer);
   },
   histOpen: (v, t) => { const list = t.parentNode.querySelector(".hg-list"); list.hidden = !list.hidden; t.classList.toggle("on", !list.hidden); },
   ttDismiss: v => { closeSheet(); A.ttShowing = ""; api("/api/turntable/dismiss", { id: v }).then(r => { if (A.tt) A.tt.alert = r.alert; ttBadge(); }).catch(() => toast(T("The server didn't answer"))); },
@@ -4135,11 +4145,11 @@ const ACT = {
       if (v === "next") return ACT.nextAlbum(String(c.id));
       if (v === "queue") return ACT.queueAlbum(String(c.id));
       if (v === "later") return ACT.listenLater(String(c.id));
-      if (v === "fav") return lms("", ["favorites", "add", "url:db:album.title=" + encodeURIComponent(c.title) + "&contributor.name=" + encodeURIComponent(c.artist), "title:" + c.title]).then(() => toast(`${c.title} is in Lyrion's Favorites`)).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+      if (v === "fav") return lms("", ["favorites", "add", "url:db:album.title=" + encodeURIComponent(c.title) + "&contributor.name=" + encodeURIComponent(c.artist), "title:" + c.title]).then(() => toast(`${c.title} is in Lyrion's Favorites`)).catch(noAnswer);
     }
     if (ctx.k === "np") {
-      if (v === "library") return api("/api/keep", { url: ctx.url, player: A.room, cover: ctx.cover || "", via: "playing" }).then(r => { toast(r.error ? T("Couldn't add it: {why}", { why: r.error }) : r.result === "already" ? `${r.album || "It"} is in the library already` : `${r.album || T("The album")} is in your library`); if (!r.error) freshShelves(); }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
-      if (v === "fav") return lms("", ["favorites", "add", "url:" + ctx.url, "title:" + (ctx.song || "")]).then(() => toast(`${ctx.song || "It"} is in Lyrion's Favorites`)).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+      if (v === "library") return api("/api/keep", { url: ctx.url, player: A.room, cover: ctx.cover || "", via: "playing" }).then(r => { toast(r.error ? T("Couldn't add it: {why}", { why: r.error }) : r.song ? (r.result === "already" ? T("{song} is in your songs already", { song: r.song }) : T("{song} is in your songs", { song: r.song })) : r.result === "already" ? `${r.album || "It"} is in the library already` : `${r.album || T("The album")} is in your library`); if (!r.error && r.song) forgetPlaylists(); else if (!r.error) freshShelves(); }).catch(noAnswer);
+      if (v === "fav") return lms("", ["favorites", "add", "url:" + ctx.url, "title:" + (ctx.song || "")]).then(() => toast(`${ctx.song || "It"} is in Lyrion's Favorites`)).catch(noAnswer);
     }
   },
   lmPlay: v => lmRun(v, "play", `Playing in ${roomName(A.room)}`),
@@ -4150,7 +4160,7 @@ const ACT = {
     const got = lmItem(v), x = got[0]; if (!x) return;
     const on = !+x.checkbox, a = (x.actions || {})[on ? "on" : "off"]; if (!a) return;
     x.checkbox = on ? 1 : 0; t.classList.toggle("on", on);
-    lms(A.room || "", lmArgs(a.cmd, a.params)).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+    lms(A.room || "", lmArgs(a.cmd, a.params)).catch(noAnswer);
   },
   // Lyrion's own menu for a track or an album (what every plugin adds there: ratings, lyrics, favourites, its biography…)
   lmInfo: v => {
@@ -4160,7 +4170,7 @@ const ACT = {
     lmItems(k === "album" ? ["albuminfo", "items"] : ["trackinfo", "items"], k === "album" ? { album_id: id } : k === "queue" ? { playlist_index: id } : { track_id: id }, 0, 100)
       .then(r => { const box = $("#lm-sheet"); if (box) lmDraw(box, "sheet", r, "", true); }).catch(() => { const box = $("#lm-sheet"); if (box) box.innerHTML = `<p class="dim">${SERVER()} didn't answer.</p>`; });
   },
-  roomPower: (v, t) => { const on = t.classList.contains("on"); lms(v, ["power", on ? 0 : 1]).then(() => { t.classList.toggle("on", !on); toast(`${roomName(v)} ${on ? "off" : "on"}`); if (v === A.room) setTimeout(poll, 400); }).catch(() => toast(T("{server} didn't answer", { server: SERVER() }))); },
+  roomPower: (v, t) => { const on = t.classList.contains("on"); lms(v, ["power", on ? 0 : 1]).then(() => { t.classList.toggle("on", !on); toast(`${roomName(v)} ${on ? "off" : "on"}`); if (v === A.room) setTimeout(poll, 400); }).catch(noAnswer); },
   sleepSheet: () => {
     const left = +(A.st || {}).will_sleep_in || 0;
     openSheet(`<div class="kicker">${T("Sleep")}</div><h3>${esc(roomName(A.room))}</h3>${left ? `<div class="dim">${T("Stops in {m} min.", { m: Math.ceil(left / 60) })}</div>` : ""}
@@ -4170,7 +4180,7 @@ const ACT = {
   sleepSet: v => {
     closeSheet();
     const st = A.st || {}, secs = v === "end" ? Math.max(1, Math.round((+st.duration || 0) - (+st.time || 0))) : +v;
-    lms(A.room, ["sleep", secs]).then(() => { toast(secs ? T("Stops in {m} min.", { m: Math.ceil(secs / 60) }) : T("Timer off")); setTimeout(poll, 400); }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+    lms(A.room, ["sleep", secs]).then(() => { toast(secs ? T("Stops in {m} min.", { m: Math.ceil(secs / 60) }) : T("Timer off")); setTimeout(poll, 400); }).catch(noAnswer);
   },
   shuffleSet: v => send(["playlist", "shuffle", v]),
   queueClear: () => openSheet(`<div class="kicker">${T("The queue")}</div><h3>${T("Clear it?")}</h3><div class="dim">Everything in ${esc(roomName(A.room))}'s queue goes, the song playing too.</div>
@@ -4178,12 +4188,12 @@ const ACT = {
   queueClearDo: () => { closeSheet(); send(["playlist", "clear"]); toast(T("Queue cleared")); },
   queueAll: () => { // the whole queue, not only what Now Playing shows
     openSheet(`<div class="kicker">${T("The queue")}</div><h3>${esc(roomName(A.room))}</h3><div class="nx-all">${gathering("small")}</div>`);
-    lms(A.room, ["status", 0, 1000, "tags:aAlKcdjJNtyeu"]).then(st => { const box = $("#sheet .nx-all"); if (box) box.innerHTML = (st.playlist_loop || []).map(x => nxRow(x).replace('class="nx"', `class="nx ${+x["playlist index"] === +st.playlist_cur_index ? "now" : ""}"`)).join(""); }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+    lms(A.room, ["status", 0, 1000, "tags:aAlKcdjJNtyeu"]).then(st => { const box = $("#sheet .nx-all"); if (box) box.innerHTML = (st.playlist_loop || []).map(x => nxRow(x).replace('class="nx"', `class="nx ${+x["playlist index"] === +st.playlist_cur_index ? "now" : ""}"`)).join(""); }).catch(noAnswer);
   },
   lmChoice: v => {
     const p = v.split(":"), j = +p.pop(), got = lmItem(p.join(":")), x = got[0]; if (!x) return;
     const c = x.actions.do.choices[j]; if (!c) return;
-    lms(A.room || "", lmArgs(c.cmd, c.params || {})).then(() => { x.selectedIndex = j + 1; lmRefresh(); toast(x.choiceStrings[j]); }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+    lms(A.room || "", lmArgs(c.cmd, c.params || {})).then(() => { x.selectedIndex = j + 1; lmRefresh(); toast(x.choiceStrings[j]); }).catch(noAnswer);
   },
   lmMore: v => {
     const got = lmItem(v), x = got[0]; if (!x) return;
@@ -4286,7 +4296,7 @@ const ACT = {
     lms(room, ["playerpref", "replayGainMode", v]).then(() => {
       t.parentNode.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === t));
       toast(`Volume leveling ${v === "0" ? "off" : "by " + LEVELS[+v][1].toLowerCase()} in ${roomName(room)}`);
-    }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+    }).catch(noAnswer);
   },
   discReset: () => saveSettings({ discover_order: [] }, T("Each look has its own order again")),
   lyrionBack: (v, t) => { const f = t.closest(".lyrion-frame").querySelector("iframe"); f.src = R("/lyrion-web/plugins/Extensions/settings/basic.html"); },
@@ -4372,7 +4382,7 @@ const ACT = {
       // the shelves as the server now has them (another version, if any, standing in), every page drawn again when next opened
       loadLibrary().then(() => { Array.from(A.views.keys()).forEach(h => { const view = A.views.get(h); if (view !== current) { view.el.remove(); A.views.delete(h); } }); back(); });
       toast(`${r.album} is out of your library` + (r.qobuz ? ` and out of your ${SVC()} favorites` : "") + (r.moved ? `; ${nn(r.moved, "file")} moved to the back of the cave (music-removed). Nothing's thrown away` : "") + (r.problems.length ? ` (${r.problems[0]})` : ""));
-    }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+    }).catch(noAnswer);
   },
   setLook: v => {
     device.set("look", v); applyDevice();
@@ -4419,7 +4429,7 @@ const ACT = {
     else body[what[0] === "album" ? "album_id" : "track_id"] = +what[1];
     closeSheet();
     api("/api/playlist-add", body).then(r => { if (r.error) return toast(T("{server} wouldn't add it", { server: SERVER() })); toast(body.name ? T("Added {n} to {name}", { n: nn(r.added, "track"), name: body.name }) : T("Added {n}", { n: nn(r.added, "track") })); forgetPlaylists(); })
-      .catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+      .catch(noAnswer);
   },
   playPlaylist: v => { const p = v.split(":"); inOrder().then(() => send(["playlistcontrol", "cmd:load", "playlist_id:" + p[0], "play_index:" + p[1]], T("Spinning the playlist"))); },
   plRemove: v => { const p = v.split(":"); api("/api/playlist-do", { what: "remove", playlist_id: plId(p[0]), index: +p[1] }).then(r => {
@@ -4445,11 +4455,11 @@ const ACT = {
       if (r.error && !r.playlist_id) return toast(T("{server} wouldn't make it", { server: SERVER() }));
       if (r.error) toast(T("There's one by that name already: here it is"));
       forgetPlaylists(); playlistsList().then(() => { location.hash = "#/playlist/" + r.playlist_id; });
-    }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+    }).catch(noAnswer);
   },
   saveQueue: () => {
     const name = (prompt(T("Save the queue as a playlist called:")) || "").trim(); if (!name) return;
-    api("/api/playlist-do", { what: "save", name: name, player: A.room }).then(() => { forgetPlaylists(); toast(`Saved as ${name}`); });
+    api("/api/playlist-do", { what: "save", name: name, player: A.room }).then(r => { if (r.error) return toast(T("Couldn't save the queue: {why}", { why: r.error })); forgetPlaylists(); toast(`Saved as ${name}`); }).catch(noAnswer);
   },
   trackDo: (v, t) => {
     const p = t.closest("[data-track]").dataset.track.split(":");
@@ -4471,18 +4481,18 @@ const ACT = {
       setTimeout(poll, 500);
     }).catch(() => toast(T("The server didn't answer")));
   },
-  radioToggle: () => setRadio(!A.radio[A.room]),
+  radioToggle: () => setRadio(!A.radio[A.room]).catch(() => {}),
   repeat: () => { const r = +(A.st && A.st["playlist repeat"]) || 0; send(["playlist", "repeat", r === 0 ? 2 : r === 2 ? 1 : 0], ["Repeat the one track", T("Repeat off"), "Repeat the queue"][r === 0 ? 2 : r === 2 ? 0 : 1]); },
   npTab: v => { A.npTab = v; store.set("sq-np-tab", v); drawNpSide(); },
   seekTo: v => send(["time", Math.max(0, +v - 0.3)]),
-  syncJoin: v => lms(A.room, ["sync", v]).then(() => { toast(`${roomName(v)} joins ${roomName(A.room)}`); setTimeout(openRooms, 500); }),
-  syncLeave: v => lms(v, ["sync", "-"]).then(() => { toast(`${roomName(v)} plays on its own again`); setTimeout(openRooms, 500); }),
+  syncJoin: v => lms(A.room, ["sync", v]).then(() => { toast(`${roomName(v)} joins ${roomName(A.room)}`); setTimeout(openRooms, 500); }).catch(noAnswer),
+  syncLeave: v => lms(v, ["sync", "-"]).then(() => { toast(`${roomName(v)} plays on its own again`); setTimeout(openRooms, 500); }).catch(noAnswer),
   moveTo: v => {
     toast(`Moving the music to ${roomName(v)}…`);
     api("/api/move", { from: A.room, to: v }).then(r => {
       if (r.error) return toast(r.error === "nothing to move" ? "Nothing is playing here" : T("{server} wouldn't move it", { server: SERVER() }));
       ACT.room(v); toast(`Now playing in ${roomName(v)}`);
-    }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+    }).catch(noAnswer);
   },
   room: v => { A.room = v; store.set("sq-room", v); closeSheet(); A.st = null; A.curKey = "\u0000"; poll(); loadView().then(() => { if (current && /^(albums|artists)$/.test(current.kind)) redraw(); });
     if (current && current.kind === "settings") { A.lmMenu = null; drawSettings(current.el); } }, // Player settings: the room now playing
@@ -4533,8 +4543,9 @@ A.radio = {};
 function readRadio(room) { return lms(room, ["playerpref", DSTM, "?"]).then(r => { const v = r._p2; A.radio[room] = v && v !== "0" ? v : ""; if (v && v !== "0") store.set("sq-dstm-" + room, v); return A.radio[room]; }); }
 function setRadio(on) {
   const room = A.room, v = on ? store.get("sq-dstm-" + room, "PLUGIN_LASTMIX_DSTM_ITEM") : 0;
-  A.radio[room] = on ? v : ""; paintRadio();
-  return lms(room, ["playerpref", DSTM, v]).then(() => toast(on ? `Radio on in ${roomName(room)}: when the queue ends, more like it follows` : `Radio off in ${roomName(room)}`));
+  const was = A.radio[room]; A.radio[room] = on ? v : ""; paintRadio();
+  return lms(room, ["playerpref", DSTM, v]).then(() => toast(on ? `Radio on in ${roomName(room)}: when the queue ends, more like it follows` : `Radio off in ${roomName(room)}`),
+    e => { A.radio[room] = was; paintRadio(); noAnswer(e); throw e; });
 }
 function paintRadio() { document.querySelectorAll(".radio-btn").forEach(b => b.classList.toggle("on", !!A.radio[A.room])); }
 // a radio from one track: it plays, and radio is turned on so more like it follows
@@ -4785,7 +4796,7 @@ function poll() {
     if (/[?&]np\b/.test(location.search) && !A.npOnce) { A.npOnce = true; openNp(); } // ?np opens straight onto Now Playing
     if (/[?&]rooms\b/.test(location.search) && !A.roomsOnce) { A.roomsOnce = true; openRooms(); } // ?rooms, onto the rooms
     A.misses = 0; offline(false);
-  }).catch(e => { if (seq !== A.pollSeq) return; if (++A.misses >= 3) offline(e && e.lyrion ? SERVER() + " isn't answering" : T("Soundsquatch isn't answering")); })
+  }).catch(e => { if (seq !== A.pollSeq) return; if (++A.misses >= 3) offline(e && e.lyrion ? (e.refused && e.said ? `${SERVER()}: ${e.said}` : SERVER() + " isn't answering") : T("Soundsquatch isn't answering")); })
     .then(() => { if (seq === A.pollSeq) pollT = setTimeout(poll, A.misses >= 3 ? 4000 : $("#np").hidden ? 1500 : 1000); });
 }
 A.misses = 0;
@@ -5364,7 +5375,7 @@ function openSignalPath() {
       ${isMA() ? `<div class="kicker sp-h">Volume leveling in ${esc(roomName(room))}</div><p class="plan-note">${T("Set in the room's own Music Assistant settings (its volume normalization):")} <a href="#/ma/player/${encodeURIComponent(room)}" data-close="1">${esc(roomName(room))}'s settings</a>.</p>` : `<div class="kicker sp-h">Volume leveling in ${esc(roomName(room))}</div>
       <div class="seg sp-seg">${LEVELS.map(l => `<button class="${l[0] === level ? "on" : ""}" data-act="levelSet" data-v="${l[0]}">${l[1]}</button>`).join("")}</div>
       <p class="plan-note">Evens out loudness from the ReplayGain tags in the music. Track: every song alike. Album: an album's own ups and downs kept. Smart: album when an album plays through, track otherwise. Music without the tags plays as it is${bridge ? T("; bridges may not apply it") : ""}.</p>`}`);
-  }).catch(() => toast(T("{server} didn't answer", { server: SERVER() })));
+  }).catch(noAnswer);
 }
 function paintNp() {
   if (ttLeads()) return;

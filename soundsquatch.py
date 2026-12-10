@@ -103,6 +103,8 @@ PICTURE_HOSTS = ("archive.org", "static.qobuz.com", "upload.wikimedia.org", "thu
                  "www.omnycontent.com",  # KEXP's session pictures
                  "i.scdn.co")  # 1001 Albums' covers (Spotify's)  # Last.fm's, as Music & Artist Information names them
 backend_ma.DIRECT_HOSTS.update(PICTURE_HOSTS)
+backend_ma.ID_FILE = os.path.join(DATA, "ma-songs.db")  # Music Assistant's songs' numbers, kept across restarts
+backend_ma.STORE = {"get": lambda k, d: kv_get(k, d), "set": lambda k, v: kv_set(k, v)}
 HERE_RATE = 320000 // 8  # Listen on this device: Lyrion's web stream, bytes a second (its MP3 is 320 kbps)
 HERE_LEAD = 3  # seconds of music the device may hold ahead of what it plays
 HERE_RCVBUF = 16384  # how much Lyrion may queue on this side: it pushes as far ahead as the connection lets it (2.4 MB,
@@ -918,11 +920,12 @@ def put_profile(name, data, complete):
 
 # ───────────────────────── Lyrion ─────────────────────────
 def rpc(player, *cmd, timeout=30):
-    if backend_ma.ON:
+    if backend_ma.ON:  # Music Assistant: a command it refused or never answered is raised, as Lyrion's not answering is
         got = backend_ma.lms(player, cmd)
         if got.get("_error"):
             note_error("music assistant: " + got["_error"])
-        return {k: v for k, v in got.items() if k != "_error"}
+            raise backend_ma.Trouble(got["_error"], got.get("_said") or "")
+        return got
     body = json.dumps({"id": 1, "method": "slim.request", "params": [player, [str(x) for x in cmd]]}).encode()
     req = urllib.request.Request(LMS + "/jsonrpc.js", body, {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -2437,7 +2440,7 @@ def recheck_namesakes():
     """Once, for the profiles kept before the service's artist was chosen among namesakes (lms_qobuz.whose): the sheet
     (story, photo, similar artists, records) of each name the service lists more than once is made again, the house's
     one (Placebo had the London band's story over Marc Moulin's records)."""
-    if kv_get("namesakes-checked") or not svc():
+    if kv_get("namesakes-checked-2") or not svc():  # -2: again once a namesake's similar artists were known for the first one's
         return
     while True:
         with lib_lock:
@@ -2455,7 +2458,8 @@ def recheck_namesakes():
                 continue
             new = part_qobuz(name)
             old = d["qobuz"]
-            if not new or (new.get("name"), new.get("photo"), new.get("bio")) == (old.get("name"), old.get("photo"), old.get("bio") if (d.get("lock") or {}).get("story") != "wiki" else ""):
+            look = lambda q, bio: (q.get("name"), q.get("photo"), bio, sorted(x.get("name") or "" for x in q.get("similar") or []))
+            if not new or look(new, new.get("bio")) == look(old, old.get("bio") if (d.get("lock") or {}).get("story") != "wiki" else ""):
                 continue
             d = dict(d)
             d.pop("qobuz", None)
@@ -2466,7 +2470,7 @@ def recheck_namesakes():
             note_error(f"namesakes {k}: {type(e).__name__}: {e}"[:200])
         time.sleep(0.5)
     payload["version"] += 1
-    kv_set("namesakes-checked", {"at": time.time(), "redone": redone})
+    kv_set("namesakes-checked-2", {"at": time.time(), "redone": redone})
     print(f"namesakes: {len(redone)} artist pages made again as the house's own: {', '.join(redone[:40])}", flush=True)
 
 
@@ -3435,8 +3439,6 @@ def artist_radio(req):
     artist, player = (req.get("artist") or "").strip(), req.get("player") or ""
     if not artist or not lms_qobuz.PLAYER.match(player):
         return {"error": "no artist or room"}
-    if backend_ma.ON:  # Music Assistant's radio, from this artist
-        return {"ok": True, "artist": artist, "kin": []} if backend_ma.radio(player, [artist]) else {"error": f"{artist} isn't in your library"}
     rng = random.Random()
     theirs = best_tracks(artist, 4, rng)
     if not theirs:
@@ -4221,7 +4223,9 @@ def afterwork_verdict(req):
 def keep_from_log(req):
     """A Qobuz album the log heard, added to the library (a Qobuz favourite), by one of its tracks."""
     url, player = req.get("url") or "", req.get("player") or PLAYER
-    if backend_ma.ON:  # a song from Music Assistant: its album added to its library
+    if backend_ma.ON and req.get("via") == "playing":  # the song playing: a favourite of its own (Your songs; a Spotify like), its album left as it is
+        return backend_ma.keep_song(url)
+    if backend_ma.ON:  # a song the log heard: its album added to Music Assistant's library
         out = backend_ma.SERVICE.keep_track(player, url)
         if out.get("result") == "added":
             joining(out.get("artist") or req.get("artist") or "", out.get("album") or req.get("album") or "", req.get("year"), out.get("cover") or req.get("cover"))
@@ -5444,15 +5448,23 @@ def playlists():
                 arts.append(art)
         if pl.get("builtin") and not int(got.get("count") or 0):
             continue  # Music Assistant's own mixes with nothing in them yet (its empty favourites lists): not the house's playlists
-        out.append({"id": pl["id"], "name": name, "count": int(got.get("count") or 0), "arts": arts[:4], "source": src, "can": playlist_can(pl, src)})
-    return {"playlists": sorted(out, key=lambda p: (bool(p["source"]), p["name"].lower()))}  # the server's own first, then the services' (played from here, changed only there)
+        out.append({"id": pl["id"], "name": name, "count": int(got.get("count") or 0), "arts": arts[:4], "source": src, "can": playlist_can(pl, src), "songs": bool(pl.get("songs"))})
+    # Your songs (Music Assistant's favourites and liked songs) first, the server's own next, then the services' (played from here, changed only there)
+    return {"playlists": sorted(out, key=lambda p: (not p.get("songs"), bool(p["source"]), p["name"].lower()))}
+
+
+def playlist_ref(v):
+    """A playlist's id as a page asks for it: the server's number, or Music Assistant's own names for its lists ("songs",
+    Your songs; "s…", a service's playlist)."""
+    v = str(v or "")
+    return int(v) if v.isdigit() else v if re.fullmatch(r"[a-z0-9]{1,40}", v) else 0
 
 
 def playlist(pid):
     got = rpc("", "playlists", "tracks", "0", "1000", f"playlist_id:{pid}", "tags:altdJKu")
     pl = next((p for p in rpc("", "playlists", "0", "500", "tags:u").get("playlists_loop") or [] if str(p.get("id")) == str(pid)), {})
     src, name = playlist_source(pl) if pl else ("", "")
-    return {"id": pid, "name": name, "source": src, "can": playlist_can(pl, src) if pl else [], "tracks": [{"id": t.get("id"), "title": t.get("title") or "", "artist": t.get("artist") or "", "album": t.get("album") or "", "duration": float(t.get("duration") or 0),
+    return {"id": pid, "name": name, "source": src, "can": playlist_can(pl, src) if pl else [], "songs": bool(pl.get("songs")), "tracks": [{"id": t.get("id"), "title": t.get("title") or "", "artist": t.get("artist") or "", "album": t.get("album") or "", "duration": float(t.get("duration") or 0),
                                    "art": t.get("artwork_track_id") or "", "remote_art": t.get("artwork_url") or "", "url": t.get("url") or ""} for t in got.get("playlisttracks_loop") or []]}
 
 
@@ -5690,13 +5702,6 @@ def start_station(req):
     random.shuffle(names)
     if st["dig"] is not None and not ids:
         return {"error": "nothing in your library fits its dig now"}
-    if backend_ma.ON:  # Music Assistant's radio, from the station's seeds (a few at a time, as Lyrion's start does)
-        if st["dig"] is not None:
-            with lib_lock:
-                by = {a[0]: a[2] for a in library["albums"]}
-            names = [n for n, _ in collections.Counter(by[i] for i in ids if i in by).most_common(5)]
-        got = backend_ma.radio(player, names[:5])
-        return {"ok": True, "station": st["name"], "seeds": names[:5]} if got else {"error": "none of its seed artists are in your library"}
     if st["dig"] is not None:
         pool = ["album:" + str(i) for i in ids]
         first = shelf_pick(pool, set(), STATION_TRACKS, ban_keys)
@@ -6058,16 +6063,18 @@ def radio_event(line):
         shelf_sessions.pop(player, None)  # something else put on: the station that stayed home is over
 
 
-def sweep_room(player):
+def sweep_room(player, radio=None):
     """Takes banned music, and excluded albums, out of a room's queue after what is playing, and skips one already
-    playing: only what the radio brought (or a station started with). Music put on by hand plays whole."""
+    playing: only what the radio brought (or a station started with). Music put on by hand plays whole. radio: the
+    radio's songs, where not radio_added's (Music Assistant: its autoplay's too)."""
+    radio = radio_added.get(player, ()) if radio is None else radio
     with db() as c:
         keys = {(k, kk) for k, kk in c.execute("select kind, k from bans")}
     exclude = [x.lower() for x in kv_get("exclude_albums", [])]
     st = rpc(player, "status", "0", "1000", "tags:atlu")
     cur = int(st.get("playlist_cur_index") or 0)
     gone = 0
-    out = lambda t: t.get("url") in radio_added.get(player, ()) and ((keys and banned(t, keys)) or any(x in (t.get("album") or "").lower() for x in exclude))
+    out = lambda t: t.get("url") in radio and ((keys and banned(t, keys)) or any(x in (t.get("album") or "").lower() for x in exclude))
     for t in reversed(st.get("playlist_loop") or []):
         i = int(t.get("playlist index") or 0)
         if i > cur and out(t):
@@ -6087,8 +6094,12 @@ def sweeper():
     while True:
         try:
             for p in rpc("", "players", "0", "50").get("players_loop") or []:
-                if p.get("connected") and p.get("isplaying") and radio_added.get(p["playerid"]):
-                    n = sweep_room(p["playerid"])
+                if not (p.get("connected") and p.get("isplaying")):
+                    continue
+                # Music Assistant marks nothing as its autoplay's: what Soundsquatch didn't put there, in a room with it on
+                radio = set(radio_added.get(p["playerid"], ())) | (backend_ma.autoplay_uris(p["playerid"]) if backend_ma.ON else set())
+                if radio:
+                    n = sweep_room(p["playerid"], radio)
                     if n:
                         crawl_state["swept"] = crawl_state.get("swept", 0) + n
         except Exception as e:
@@ -8213,7 +8224,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/playlists":
                 return self.reply(playlists())
             if url.path == "/api/playlist":
-                return self.reply(playlist(int(qs.get("id", "0"))))
+                return self.reply(playlist(playlist_ref(qs.get("id", "0"))))
             if url.path == "/api/share":
                 return self.reply(share_link(int(qs.get("album_id", "0"))))
             if url.path == "/api/focuses":
@@ -8285,7 +8296,10 @@ class Handler(BaseHTTPRequestHandler):
                     q = json.loads(body or b"{}").get("params") or ["", []]
                 except ValueError:
                     q = ["", []]
-                got = rpc(q[0] or "", *(q[1] if len(q) > 1 else []))
+                try:
+                    got = rpc(q[0] or "", *(q[1] if len(q) > 1 else []))
+                except backend_ma.Trouble as e:  # the app is told: Music Assistant's reason, or that it isn't answering
+                    return self.reply({"error": str(e)[:200], "said": e.said, "refused": bool(e.said)}, status=502)
                 return self.reply({"id": 1, "result": got}, extra={"X-Shelves": library.get("etag") or ""})
             return self.pass_to_lms("POST", body)
         guarded = {"/api/ma/config/save", "/api/ma/config/action", "/api/settings", "/api/import", "/api/album-genres", "/api/track-title", "/api/art", "/api/remove", "/api/restore", "/api/artist-photo",
