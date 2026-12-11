@@ -1677,6 +1677,19 @@ def _follow():
         FOLLOW["on"] = False
 
 
+def first_dates(artist, copies_of, added, first_added):
+    """When each copy of one album first joined the shelves: {id: date}. copies_of: [(id, title, quality, source)].
+    The earliest date ever seen is kept by name and source (a service's re-import moves Lyrion's dates on). Two copies of
+    one name from one source (a FLAC bought beside the old MP3) aren't one: the copy Lyrion has had longest keeps the
+    name's date, each later one is known by its quality too and keeps its own (the new Tortoise took the MP3's 2019)."""
+    out, seen = {}, set()
+    for i, title, quality, source in sorted(copies_of, key=lambda c: added.get(str(c[0]), 0) or float("inf")):
+        k = copies(artist, title) + "|" + source
+        out[i] = first_added(k if k not in seen else k + "|" + (quality or ""), added.get(str(i), 0))
+        seen.add(k)
+    return out
+
+
 def load_library(force=False):
     """The shelves, as the Music page has them: one album a title (its best copy), newest first, with the house's genres."""
     if backend_ma.ON:
@@ -1741,9 +1754,10 @@ def load_library(force=False):
         src = lambda i: "vinyl" if str(i) in captured else streamed[str(i)] if str(i) in streamed else "local"
         e.append(src(e[0]))  # [9] where it plays from: the shelves, Qobuz, or the turntable's own recording
         k = keys[e[0]]  # [10] its other versions: [id, title, quality, year, art, source], best first
-        e.append([[v[0], v[1], v[6], v[3], v[4], src(v[0]), first_added(copies(e[2], v[1]) + "|" + src(v[0]), added.get(str(v[0]), 0))]
-                  for _, v in sorted(versions.get(k, []), key=lambda x: x[0], reverse=True) if v[0] != e[0]])
-        own = first_added(copies(e[2], e[1]) + "|" + e[9], added.get(str(e[0]), 0))
+        others = [v for _, v in sorted(versions.get(k, []), key=lambda x: x[0], reverse=True) if v[0] != e[0]]
+        dates = first_dates(e[2], [(e[0], e[1], e[6], e[9])] + [(v[0], v[1], v[6], src(v[0])) for v in others], added, first_added)
+        e.append([[v[0], v[1], v[6], v[3], v[4], src(v[0]), dates[v[0]]] for v in others])
+        own = dates[e[0]]
         e.append(max([own] + [v[6] for v in e[10]]))  # [11] when it (or a version of it) first joined the shelves
     if fresh:
         kv_set("first_added", firsts)
