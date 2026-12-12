@@ -313,6 +313,25 @@ def top_songs(name, player, n=3):
     return out
 
 
+def songs(term, player, n=20):
+    """Songs a search finds on Qobuz (the search's third section, 0.0.2), one of each title by each artist, none it
+    won't stream (marked *): [{title, artist, album, url, cover}]. A song's name is "Title by Artist from Album"."""
+    out, seen = [], set()
+    for x in rpc(player, "qobuz", "items", "0", "50", "item_id:0.0.2", f"search:{term}", "want_url:1").get("loop_loop") or []:
+        nm, url = (x.get("name") or "").strip(), x.get("url") or ""
+        m = re.match(r"(.+) by (.+?) from (.+)$", nm)
+        if not url or not m or nm.startswith("*"):
+            continue
+        k = plain(re.sub(r"\s+-\s+.*$", "", re.sub(r"\s*[(\[].*?[)\]]", "", m.group(1)))) + "|" + plain(m.group(2))  # "Song (2004 Remaster)" is Song
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append({"title": m.group(1).strip(), "artist": m.group(2).strip(), "album": m.group(3).strip(), "url": url, "cover": cover(x.get("image") or "")})
+        if len(out) >= n:
+            break
+    return out
+
+
 def cover(img):
     """The cover's own address on Qobuz, out of Lyrion's image proxy, so it loads wherever the page is read."""
     m = re.match(r"^/imageproxy/([^/]+)/", img)

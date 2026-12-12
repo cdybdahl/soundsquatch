@@ -59,6 +59,9 @@ class Qobuz:
     def top_songs(self, name, player):
         return lms_qobuz.top_songs(name, player)
 
+    def songs(self, term, player):
+        return lms_qobuz.songs(term, player)
+
     def act(self, req, player):
         term = (req.get("term") or "").strip()[:120]
         qid = lms_qobuz.album_id(req.get("cover")) or (req["qid"] if re.fullmatch(r"[A-Za-z0-9]{1,40}", str(req.get("qid") or "")) else None)
@@ -161,7 +164,7 @@ class Tidal:
     (its songs), tidal_action add|remove type:album id:N (a favourite, which the plugin's library import brings onto
     the shelves). Tracks it streams are tidal://ID.flc (or .mp4)."""
     key, label, scheme = "tidal", "TIDAL", "tidal"
-    SEARCH, S_ARTISTS, S_ALBUMS = 7, 2, 3  # the places of Search and its Artists and Albums (plugin 1.10)
+    SEARCH, S_ARTISTS, S_ALBUMS, S_SONGS = 7, 2, 3, 4  # the places of Search and its Artists, Albums and Songs (plugin 1.10)
 
     def available(self, can, player=""):
         return can("tidal_browse", "items") and signed_in("tidal", player)
@@ -196,6 +199,21 @@ class Tidal:
 
     def _albums(self, term, player):
         return [x for x in self._items(player, f"{self.SEARCH}.{self.S_ALBUMS}", term, 60) if self._album_id(x)]
+
+    def songs(self, term, player, n=20):
+        """Songs a search finds (Search's Songs: "Title\nArtist", no album): [{title, artist, album, url, cover}]."""
+        out, seen = [], set()
+        for x in self._items(player, f"{self.SEARCH}.{self.S_SONGS}", term, 50):
+            url = str((x.get("presetParams") or {}).get("favorites_url") or "")
+            artist, title = self._name(x)
+            k = plain(re.sub(r"\s*[(\[].*?[)\]]", "", title)) + "|" + plain(artist)
+            if not url.startswith("tidal://") or ":" in url[8:] or not title or k in seen:
+                continue
+            seen.add(k)
+            out.append({"title": title, "artist": artist, "album": "", "url": url, "cover": self._cover(x)})
+            if len(out) >= n:
+                break
+        return out
 
     def search(self, term, player):
         return [self._name(x) + (self._cover(x),) for x in self._albums(term, player)]

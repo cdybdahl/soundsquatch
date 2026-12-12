@@ -1343,7 +1343,7 @@ function topSongs(name, mag) {
 }
 const topArt = t => { const a = t.mine && A.byId.get(t.album_id); return a ? cover(a[4], 150) : t.cover ? pic(t.cover, 160) : ""; }; // the shelves' cover for the house's own copy
 const topRows = (k, songs) => songs.map((t, i) => `<div class="ts" data-act="topPlay" data-v="${esc(k)}:${i}">${topArt(t) ? `<img loading="lazy" src="${esc(topArt(t))}" alt="">` : `<span class="noart"></span>`}
-  <span class="ts-w"><b>${esc(t.title)}</b><em>${esc(t.album)}${t.mine ? T(" &middot; in your library") : ""}</em></span><button class="trk-more" data-act="topMenu" data-v="${esc(k)}:${i}" aria-label="${T("More")}">${icon("more")}</button></div>`).join("");
+  <span class="ts-w"><b>${esc(t.title)}</b><em>${esc([t.artist, t.album].filter(Boolean).join(" \u00b7 "))}${t.mine ? T(" &middot; in your library") : ""}</em></span><button class="trk-more" data-act="topMenu" data-v="${esc(k)}:${i}" aria-label="${T("More")}">${icon("more")}</button></div>`).join("");
 function fillTop(k) {
   const songs = topKept.get(k) || [];
   document.querySelectorAll(".top-songs").forEach(box => {
@@ -1352,6 +1352,7 @@ function fillTop(k) {
     const g = box.querySelector(".gather"); if (g) g.outerHTML = topRows(k, songs);
   });
 }
+const songKey = (title, artist) => norm(String(title || "").replace(/\s*[(\[].*?[)\]]/g, "")) + "|" + norm(artist || ""); // "Song (2004 Remaster)" is Song
 const topSong = v => { const at = v.lastIndexOf(":"), k = v.slice(0, at), songs = topKept.get(k) || []; return [songs[+v.slice(at + 1)], k]; };
 function card1001(x) {
   const open = x.album_id ? albumHref(x.album_id) : awayHref(x.artist, x.album, x.image);
@@ -3405,7 +3406,7 @@ function runSearch(el, q) {
   const parts = {
     artists: artists.length ? section(T("In your library"), T("Artists"), shelf(artists.map(a => face(a[0], a[3], a[2] + (a[2] === 1 ? " album" : " albums"))))) : "",
     albums: albums.length ? section(T("In your library"), T("Albums"), `<div class="grid">${albums.map(a => albumCard(a)).join("")}</div>`) : "",
-    songs: `<div id="s-tracks"></div>`,
+    songs: `<div id="s-tracks"></div><div id="s-qsongs"></div>`,
     shows: (shows.length ? section(T("From the Internet Archive"), T("Live shows"), shelf(shows.map(x => archCard(x)))) : "") + `<div id="s-archive"></div>`,
     genres: genres.length ? section(T("The bins"), T("Genres"), `<div class="gpicks">${genres.map(g => `<a class="gpick" href="#/genre/${encodeURIComponent(g[0])}">${esc(g[0])} <span class="dim">${g[1]}</span></a>`).join("")}</div>`) : "",
     lists: lists.length ? section(T("Yours"), T("Playlists"), `<div class="gpicks">${lists.map(p => `<a class="gpick" href="#/playlist/${p.id}">${esc(p.name)}</a>`).join("")}</div>`) : ""
@@ -3418,7 +3419,7 @@ function runSearch(el, q) {
   // offer the nearest names on the shelves instead of a blank page
   const local = artists.length + albums.length + shows.length + genres.length + lists.length, asksQobuz = n.length >= 3 && streams();
   const asksArchive = n.length >= 3 && on("features", "archive");
-  const tally = { found: local, waiting: 1 + asksQobuz + asksArchive, qobuz: 0 };
+  const tally = { found: local, waiting: 1 + 2 * asksQobuz + asksArchive, qobuz: 0 }, libSongs = new Set();
   const settle = (found, fromQobuz) => {
     if (lastQ !== q) return;
     tally.found += found; tally.waiting--; if (fromQobuz) tally.qobuz += found;
@@ -3434,6 +3435,7 @@ function runSearch(el, q) {
     // of its other versions) is the one shown
     const other = x => { const a = A.byId && A.byId.get(+x.album_id); return a && a[12] ? 1 : 0; }, said = new Set();
     const t = (r.titles_loop || []).slice().sort((x, y) => other(x) - other(y)).filter(x => { const k = norm(x.title) + "|" + norm(x.artist) + "|" + plain(bare(x.album || "")); return !said.has(k) && said.add(k); });
+    t.forEach(x => libSongs.add(songKey(x.title, x.artist)));
     const b = $("#s-tracks", el);
     settle(lastQ === q ? t.length : 0);
     if (!b || lastQ !== q || !t.length) return;
@@ -3452,6 +3454,15 @@ function runSearch(el, q) {
       b.innerHTML = (people.length ? section(T("Beyond your library"), `Artists on ${SVC()}`, shelf(people.map(x => face(x.name, x.image, `on ${SVC()}`)))) : "")
         + (rel.length ? section(people.length ? "" : T("Beyond your library"), `Records on ${SVC()}`, shelf(rel.map(x => qCard({ artist: x.artist, album: x.album, cover: x.cover, i: x.i, term: q })))) : "");
     }).catch(() => { b.innerHTML = ""; settle(0, true); });
+    // songs by that name on the service: the same rows and menu as an artist's best-known songs; one already in the
+    // library's songs above, or banned, left out
+    const sb = $("#s-qsongs", el);
+    if (sb) api("/api/qobuz", { action: "songs", term: q, player: A.room }).then(r => {
+      if (lastQ !== q) return;
+      const k = "?" + n, songs = (r.songs || []).filter(x => !libSongs.has(songKey(x.title, x.artist)) && !isBanned(x.artist)).slice(0, 12);
+      topKept.set(k, songs); settle(songs.length, true);
+      sb.innerHTML = songs.length ? section(T("Beyond your library"), `Songs on ${SVC()}`, `<div class="top-songs found-songs" data-k="${esc(k)}" data-name="">${topRows(k, songs)}</div>`) : "";
+    }).catch(() => { sb.innerHTML = ""; settle(0, true); });
   }, 700);
   // people and labels by name (a producer, a drummer, a label): MusicBrainz, a little after the typing stops
   // MusicBrainz busy (it often is): what it did find, and Look again
@@ -3721,15 +3732,15 @@ const ACT = {
   },
   topPlay: v => { const s = topSong(v)[0]; if (s) ACT.topDo("play", null, v); },
   topMenu: v => {
-    const s = topSong(v)[0], box = document.querySelector(`.top-songs[data-k="${CSS.escape(topSong(v)[1])}"]`), who = box ? box.dataset.name : ""; if (!s) return;
+    const s = topSong(v)[0], box = document.querySelector(`.top-songs[data-k="${CSS.escape(topSong(v)[1])}"]`), who = s && s.artist || (box ? box.dataset.name : ""); if (!s) return;
     const b = (val, ic, words, ghost) => `<button class="btn${ghost ? " ghost" : ""}" data-act="topDo" data-v="${val}">${icon(ic)} ${words}</button>`;
     openSheet(`<div data-top="${esc(v)}"><div class="kicker">${esc(who)}</div><h3>${esc(s.title)}</h3><div class="dim">${esc(s.album)}${s.mine ? T(" &middot; in your library") : ""}</div>
-      <div class="acts col">${b("play", "play", T("Spin it"))}${b("next", "next_up", T("Spin it next"), 1)}${b("queue", "queue", T("Add to the queue"), 1)}${b("playlist", "list", T("Add to a playlist"), 1)}${b("album", "disc", T("Go to the album"), 1)}
+      <div class="acts col">${b("play", "play", T("Spin it"))}${b("next", "next_up", T("Spin it next"), 1)}${b("queue", "queue", T("Add to the queue"), 1)}${b("playlist", "list", T("Add to a playlist"), 1)}${s.album ? b("album", "disc", T("Go to the album"), 1) : ""}
       <button class="btn ghost" data-act="banDo" data-v="track" data-artist="${esc(who)}" data-title="${esc(s.title)}">${icon("ban")} ${T("Ban this track")}</button></div></div>`);
   },
   topDo: (v, t, at) => {
     const ref = typeof at === "string" ? at : t.closest("[data-top]").dataset.top, got = topSong(ref), s = got[0]; if (!s) return;
-    const box = document.querySelector(`.top-songs[data-k="${CSS.escape(got[1])}"]`), who = box ? box.dataset.name : "";
+    const box = document.querySelector(`.top-songs[data-k="${CSS.escape(got[1])}"]`), who = s.artist || (box ? box.dataset.name : "");
     if (v === "playlist") { A.plUrls = [s.url]; return openPlaylistPicker("urls"); }
     closeSheet();
     if (v === "album") { location.hash = s.mine && A.byId.has(s.album_id) ? albumHref(s.album_id) : awayHref(who, s.album, s.cover); return; }

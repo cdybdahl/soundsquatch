@@ -4079,8 +4079,12 @@ def qobuz(req):
         return {"error": "no such player or nothing to ask"}
     if not svc():
         return {"error": "Lyrion has no streaming plugin", "releases": [], "artists": []}
-    if action not in ("search", "play", "queue", "keep", "aplay", "aqueue", "akeep"):
+    if action not in ("search", "songs", "play", "queue", "keep", "aplay", "aqueue", "akeep"):
         return {"error": "unknown action"}
+    if action == "songs":  # songs by name on the service, the banned left out: [{title, artist, album, url, cover}]
+        with db() as c:
+            keys = {(k, kk) for k, kk in c.execute("select kind, k from bans")}
+        return {"songs": [x for x in svc().songs(term, player) if not (keys and banned({"artist": x["artist"], "title": x["title"]}, keys))]}
     out = svc().act(dict(req, term=term), player)
     if action in ("keep", "akeep") and out.get("result") == "added":  # on the shelves now, not after Lyrion's scan
         joining(out.get("artist") or "", out.get("album") or "", req.get("year"), req.get("cover"))

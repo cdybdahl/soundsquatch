@@ -972,6 +972,22 @@ class Service:
     def _row(a):
         return ((a.get("artists") or [{}])[0].get("name", ""), a.get("name") or "", picture(a))
 
+    def songs(self, term, player="", n=20):
+        """Songs a search finds on the streaming services (the library's are found by Lyrion's own song search, as on
+        Lyrion), one of each title by each artist: [{title, artist, album, url, cover}], the url Music Assistant's own."""
+        got = client().call("music/search", search_query=term, media_types=["track"], limit=50) or {}
+        out, seen = [], set()
+        for t in got.get("tracks") or []:
+            artist = ", ".join(a.get("name") or "" for a in t.get("artists") or [] if a.get("name"))
+            k = _norm(re.sub(r"\s*[(\[].*?[)\]]", "", t.get("name") or "")) + "|" + _norm(artist)
+            if t.get("provider") == "library" or not t.get("uri") or t.get("is_playable") is False or k in seen:
+                continue
+            seen.add(k)
+            out.append({"title": t.get("name") or "", "artist": artist, "album": (t.get("album") or {}).get("name") or "", "url": t["uri"], "cover": picture(t) or picture(t.get("album") or {})})
+            if len(out) >= n:
+                break
+        return out
+
     def search(self, term, player=""):
         return [self._row(a) for a in self._albums(term)]
 
