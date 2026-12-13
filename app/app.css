@@ -1983,3 +1983,6 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 /* the Stations page: the cards as a grid, the note above them */
 .st-grid { padding: 0 var(--gut); }
 .st-page-note { padding: 0 var(--gut); }
+/* History: each song's ⋯ (spin it again, a station, ban, less often) */
+.hist-more { flex: none; width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 16px; order: 9; }
+.hist-more .ic { width: 16px; height: 16px; }

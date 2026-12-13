@@ -4177,7 +4177,8 @@ def history(days):
         a = by_copy.get(copies(artist or "", album or ""))
         out.append({"t": round(started), "room": room or "", "title": title or "", "artist": artist or "", "album": album or "", "outcome": outcome or "",
                     "played": round(played or 0), "duration": round(duration or 0), "who": who or "", "library": lib, "album_id": a[0] if a else None, "art": a[4] if a else "",
-                    "url": url if streaming.by_url(url) and not a else ""})  # a Qobuz album not on the shelves: keepable
+                    "url": url if streaming.by_url(url) and not a else "",  # a Qobuz album not on the shelves: keepable
+                    "src": url or ""})  # the song itself, to spin again from History
     return {"plays": out}
 
 
