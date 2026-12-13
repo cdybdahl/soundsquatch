@@ -169,6 +169,7 @@ const ICONS = {
   headphones: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',
   speaker: '<rect x="6" y="3" width="12" height="18" rx="2"/><circle cx="12" cy="14" r="3.2"/><circle cx="12" cy="7" r="1"/>',
   down: '<path d="M6 9l6 6 6-6"/>',
+  up: '<path d="M6 15l6-6 6 6"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   dice: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="15" r="1.2" fill="currentColor"/><circle cx="15" cy="9" r="1.2" fill="currentColor"/><circle cx="9" cy="15" r="1.2" fill="currentColor"/>',
@@ -2109,14 +2110,81 @@ function openStation(k) {
         : T("Only songs from the {n} albums that match its dig, worked out again each time it starts.", { n: n.toLocaleString(LOCALE) }))
       : st.beyond ? T("Three of its seed artists, nine of their tracks, then autoplay picks similar music.") : T("Only its seed artists and similar artists from your library.")}</p>
     ${toggle("stationBeyond", st.key, st.beyond, T("Beyond your library"), T("on, autoplay can bring in music you don't own; off, only what's in your library"))}
+    ${apOn() && !st.dig && st.beyond && st.seeds.length ? `<div class="acts col"><button class="btn ghost" data-act="stationPreview" data-v="${esc(st.key)}">${icon("list")} ${T("What it would play")}</button></div>` : ""}
     <div class="acts col">${can ? `<button class="btn" data-act="stationGo" data-v="${esc(st.key)}">${icon("radio")} ${T("Spin it in {room}", { room: esc(roomName(A.room)) })}</button>` : st.dig ? `<p class="dim">${T("Nothing in your library fits its dig now.")}</p>` : `<p class="dim">${T("Add a seed artist or two to spin it.")}</p>`}</div>
     ${st.dig ? "" : `<div class="kicker seeds-h">${T("Seed artists")} <span class="count-inline">${st.seeds.length}</span></div>
+    ${apOn() && st.seeds.length < 3 ? `<p class="plan-note">${T("Add three or more artists who set the mood. Then What it would play shows what autoplay brings in, before anything plays.")}</p>` : ""}
     <div class="seeds">${st.seeds.map(n => `<span class="seed"><a href="${artistHref(n)}" data-act="closeSheet">${esc(n)}</a><button data-act="seedRemove" data-v="${esc(n)}" aria-label="Take ${esc(n)} off">${icon("close")}</button></span>`).join("")}</div>
     <div class="seed-add"><input id="seed-in" list="seed-list" placeholder="${T("Add an artist from your library")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
       <datalist id="seed-list">${A.artists.map(a => `<option value="${esc(a[0])}">`).join("")}</datalist><button class="pill" data-act="seedAdd">${T("Add")}</button></div>`}
     <div class="station-foot"><button class="pill" data-act="stationRename">${T("Rename")}</button><button class="pill danger" data-act="stationDelete">${T("Delete the station")}</button></div></div>`);
   const input = $("#seed-in"); if (input) input.addEventListener("keydown", e => { if (e.key === "Enter") ACT.seedAdd(); });
 }
+/* ───────────────────────── autoplay: Soundsquatch's own radio ─────────────────────────
+   In place of Lyrion's Don't Stop the Music with LastMix (dead since Last.fm's API went Pro-only), where the server has
+   it on (SOUNDSQUATCH_AUTOPLAY=1, a trial at the house first). Its settings (Settings, Autoplay), Less often / More
+   often, why each song the radio added came (Up next), and a station's preview: what it would play, played nowhere. */
+const apOn = () => !!(A.cfg && A.cfg.autoplay && A.cfg.autoplay.on);
+const apSeg = (k, cur, opts, act) => `<span class="seg">${opts.map(o => `<button class="${cur === o[0] ? "on" : ""}" data-act="${act || "apSet"}" data-v="${k}:${o[0]}">${o[1]}</button>`).join("")}</span>`;
+const apRow = (label, note, ctl) => `<div class="set-row ap-row"><span><b>${label}</b><em>${note}</em></span>${ctl}</div>`;
+const AP_OUTSIDE = [[0, T("None")], [20, T("A few")], [35, T("Some")], [60, T("Lots")]], AP_AGREE = [[3, T("Close")], [2, T("Balanced")], [1, T("Wander")]];
+function apSettings(c) {
+  const a = c.autoplay || {};
+  return section(T("For every device in the house"), T("Autoplay"), `<p class="plan-note">${T("What plays when a station reaches beyond your library, or a room's queue runs out with its radio on: artists like the seeds, from your library and beyond it. Banned music never plays.")}</p>
+    ${apRow(T("Beyond your library"), T("how many songs come from music you don't own"), apSeg("outside", a.outside, AP_OUTSIDE))}
+    ${apRow(T("How close to the seeds"), T("how many seeds must agree on an artist from beyond your library"), apSeg("agree", a.agree, AP_AGREE))}
+    ${toggle("apToggle", "deep", a.deep, T("Deeper cuts"), T("an artist new to you starts past their best-known songs"))}
+    <div class="kicker ban-h">${T("Where likenesses come from")}</div>
+    ${toggle("apToggle", "lb", a.lb, "ListenBrainz", T("similar artists from its listeners' sessions: only a lookup, nothing of yours is sent"))}
+    ${toggle("apToggle", "qobuz", a.qobuz, T("The streaming service"), T("its own similar artists"))}
+    ${toggle("apToggle", "members", a.members, T("Members' other bands"), T("from MusicBrainz"))}
+    ${toggle("apToggle", "history", a.history, T("What the house plays"), T("artists played often come up a little more"))}
+    <div class="kicker ban-h">${T("Repeats")}</div>
+    ${apRow(T("The same song"), T("once it's played through, it rests"), apSeg("rest_days", a.rest_days, [[7, T("A week")], [14, T("Two weeks")], [30, T("A month")], [60, T("Two months")]]))}
+    ${apRow(T("The same artist"), T("songs in between"), apSeg("spacing", a.spacing, [[4, "4"], [8, "8"], [12, "12"]]))}
+    ${apRow(T("One artist in a day"), T("at most, in one room"), apSeg("day_cap", a.day_cap, [[2, "2"], [4, "4"], [6, "6"]]))}
+    ${toggle("apToggle", "xmas", a.xmas, T("Christmas music only in December"), "")}
+    <p class="plan-note">${T("An early skip (under 45 seconds) makes a song less likely, and its artist a little; it counts for less as the months pass. Several skips inside a minute don't count: that's someone running through the queue.")}</p>
+    <div id="set-leans"></div>`);
+}
+// Less often / More often, listed under Autoplay's settings, each to undo
+function drawLeans(el) {
+  if (!apOn()) return;
+  api("/api/autoplay").then(r => {
+    const box = $("#set-leans", el); if (!box) return;
+    A.apWhy = r.why || {};
+    const row = l => `<span class="ban"><span>${icon(l.way === "less" ? "down" : "up")} ${esc(l.label)}</span><button data-act="leanUndo" data-kind="${l.kind}" data-artist="${esc(l.label)}" data-v="${esc(l.key)}" aria-label="${T("As before")}">${icon("close")}</button></span>`;
+    const less = (r.leans || []).filter(l => l.way === "less"), more = (r.leans || []).filter(l => l.way === "more");
+    box.innerHTML = `<div class="kicker ban-h">${T("Less often")} <span class="count-inline">${less.length}</span></div>${less.length ? `<div class="bans">${less.map(row).join("")}</div>` : `<p class="dim">${T("None yet: from Now Playing, a song's menu or an artist's Ban.")}</p>`}
+      ${more.length ? `<div class="kicker ban-h">${T("More often")} <span class="count-inline">${more.length}</span></div><div class="bans">${more.map(row).join("")}</div>` : ""}`;
+  }).catch(() => {});
+}
+// the buttons for an artist, or a song: less often, more often (or as before), beside Ban
+const leanRows = (artist, title) => apOn() ? `<button class="btn ghost" data-act="leanDo" data-v="less" data-kind="${title ? "track" : "artist"}" data-artist="${esc(artist)}" data-title="${esc(title || "")}">${icon("down")} ${title ? T("Less often: this song") : T("Less often")}</button>
+  <button class="btn ghost" data-act="leanDo" data-v="more" data-kind="${title ? "track" : "artist"}" data-artist="${esc(artist)}" data-title="${esc(title || "")}">${icon("up")} ${title ? T("More often: this song") : T("More often")}</button>` : "";
+// a station's autoplay as it would go now: the artists new to you and from your library, with why, and songs it might
+// pick; How far and How close tried here without changing the house's settings
+function stationPreview(k, over, tries) {
+  const st = (A.stations && A.stations.stations || []).find(x => x.key === k); if (!st) return;
+  over = over || {}; const a = Object.assign({}, A.cfg.autoplay || {}, over);
+  const head = `<div data-preview="${esc(k)}"><div class="kicker">${T("What it would play")}</div><h3>${esc(st.name)}</h3>
+    ${apRow(T("Beyond your library"), "", apSeg("outside", a.outside, AP_OUTSIDE, "apTry"))}${apRow(T("How close to the seeds"), "", apSeg("agree", a.agree, AP_AGREE, "apTry"))}`;
+  if (!tries) openSheet(head + gathering("", T("Squatch is listening for likenesses")) + `</div>`);
+  api("/api/autoplay/preview", { key: k, opts: over, n: 14 }).then(r => {
+    const box = $("#sheet [data-preview]"); if (!box || box.dataset.preview !== k) return;
+    if (r.error) { box.innerHTML = head + `<p class="dim">${esc(r.error)}</p></div>`; return; }
+    const art = x => `<span class="ap-art"><a href="${artistHref(x.name)}" data-act="closeSheet"><b>${esc(x.name)}</b></a><em>${x.why.length ? T("like {who}", { who: esc(x.why.slice(0, 2).join(T(" and "))) }) + (x.agree > 2 ? T(" and {n} more", { n: x.agree - 2 }) : "") : ""}</em><button class="pill" data-act="artistBan" data-v="${esc(x.name)}" aria-label="${T("Ban, less often, more often")}">${icon("more")}</button></span>`;
+    const beyond = r.artists.filter(x => !x.mine && !x.seed).slice(0, 14), mine = r.artists.filter(x => x.mine && !x.seed).slice(0, 10);
+    box.innerHTML = head + `${r.pending ? `<p class="plan-note">${T("Still fetching likenesses for {n} of its seeds: this fills in over the next minute.", { n: r.pending })}</p>` : ""}
+      ${a.outside ? `<div class="kicker ban-h">${T("New to you")}</div><div class="ap-arts">${beyond.map(art).join("") || `<p class="dim">${T("None yet.")}</p>`}</div>` : ""}
+      <div class="kicker ban-h">${T("From your library")}</div><div class="ap-arts">${mine.map(art).join("") || `<p class="dim">${T("None yet.")}</p>`}</div>
+      <div class="kicker ban-h">${T("Songs it might pick")}</div><div class="ap-songs">${r.songs.map(x => `<div class="ap-song"><b>${esc(x.title)}</b><em>${esc(x.artist)}${x.outside ? ` &middot; <span class="ap-new">${T("new to you")}</span>` : ""}</em><i>${esc(x.why)}</i></div>`).join("") || `<p class="dim">${T("Nothing yet.")}</p>`}</div>
+      <div class="acts col"><button class="btn" data-act="stationGo" data-v="${esc(k)}">${icon("radio")} ${T("Spin it in {room}", { room: esc(roomName(A.room)) })}</button><button class="btn ghost" data-act="apAgain" data-v="${esc(k)}">${T("Another look")}</button><button class="btn ghost" data-act="stationSheet" data-v="${esc(k)}">${T("Back to the station")}</button></div></div>`;
+    box.apOver = over;
+    if (r.pending && (tries || 0) < 6) setTimeout(() => { const b = $("#sheet [data-preview]"); if (b && b.dataset.preview === k) stationPreview(k, over, (tries || 0) + 1); }, 10000);
+  }).catch(() => { const box = $("#sheet [data-preview]"); if (box) box.innerHTML = head + `<p class="dim">${T("The server didn't answer.")}</p></div>`; });
+}
+
 // an artist among a station's seeds, anywhere: the + is lit
 const isSeed = name => !!(A.stations && name && A.stations.stations.some(st => st.seeds.some(x => norm(x) === norm(name))));
 function seedSheet(name) {
@@ -2740,8 +2808,8 @@ function scrobbleRow(c) {
     <div class="acts"><button class="btn" data-act="scrobbleSave">${T("Save and send")}</button></div></div>`;
 }
 // Settings in four tabs, the one last used kept on each device; a new version is announced above them all
-const SET_TABS = [["device", T("This device")], ["discover", T("Discover")], ["house", T("House")], ["lyrion", T("Lyrion")], ["ma", T("Music Assistant")], ["help", T("Help")]];
-const setTabShown = t => t === "lyrion" ? !isMA() : t === "ma" ? isMA() : true; // the music server's own tab: whichever it is
+const SET_TABS = [["device", T("This device")], ["discover", T("Discover")], ["autoplay", T("Autoplay")], ["house", T("House")], ["lyrion", T("Lyrion")], ["ma", T("Music Assistant")], ["help", T("Help")]];
+const setTabShown = t => t === "lyrion" ? !isMA() : t === "ma" ? isMA() : t === "autoplay" ? apOn() : true; // the music server's own tab: whichever it is
 // Lyrion's own settings pages in a frame as tall as the page in it, so the whole page scrolls as one: they come through
 // Soundsquatch's address (Handler.lyrion_web), so their height can be read, and kept as they change
 function fitFrame(f) {
@@ -2793,6 +2861,7 @@ function drawSettings(el) {
     ${inTab("house", section(T("For every device in the house"), T("Rooms"), rooms.map(p => { const r = c.rooms[p.playerid] || {};
         return `<div class="set-row"><span><b>${esc(roomName(p.playerid))}</b><em>${r.name ? esc(p.name) + " in " + SERVER() : T("as {server} names it", { server: SERVER() })}${r.fixed ? T(" &middot; volume set on the device") : ""}</em></span><button class="pill" data-act="roomEdit" data-v="${p.playerid}">${T("Change")}</button></div>`; }).join("") || `<p class="dim">${T("No players are connected to Lyrion.")}</p>`))}
     ${inTab("discover", section(T("For every device in the house"), T("Discover"), discList(c)))}
+    ${apOn() ? inTab("autoplay", apSettings(c)) : ""}
     ${inTab("house", `<div id="set-bans"></div>`)}
     ${inTab("help", section(T("For every device in the house"), T("Backups"), `<p class="plan-note">${T("Each night Soundsquatch keeps a copy of what it can't fetch again (ratings, stations, the ban list, removals and settings); the last two weeks of them stay on the server.")}</p>
       <div class="set-row"><span><b>${T("Last copy")}</b><em id="bk-last">&hellip;</em></span><a class="pill" href="${R("/api/backup")}" download>${icon("share")}<span class="pl">${T("Download one now")}</span></a></div>
@@ -2848,6 +2917,7 @@ function drawSettings(el) {
       `<p class="plan-note">${T("Autoplay and stations skip these; music you play yourself still plays in full. Ban from Now Playing or a track's menu; unban here.")}</p>
       ${arts.length ? `<div class="kicker ban-h">${T("Artists")}</div><div class="bans">${arts.map(row).join("")}</div>` : ""}${tracks.length ? `<div class="kicker ban-h">${T("Tracks")}</div><div class="bans">${tracks.map(row).join("")}</div>` : ""}`);
   }).catch(() => {});
+  drawLeans(el);
   $("#set-room", el).addEventListener("change", e => { device.set("room", e.target.value); toast(e.target.value ? `This device starts in ${roomName(e.target.value)}` : T("This device starts in the last room used")); });
   lyrionRoomSettings(el);
   pluginPages(el);
@@ -3967,7 +4037,8 @@ const ACT = {
       <div class="acts col">
       ${row("removeAsk", shelf, "trash", shelf ? T("Remove from the library") : `${T("Remove from the library")} <span class="dim">${T("(not in your library)")}</span>`, { cls: shelf ? "danger" : "", off: !shelf })}
       ${who ? row("artistBan", who, "ban", `Ban ${esc(who)}`) : ""}
-      ${ctx.k === "np" && ctx.song ? row("banDo", "track", "ban", T("Ban this track"), { attrs: ` data-artist="${esc(c.artist || "")}" data-title="${esc(ctx.song)}"` }) : ""}</div>
+      ${ctx.k === "np" && ctx.song ? row("banDo", "track", "ban", T("Ban this track"), { attrs: ` data-artist="${esc(c.artist || "")}" data-title="${esc(ctx.song)}"` }) : ""}
+      ${ctx.k === "np" && ctx.song ? leanRows(c.artist || "", ctx.song) : ""}</div>
       <p class="plan-note">${T("Autoplay and stations will skip it in every room. Music you play yourself still plays in full. Unban it in Settings.")}</p></div>`);
   },
   banDo: (v, t) => {
@@ -4055,7 +4126,7 @@ const ACT = {
       const on = (r.bans || []).find(b => b.kind === "artist" && norm(b.label) === norm(v));
       openSheet(`<div class="kicker">${T("Ban")}</div><h3>${esc(v)}</h3>
         <p class="plan-note">${on ? T("They're banned: autoplay and the stations skip them.") : T("Autoplay and the stations will skip them in every room from now on, and anything of theirs autoplay has queued goes. If they're playing in this room now, it skips ahead. Albums of theirs you put on yourself later still play.")}</p>
-        <div class="acts col">${on ? `<button class="btn" data-act="banLiftArtist" data-v="${esc(on.key)}">${T("Take them off the list")}</button>` : `<button class="btn" data-act="banDo" data-v="artist" data-artist="${esc(v)}">${icon("ban")} ${T("Ban")} ${esc(v)}</button>`}
+        <div class="acts col">${on ? `<button class="btn" data-act="banLiftArtist" data-v="${esc(on.key)}">${T("Take them off the list")}</button>` : `<button class="btn" data-act="banDo" data-v="artist" data-artist="${esc(v)}">${icon("ban")} ${T("Ban")} ${esc(v)}</button>${leanRows(v)}`}
         <button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>`);
     }).catch(() => toast(T("The server didn't answer")));
   },
@@ -4345,6 +4416,21 @@ const ACT = {
     if (!confirm(`Delete the ${st.name} station? Its seed artists go with it.`)) return;
     closeSheet(); stationEdit({ what: "delete", key: k }, `${st.name} is gone`);
   },
+  apSet: v => { const i = v.indexOf(":"), ch = {}; ch[v.slice(0, i)] = +v.slice(i + 1); saveSettings({ autoplay: ch }); },
+  apToggle: v => { const ch = {}; ch[v] = !A.cfg.autoplay[v]; saveSettings({ autoplay: ch }); },
+  apTry: (v, t) => { const box = t.closest("[data-preview]"), i = v.indexOf(":"), over = Object.assign({}, box.apOver || {}); over[v.slice(0, i)] = +v.slice(i + 1); stationPreview(box.dataset.preview, over); },
+  apAgain: (v, t) => { const box = t.closest("[data-preview]"); stationPreview(v, box && box.apOver); },
+  stationPreview: v => stationPreview(v),
+  leanDo: (v, t) => {
+    const d = t.dataset; closeSheet();
+    api("/api/lean", { kind: d.kind, artist: d.artist, title: d.title || "", way: v }).then(r => {
+      if (r.error) return toast(r.error);
+      toast(v === "less" ? T("Less often: {what}", { what: d.title || d.artist }) : T("More often: {what}", { what: d.title || d.artist }));
+      if (current && current.kind === "settings") drawLeans(current.el);
+    }).catch(() => toast(T("The server didn't answer")));
+  },
+  leanUndo: (v, t) => api("/api/lean", { kind: t.dataset.kind, key: v, way: "none" })
+    .then(() => { toast(T("As before")); if (current && current.kind === "settings") drawLeans(current.el); }).catch(() => toast(T("The server didn't answer"))),
   stationNew: () => {
     const name = (prompt(T("Name the new station:")) || "").trim(); if (!name) return;
     stationEdit({ what: "new", name: name }).then(r => { if (r && r.key) openStation(r.key); });
@@ -4551,10 +4637,16 @@ document.addEventListener("touchstart", e => {
    is provider 0; on is the provider the room had before, else LastMix. */
 const DSTM = "plugin.dontstopthemusic:provider";
 A.radio = {};
-function readRadio(room) { return lms(room, ["playerpref", DSTM, "?"]).then(r => { const v = r._p2; A.radio[room] = v && v !== "0" ? v : ""; if (v && v !== "0") store.set("sq-dstm-" + room, v); return A.radio[room]; }); }
+function readRadio(room) {
+  if (apOn()) return api("/api/room-radio", { player: room }).then(r => (A.radio[room] = r.on ? "sq" : ""));
+  return lmsRadio(room);
+}
+function lmsRadio(room) { return lms(room, ["playerpref", DSTM, "?"]).then(r => { const v = r._p2; A.radio[room] = v && v !== "0" ? v : ""; if (v && v !== "0") store.set("sq-dstm-" + room, v); return A.radio[room]; }); }
 function setRadio(on) {
   const room = A.room, v = on ? store.get("sq-dstm-" + room, "PLUGIN_LASTMIX_DSTM_ITEM") : 0;
   const was = A.radio[room]; A.radio[room] = on ? v : ""; paintRadio();
+  if (apOn()) return api("/api/room-radio", { player: room, on: !!on }).then(() => toast(on ? `Radio on in ${roomName(room)}: when the queue ends, more like it follows` : `Radio off in ${roomName(room)}`),
+    e => { A.radio[room] = was; paintRadio(); noAnswer(e); throw e; });
   return lms(room, ["playerpref", DSTM, v]).then(() => toast(on ? `Radio on in ${roomName(room)}: when the queue ends, more like it follows` : `Radio off in ${roomName(room)}`),
     e => { A.radio[room] = was; paintRadio(); noAnswer(e); throw e; });
 }
@@ -5332,8 +5424,9 @@ function whoIs(full) {
   return ask(0).then(p => known(p) ? [full, p] : profile(first).then(q => [first, q]));
 }
 // a song in the queue: jump to it, drag it, take it out, or Lyrion's own menu for it
-const nxRow = x => `<div class="nx" data-i="${x["playlist index"]}"><span class="grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span><button class="nx-go" data-act="jump" data-v="${x["playlist index"]}">${trackArt(x, 100) ? `<img loading="lazy" src="${esc(trackArt(x, 100))}" alt="">` : `<span class="noimg"></span>`}<span><b>${esc(x.title)}</b><em>${esc(x.artist || "")}</em></span></button>${isMA() ? "" : `<button class="nx-x nx-more" data-act="lmInfo" data-v="queue:${x["playlist index"]}" aria-label="${T("More")}">${icon("more")}</button>`}<button class="nx-x" data-act="drop" data-v="${x["playlist index"]}" aria-label="${T("Remove")}">${icon("close")}</button></div>`;
+const nxRow = x => `<div class="nx" data-i="${x["playlist index"]}"><span class="grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span><button class="nx-go" data-act="jump" data-v="${x["playlist index"]}">${trackArt(x, 100) ? `<img loading="lazy" src="${esc(trackArt(x, 100))}" alt="">` : `<span class="noimg"></span>`}<span><b>${esc(x.title)}</b><em>${esc(x.artist || "")}</em>${A.apWhy && A.apWhy[x.url] ? `<i class="nx-why">${esc(A.apWhy[x.url])}</i>` : ""}</span></button>${isMA() ? "" : `<button class="nx-x nx-more" data-act="lmInfo" data-v="queue:${x["playlist index"]}" aria-label="${T("More")}">${icon("more")}</button>`}<button class="nx-x" data-act="drop" data-v="${x["playlist index"]}" aria-label="${T("Remove")}">${icon("close")}</button></div>`;
 function upNext() {
+  if (apOn() && Date.now() - (A.apWhyAt || 0) > 20000) { A.apWhyAt = Date.now(); api("/api/autoplay").then(r => { A.apWhy = r.why || {}; }).catch(() => {}); } // shown from the next redraw
   const st = A.st || {}, list = (st.playlist_loop || []).slice(1), total = +st.playlist_tracks || 0, cur = +st.playlist_cur_index || 0, left = Math.max(0, total - cur - 1), sh = +st["playlist shuffle"] || 0;
   const ctl = total ? `<div class="nx-ctl"><span>${left ? `${left} to come` : T("The last song")}</span><span class="seg">${[T("Off"), T("Song"), T("Album")].map((w, i) => `<button class="${sh === i ? "on" : ""}" data-act="shuffleSet" data-v="${i}">${i ? "Shuffle " + w.toLowerCase() + "s" : T("In order")}</button>`).join("")}</span>
     ${left > list.length ? `<button class="pill" data-act="queueAll">All ${left}</button>` : ""}<button class="pill" data-act="queueClear">${T("Clear")}</button></div>` : "";

@@ -6474,6 +6474,10 @@ def lean(req):
     """Less often, more often, or as before: an artist, or one song. Autoplay's chance of it; never a ban."""
     kind, way = req.get("kind"), req.get("way")
     artist, title = (req.get("artist") or "").strip()[:200], (req.get("title") or "").strip()[:300]
+    if way == "none" and kind in ("artist", "track") and isinstance(req.get("key"), str):  # undone from the list, by its key
+        with db_lock, db() as c:
+            c.execute("delete from leans where kind = ? and k = ?", (kind, req["key"]))
+        return {"ok": True, "leans": leans_list()}
     if kind not in ("artist", "track") or not artist or (kind == "track" and not title) or way not in ("less", "more", "none"):
         return {"error": "what, and which way?"}
     k = ban_key(kind, artist, title)
@@ -8688,7 +8692,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"id": 1, "result": got}, extra={"X-Shelves": library.get("etag") or ""})
             return self.pass_to_lms("POST", body)
         guarded = {"/api/ma/config/save", "/api/ma/config/action", "/api/settings", "/api/import", "/api/album-genres", "/api/track-title", "/api/art", "/api/remove", "/api/restore", "/api/artist-photo",
-                   "/api/ban", "/api/station-edit", "/api/artist-tags", "/api/artist-who"}  # what changes the house for everyone: settings, files, never-play, stations
+                   "/api/ban", "/api/lean", "/api/station-edit", "/api/artist-tags", "/api/artist-who"}  # what changes the house for everyone: settings, files, never-play, stations
         if self.path in guarded and not pin_ok(self.headers.get("X-Soundsquatch-PIN")):
             return self.reply({"error": "pin", "pin": True}, status=403)
         routes = {"/api/here-timing": lambda r: (print(f"here: heard {int(r.get('ms') or 0)} ms after {str(r.get('what') or '')[:30]!r} ({int(r.get('waits') or 0)} waits) from {(self.headers.get('User-Agent') or '')[:60]!r}", flush=True), {"ok": True})[1],
