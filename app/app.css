@@ -1993,3 +1993,6 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .ap-song i { font-style: italic; }
 .ap-new { color: var(--accent, inherit); font-weight: 600; }
 .nx-why { display: block; font: italic 12.5px/1.3 var(--sans); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the Stations page: the cards as a grid, the note above them */
+.st-grid { padding: 0 var(--gut); }
+.st-page-note { padding: 0 var(--gut); }
