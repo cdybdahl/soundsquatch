@@ -785,6 +785,8 @@ def save_settings(req):
             if k in DEFAULTS[group] and isinstance(v, type(DEFAULTS[group][k])):
                 settings[group][k] = v.strip()[:500] if isinstance(v, str) else v
     for k, v in (req.get("autoplay") or {}).items():
+        if k == "xmas" and v not in autoplay.XMAS_RULES:
+            continue
         if k in autoplay.DEFAULTS and type(v) is type(autoplay.DEFAULTS[k]):
             lo, hi = AP_RANGE.get(k, (None, None))
             settings["autoplay"][k] = max(lo, min(hi, v)) if lo is not None else v

@@ -4,7 +4,7 @@ Last.fm's API went Pro-only). The house's rules, each checked here:
   - the famous ("like" everyone) count for less, and a new artist starts with deeper cuts, not their biggest songs;
   - banned artists and songs never play; "less often" ones seldom do;
   - a song played through rests (14 days), one skipped early twice is held, an artist waits its turn (spacing, a day's cap);
-  - Christmas music only in December;
+  - Christmas music never, only in December, or any time (the house's choice);
   - a room with its radio on is topped up when two songs or fewer are left, the songs marked as the radio's (bans sweep
     them) with why each came; Lyrion's own radio is handed over, and put back when autoplay is off.
 
@@ -101,6 +101,13 @@ class Pick(unittest.TestCase):
         self.assertFalse(rules.song_ok("Band", "Merry Christmas Everyone", month=7))
         self.assertTrue(rules.song_ok("Band", "Merry Christmas Everyone", month=12))
         self.assertTrue(rules.song_ok("Band", "Holiday", month=7))  # Green Day's isn't one
+
+    def test_christmas_never_or_any_time(self):
+        never = ap.Rules(dict(OPTS, xmas="never"), [], P)
+        self.assertFalse(never.song_ok("Band", "Merry Christmas Everyone", month=12))  # not even in December
+        self.assertTrue(never.song_ok("Band", "Holiday", month=12))
+        self.assertTrue(ap.Rules(dict(OPTS, xmas="always"), [], P).song_ok("Band", "Jingle Bell Rock", month=7))
+        self.assertFalse(ap.Rules(dict(OPTS, xmas=True), [], P).song_ok("Band", "Jingle Bell Rock", month=7))  # an old switch: December only
 
     def test_shelves_only_when_nothing_beyond(self):
         rules = ap.Rules(dict(OPTS, spacing=0, day_cap=50), [], P)

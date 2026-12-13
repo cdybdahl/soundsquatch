@@ -2144,7 +2144,7 @@ function apSettings(c) {
     ${apRow(T("The same song"), T("once it's played through, it rests"), apSeg("rest_days", a.rest_days, [[7, T("A week")], [14, T("Two weeks")], [30, T("A month")], [60, T("Two months")]]))}
     ${apRow(T("The same artist"), T("songs in between"), apSeg("spacing", a.spacing, [[4, "4"], [8, "8"], [12, "12"]]))}
     ${apRow(T("One artist in a day"), T("at most, in one room"), apSeg("day_cap", a.day_cap, [[2, "2"], [4, "4"], [6, "6"]]))}
-    ${toggle("apToggle", "xmas", a.xmas, T("Christmas music only in December"), "")}
+    ${apRow(T("Christmas music"), T("songs and albums with Christmas in their names"), `<span class="seg">${[["never", T("Never")], ["december", T("December only")], ["always", T("Any time")]].map(o => `<button class="${(a.xmas === true ? "december" : a.xmas === false ? "always" : a.xmas) === o[0] ? "on" : ""}" data-act="apXmas" data-v="${o[0]}">${o[1]}</button>`).join("")}</span>`)}
     <p class="plan-note">${T("An early skip (under 45 seconds) makes a song less likely, and its artist a little; it counts for less as the months pass. Several skips inside a minute don't count: that's someone running through the queue.")}</p>
     <div id="set-leans"></div>`);
 }
@@ -4435,6 +4435,7 @@ const ACT = {
       .then(ok => { if (ok) stationEdit({ what: "delete", key: k }, `${st.name} is gone`); });
   },
   apSet: v => { const i = v.indexOf(":"), ch = {}; ch[v.slice(0, i)] = +v.slice(i + 1); saveSettings({ autoplay: ch }); },
+  apXmas: v => saveSettings({ autoplay: { xmas: v } }),
   apToggle: v => { const ch = {}; ch[v] = !A.cfg.autoplay[v]; saveSettings({ autoplay: ch }); },
   apTry: (v, t) => { const box = t.closest("[data-preview]"), i = v.indexOf(":"), over = Object.assign({}, box.apOver || {}); over[v.slice(0, i)] = +v.slice(i + 1); stationPreview(box.dataset.preview, over); },
   apAgain: (v, t) => { const box = t.closest("[data-preview]"); stationPreview(v, box && box.apOver); },

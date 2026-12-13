@@ -39,7 +39,7 @@ DEFAULTS = {
     "rest_days": 14,  # a song played through rests this long
     "spacing": 8,  # songs between one artist and the same artist again
     "day_cap": 4,  # songs by one artist in a day, in one room
-    "xmas": True,  # Christmas music only in December
+    "xmas": "december",  # Christmas music: "never", "december" (only then) or "always"
 }
 SOURCE_WEIGHT = {"lb": 1.0, "qobuz": 0.8, "members": 0.5}
 LESS, MORE = 0.25, 2.0  # a "less often" artist or song's chance, and a "more often" one's
@@ -47,6 +47,14 @@ EARLY = 45  # seconds: a skip inside this is a judgement on the song
 SKIP_SONG, SKIP_ARTIST = 0.35, 0.85  # a song's chance after one early skip (two: 0.12…), its artist's
 SKIP_FADE = 90 * 86400  # a skip counts half as much after this, a quarter after twice it
 BURST = 3  # skips this many within a minute, in one room: someone running through the queue, not judging songs
+XMAS_RULES = ("never", "december", "always")
+
+
+def xmas_rule(v):
+    """The Christmas rule; settings saved before it had three ways were a switch: on, December only; off, any time."""
+    return v if v in XMAS_RULES else "december" if v is True or v is None else "always" if v is False else "december"
+
+
 XMAS = re.compile(r"christmas|x-?mas\b|\bnoel\b|\bnavidad\b|\bsanta\b|sleigh|jingle bell|\bmistletoe\b|\byule", re.I)
 HITS_SKIPPED = 2  # deeper cuts: the artist's best-known songs left out (of the service's top ten)
 
@@ -203,7 +211,8 @@ class Rules:
     def song_ok(self, artist, title, album="", month=None):
         if (fold(title), fold(artist)) in self.rested:
             return False
-        if self.opts.get("xmas", True) and (month or time.localtime().tm_mon) != 12 and (XMAS.search(title or "") or XMAS.search(album or "")):
+        x = xmas_rule(self.opts.get("xmas", "december"))
+        if x != "always" and (x == "never" or (month or time.localtime().tm_mon) != 12) and (XMAS.search(title or "") or XMAS.search(album or "")):
             return False
         return True
 
