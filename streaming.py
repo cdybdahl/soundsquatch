@@ -56,8 +56,8 @@ class Qobuz:
     def search(self, term, player):
         return [split(n) + (lms_qobuz.cover(img),) for _, n, img, _ in lms_qobuz.releases(term, player)[1]]
 
-    def top_songs(self, name, player):
-        return lms_qobuz.top_songs(name, player)
+    def top_songs(self, name, player, n=3):
+        return lms_qobuz.top_songs(name, player, n)
 
     def songs(self, term, player):
         return lms_qobuz.songs(term, player)

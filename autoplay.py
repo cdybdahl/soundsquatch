@@ -1,0 +1,271 @@
+"""Autoplay: what plays when a station reaches beyond the shelves, or a room's queue runs out with its radio on.
+
+Made to replace Lyrion's Don't Stop the Music with LastMix after Last.fm's API went Pro-only (December 2026). The house's
+rules:
+  1. the vibe is set by seeds (a station's seed artists; for a room's radio, what it has just played);
+  2. what follows comes from the shelves and from beyond them: artists like the seeds;
+  3. banned artists and songs never play; "less often" ones seldom do.
+No hits for their own sake: artists that turn up as "like" almost everyone (the famous ones) count for less, and a new
+artist starts with deeper cuts, not their biggest song. Nothing is fetched when a queue runs low: the similar-artist
+lists are fetched ahead (when a station is saved, and by the fetcher in the background) and kept a month.
+
+This module is the engine only (no Lyrion, no database): soundsquatch.py hands it the lists, the shelves and the
+history, and puts what it picks in the queue.
+"""
+import json
+import math
+import random
+import re
+import time
+import urllib.request
+
+# ListenBrainz's similar artists (its labs API: no key, built from its listeners' sessions). Only a lookup: nothing of
+# the house's listening goes to it.
+LB_URL = "https://labs.api.listenbrainz.org/similar-artists/json"
+LB_ALGO = "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30"
+KEEP = 30 * 86400  # a list is fetched again after a month
+KEEP_EMPTY = 7 * 86400  # none found: asked again after a week
+
+# the settings' own (Settings, Autoplay); soundsquatch.py keeps them with the rest
+DEFAULTS = {
+    "outside": 35,  # percent of songs from beyond the shelves (0: the shelves only)
+    "agree": 2,  # seeds that must agree on an artist from beyond the shelves before it plays (fewer seeds: all of them)
+    "deep": True,  # an artist from beyond starts with deeper cuts: their biggest songs left out
+    "bliss": False,  # the shelves' songs put in an order that flows, by Bliss Mixer (where Lyrion has it)
+    "lb": True,  # sources: ListenBrainz's similar artists
+    "qobuz": True,  # the streaming service's similar artists
+    "members": True,  # members' other bands (MusicBrainz)
+    "history": True,  # what the house plays weighs in
+    "rest_days": 14,  # a song played through rests this long
+    "spacing": 8,  # songs between one artist and the same artist again
+    "day_cap": 4,  # songs by one artist in a day, in one room
+    "xmas": True,  # Christmas music only in December
+}
+SOURCE_WEIGHT = {"lb": 1.0, "qobuz": 0.8, "members": 0.5}
+LESS, MORE = 0.25, 2.0  # a "less often" artist or song's chance, and a "more often" one's
+EARLY = 45  # seconds: a skip inside this is a judgement on the song
+SKIP_SONG, SKIP_ARTIST = 0.35, 0.85  # a song's chance after one early skip (two: 0.12…), its artist's
+SKIP_FADE = 90 * 86400  # a skip counts half as much after this, a quarter after twice it
+BURST = 3  # skips this many within a minute, in one room: someone running through the queue, not judging songs
+XMAS = re.compile(r"christmas|x-?mas\b|\bnoel\b|\bnavidad\b|\bsanta\b|sleigh|jingle bell|\bmistletoe\b|\byule", re.I)
+HITS_SKIPPED = 2  # deeper cuts: the artist's best-known songs left out (of the service's top ten)
+
+
+def _fold(s):
+    """A name as autoplay compares it: case, accents and "The" let go. soundsquatch.py puts its own key() in its place
+    (fold below), so bans and marks match as everywhere else."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"^the\s+|,\s*the$", "", s.strip())
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+fold = _fold
+
+
+def fetch_lb(mbid, timeout=20):
+    """ListenBrainz's artists like this one (by MusicBrainz id), most alike first: [(name, mbid)]. Raises on a failure
+    (the caller keeps the old list and tries again later)."""
+    url = f"{LB_URL}?artist_mbids={mbid}&algorithm={LB_ALGO}"
+    req = urllib.request.Request(url, headers={"User-Agent": "Soundsquatch autoplay"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = json.load(r)
+    if isinstance(data, list) and data and isinstance(data[-1], dict) and "data" in data[-1]:
+        data = data[-1]["data"]  # the older shape: [{type: index…}, {data: […]}]
+    return [(x.get("name") or "", x.get("artist_mbid") or "") for x in data if isinstance(x, dict) and x.get("name") and x.get("artist_mbid") != mbid]
+
+
+def hub_weights(lists, strength=2.0):
+    """How much an artist counts by how many lists they're in: one in a great many (the famous: the Beatles, Pixies, the
+    Strokes) is "like" everyone and says little; one in few is a real likeness. As a search engine weighs words ("the" in
+    every page tells nothing): log(lists / lists with them), against the most a likeness can say, to the power strength.
+    lists: iterable of name lists. {folded name: factor 0.03…1}; with too few lists to tell, nobody is marked down."""
+    lists = [set(fold(n) for n in ls) for ls in lists if ls]
+    n = len(lists)
+    if n < 20:
+        return {}
+    df = {}
+    for ls in lists:
+        for k in ls:
+            df[k] = df.get(k, 0) + 1
+    top = math.log((n + 1) / 3)  # in two lists: a likeness at full weight
+    out = {}
+    for k, d in df.items():
+        f = (math.log((n + 1) / (d + 1)) / top) ** strength
+        if f < 1:
+            out[k] = max(0.03, f)
+    return out
+
+
+def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=None):
+    """Artists for the seeds, best first: [{name, score, agree, why (seeds), sources, mine (on the shelves)}].
+    seeds: names. lists_for(name) → {source: [names, most alike first]}. shelf: {folded name: name} of the shelves'
+    artists. bans: folded names never played. leans: {folded name: factor} (less often, more often). plays: {folded
+    name: (finished, early skips)} of the house's listening. hubs: hub_weights' factors."""
+    leans, plays, hubs = leans or {}, plays or {}, hubs or {}
+    seeds = [s for s in dict.fromkeys(seeds) if s and fold(s) not in bans]
+    seed_keys = {fold(s) for s in seeds}
+    found = {}  # folded → {name, per seed best weight, sources}
+    for s in seeds:
+        lists = lists_for(s) or {}
+        best = {}
+        for src, names in lists.items():
+            if not opts.get(src, True) or src not in SOURCE_WEIGHT:
+                continue
+            names = [n for n in names if n]
+            for i, n in enumerate(names):
+                k = fold(n)
+                if not k or k in seed_keys or k in bans:
+                    continue
+                w = SOURCE_WEIGHT[src] * (1 - 0.7 * i / max(len(names), 1))  # the top of a list counts most
+                f = found.setdefault(k, {"name": shelf.get(k, n), "seeds": {}, "sources": set()})
+                f["sources"].add(src)
+                best[k] = max(best.get(k, 0), w)
+        for k, w in best.items():
+            found[k]["seeds"][s] = w
+    need = max(1, min(int(opts.get("agree", 2)), len(seeds)))
+    out = []
+    for k, f in found.items():
+        mine = k in shelf
+        if not mine and len(f["seeds"]) < need:
+            continue  # from beyond the shelves: only one the seeds agree on
+        # many seeds' small votes count with diminishing returns (the square root): a famous name loosely "like" twenty
+        # of a big station's seeds must not outweigh one truly like three of them
+        score = math.sqrt(sum(f["seeds"].values())) * hubs.get(k, 1.0) * leans.get(k, 1.0)
+        if opts.get("history", True) and k in plays:
+            fin, _ = plays[k]
+            score *= 1 + 0.1 * math.log1p(fin)  # skips weigh in through Rules (fading with time)
+        out.append({"name": f["name"], "score": round(score, 4), "agree": len(f["seeds"]), "why": sorted(f["seeds"], key=lambda s: -f["seeds"][s]),
+                    "sources": sorted(f["sources"]), "mine": mine})
+    out.sort(key=lambda x: -x["score"])
+    top = out[0]["score"] if out else 1.0
+    for s in seeds:  # the seeds themselves play too, as much as the best of their kin
+        k = fold(s)
+        out.append({"name": shelf.get(k, s), "score": round(top * leans.get(k, 1.0), 4), "agree": len(seeds), "why": [], "sources": ["seed"], "mine": k in shelf, "seed": True})
+    out.sort(key=lambda x: -x["score"])
+    return out
+
+
+class Rules:
+    """What may play now in a room, and how likely: songs resting (played through lately), artists heard too lately or too
+    often today; songs and artists skipped early made less likely (never banned: each skip counts for less as it ages).
+    Built from the house's listening (rows of plays) and the queue ahead."""
+
+    def __init__(self, opts, plays, room, upcoming=(), now=None):
+        now = now or time.time()
+        self.opts, self.rested, self.today, self.recent, self.song_skips, self.artist_skips = opts, set(), {}, [], {}, {}
+        rest = opts.get("rest_days", 14) * 86400
+        lt = time.localtime(now)
+        day_start = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))  # today, from midnight
+        plays = sorted(plays, key=lambda p: p["started"])
+        early = [p for p in plays if p.get("outcome") == "skipped" and (p.get("played") or 0) < EARLY]
+        burst = set()
+        for i, p in enumerate(early):  # a run of skips in a minute in one room: flicking through, not judging
+            run = [q for q in early[max(0, i - BURST + 1):i + BURST] if q.get("player") == p.get("player") and abs(q["started"] - p["started"]) < 60]
+            if len(run) >= BURST:
+                burst.add(id(p))
+        for p in plays:
+            a, t = fold(p.get("artist")), fold(p.get("title"))
+            if p.get("outcome") == "finished" and now - p["started"] < rest:
+                self.rested.add((t, a))
+            if p in early and id(p) not in burst:
+                w = 0.5 ** ((now - p["started"]) / SKIP_FADE)
+                self.song_skips[(t, a)] = self.song_skips.get((t, a), 0) + w
+                self.artist_skips[a] = self.artist_skips.get(a, 0) + w
+            if p.get("player") == room:
+                if p["started"] > day_start:
+                    self.today[a] = self.today.get(a, 0) + 1
+                self.recent.append(a)
+        self.recent = self.keep(self.recent)
+        for t in upcoming:  # what's still to play counts as heard (it will be)
+            self.add(t.get("artist"), t.get("title"))
+
+    def add(self, artist, title):
+        a = fold(artist)
+        self.recent = self.keep(self.recent + [a])
+        self.today[a] = self.today.get(a, 0) + 1
+        self.rested.add((fold(title), a))
+
+    def keep(self, recent):  # the last few artists (spacing 0: none; [-0:] would be all of them)
+        n = self.opts.get("spacing", 8)
+        return recent[-n:] if n > 0 else []
+
+    def artist_ok(self, artist):
+        a = fold(artist)
+        return a not in self.recent and self.today.get(a, 0) < self.opts.get("day_cap", 4)
+
+    def artist_factor(self, artist):
+        return SKIP_ARTIST ** self.artist_skips.get(fold(artist), 0)
+
+    def song_factor(self, artist, title):
+        return SKIP_SONG ** self.song_skips.get((fold(title), fold(artist)), 0)
+
+    def song_ok(self, artist, title, album="", month=None):
+        if (fold(title), fold(artist)) in self.rested:
+            return False
+        if self.opts.get("xmas", True) and (month or time.localtime().tm_mon) != 12 and (XMAS.search(title or "") or XMAS.search(album or "")):
+            return False
+        return True
+
+
+def pick(ranked, n, opts, rules, shelf_songs, service_songs, song_weight=None, rng=None):
+    """n songs for the queue: [{url or track_id, artist, title, album, why, outside}]. ranked: rank's artists. The share
+    from beyond the shelves is opts outside; an artist chosen by score, a little chance in it, never one heard too
+    lately; its song: from the shelves (shelf_songs(name) → songs, best first) or the service (service_songs(name) →
+    songs, best-known first; deeper cuts unless opts deep is off). song_weight(song) → its chance (0: banned; less often,
+    more often). Fewer than n when the rules leave too little."""
+    rng = rng or random.Random()
+    song_weight = song_weight or (lambda s: 1.0)
+    mine = [a for a in ranked if a["mine"]]
+    beyond = [a for a in ranked if not a["mine"]]
+    out, tried = [], set()
+    share = max(0, min(100, opts.get("outside", 35))) / 100
+    for _ in range(n * 6):
+        if len(out) >= n:
+            break
+        go_out = bool(beyond) and (not mine or rng.random() < share)
+        pool = [a for a in (beyond if go_out else mine) if (a["name"], go_out) not in tried and rules.artist_ok(a["name"])]
+        if not pool:
+            pool = [a for a in (mine if go_out else beyond) if (a["name"], not go_out) not in tried and rules.artist_ok(a["name"])]
+            go_out = not go_out
+            if not pool:
+                break
+        a = weighted(pool[:40], rng, rules.artist_factor)
+        tried.add((a["name"], go_out))
+        songs = (service_songs if go_out else shelf_songs)(a["name"]) or []
+        if go_out and opts.get("deep", True) and len(songs) > HITS_SKIPPED:
+            songs = songs[HITS_SKIPPED:]
+        songs = [dict(s, artist=s.get("artist") or a["name"]) for s in songs]
+        songs = [(i, s, song_weight(s) * rules.song_factor(s["artist"], s.get("title"))) for i, s in enumerate(songs) if rules.song_ok(s["artist"], s.get("title"), s.get("album"))]
+        songs = [(i, s, w) for i, s, w in songs if w > 0]
+        if not songs:
+            continue
+        weights = [w / (1 + i * 0.3) for i, s, w in songs]
+        songs = [s for _, s, _ in songs]
+        s = rng.choices(songs, weights)[0]
+        rules.add(s.get("artist") or a["name"], s.get("title"))
+        out.append(dict(s, why=why(a, go_out), outside=go_out))
+        tried.discard((a["name"], go_out))  # may come again later in a long fill (the rules space it)
+    return out
+
+
+def weighted(pool, rng, factor=lambda name: 1.0):
+    scores = [max(a["score"], 0.001) * factor(a["name"]) for a in pool]
+    x = rng.random() * sum(scores)
+    for a, w in zip(pool, scores):
+        x -= w
+        if x <= 0:
+            return a
+    return pool[-1]
+
+
+def why(a, outside):
+    """The queue's line on why a song came: "New to you: like Mogwai and Caspian" and the like."""
+    if a.get("seed"):
+        return "A seed"
+    like = a["why"][:2]
+    words = " and ".join(like) if like else ""
+    head = "New to you" if outside else "From your shelves"
+    if a["agree"] > 2:
+        return f"{head}: like {words} and {a['agree'] - 2} more of the seeds"
+    return f"{head}: like {words}" if words else head

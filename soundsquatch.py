@@ -76,6 +76,7 @@ copies = __import__("functools").lru_cache(maxsize=200000)(copies)
 lms_qobuz.plain = __import__("functools").lru_cache(maxsize=200000)(lms_qobuz.plain)
 import genres as house_genres  # noqa: E402
 import turntable  # noqa: E402
+import autoplay  # noqa: E402
 from PIL import Image  # noqa: E402  (python3-pil, already on the server)
 
 LMS = os.environ.get("LMS_URL", "http://127.0.0.1:9000")  # where it looks first; found on the network when not there (find_lms). LMS_URL is deprecated (Settings holds the address); kept so a house that set it starts as before
@@ -193,6 +194,7 @@ DEFAULTS = {
                  "capture_level": True,  # a quiet captured side raised to full level as it's filed (off: the recording as it came)
                  "netradio": False},  # a Radio tab: Lyrion's internet radio and favourites (off: no tab)
     "discover": {k: k != "found" for k in DISCOVER_SECTIONS},  # the squatch's finds: badged in Recently added, their own shelf if asked for
+    "autoplay": dict(autoplay.DEFAULTS),  # Soundsquatch's own radio (autoplay.py): how far beyond the shelves, its sources, its repeat rules
     "house": {"rooms": {}, "pin": "", "discover_order": [], "turntable_lid": "", "turntable_room": "", "scrobble_url": ""},  # scrobble_url: a ListenBrainz-style API the plays go to ("" none)  # turntable_lid: Home Assistant's sensor, on (open) while a record plays  # rooms: player id → {"name": the app's own, "fixed": volume set on the device}; pin: a hash
 }
 settings = json.loads(json.dumps(DEFAULTS))
@@ -248,7 +250,7 @@ def detect():
         HAVE.update(a1001=can("1001Albums", "items"))  # 1001 Albums: the house's project, one album a day
         HAVE.update(kexp=can("kexp", "items"), bliss=can("blissmixer", "mix"))  # Bliss Mixer: how the house's own files sound  # Live on KEXP's sessions, through the KEXP plugin
         HAVE.update(archive=can("archivelma", "items"), mai=can("musicartistinfo", "biography"),
-                    radio=plugin("DontStopTheMusic") and plugin("LastMix"), language=rpc("", "pref", "language", "?", timeout=5).get("_p2") or "EN",
+                    radio=AUTOPLAY or (plugin("DontStopTheMusic") and plugin("LastMix")), language=rpc("", "pref", "language", "?", timeout=5).get("_p2") or "EN",
                     mai_lang=rpc("", "pref", "plugin.musicartistinfo:preferredLanguage", "?", timeout=5).get("_p2") or "")
     except Exception:
         pass  # Lyrion not answering: as it was
@@ -735,6 +737,7 @@ def settings_for_app():
     conn = dict(settings["connections"], lms_password="")  # the password is never sent back
     return {"connections": conn, "lms_password_set": bool(settings["connections"]["lms_password"]), "features": settings["features"], "discover": settings["discover"], "discover_order": settings["house"]["discover_order"],
             "rooms": settings["house"]["rooms"], "pin": bool(settings["house"]["pin"]), "home_room": home_room(), "version": VERSION, "update": UPDATE or None, "mb_extras": MB_EXTRAS,
+            "autoplay": dict(settings["autoplay"], on=AUTOPLAY and not backend_ma.ON),
             "turntable": turntable_for_settings(), "scrobble": scrobble_for_settings(), "discogs": dict({k: v for k, v in (kv_get("discogs", {}) or {}).items() if k != "records"}, set=bool(discogs_token()), records=len((kv_get("discogs", {}) or {}).get("records", []))),
             "have": dict(HAVE, ratings=HAVE.get("ratings") and ratings_ready()), "backend": "ma" if backend_ma.ON else "lyrion", "ma_url": backend_ma.MA_URL if backend_ma.ON else "",
             "service": {"key": svc().key, "label": svc().label} if svc() else None, "token_set": os.path.exists(HA_TOKEN), "ma_token_set": os.path.exists(MA_TOKEN), "ma_guess": guess, "checks": checks,
@@ -781,6 +784,10 @@ def save_settings(req):
                 continue  # left blank: the password as it was
             if k in DEFAULTS[group] and isinstance(v, type(DEFAULTS[group][k])):
                 settings[group][k] = v.strip()[:500] if isinstance(v, str) else v
+    for k, v in (req.get("autoplay") or {}).items():
+        if k in autoplay.DEFAULTS and type(v) is type(autoplay.DEFAULTS[k]):
+            lo, hi = AP_RANGE.get(k, (None, None))
+            settings["autoplay"][k] = max(lo, min(hi, v)) if lo is not None else v
     if (req.get("connections") or {}).get("lms_url") and not req.get("found"):
         settings["found_by_hand"] = True  # set on the Settings page or the first-start screen: never replaced by one found
     if req.get("server") in ("lyrion", "ma") or "ma_url" in (req.get("connections") or {}) or settings.get("found_by_hand"):
@@ -900,7 +907,9 @@ def setup():
         c.execute("create table if not exists found (k text primary key, artist text, album text, at real, via text, place text)")  # albums the squatch found: added from something it showed, not searched for
         c.execute("create table if not exists archive_details (id text primary key, data text, fetched real)")  # archive.org's metadata for a show
         c.execute("create table if not exists archive_seen (identifier text primary key, first_seen real)")  # when an Archive favourite first appeared
-        c.execute("create table if not exists persons (mbid text primary key, data text, fetched real)")  # what a person worked on, beyond the shelves
+        c.execute("create table if not exists persons (mbid text primary key, data text, fetched real)")
+        c.execute("create table if not exists similar (mbid text primary key, name text, data text, fetched real)")  # ListenBrainz's artists like one: [[name, mbid]]
+        c.execute("create table if not exists leans (kind text, k text, label text, way integer, at real, primary key (kind, k))")  # less often (-1), more often (1): artists, tracks  # what a person worked on, beyond the shelves
         for k, data, fetched, complete in c.execute("select k, data, fetched, complete from artists"):
             d = json.loads(data)
             profiles[k] = (d, fetched, int(all(p in d for p in PARTS)))  # a part added since makes a profile incomplete again
@@ -3408,7 +3417,7 @@ def album_word(a):  # an album as one record, whoever it's filed under: "Mogwai 
     return copies("", re.sub(re.escape(a[2]), "", a[1], flags=re.I))
 
 
-def best_tracks(artist, n, rng, not_from=()):
+def best_tracks(artist, n, rng, not_from=(), full=False):
     """An artist's tracks from the shelves for a radio's start: whole songs (no interludes, live cuts, remixes or demos),
     the hearted, the starred and the often finished first, never two from one album; a little chance in the order."""
     with lib_lock:
@@ -3433,12 +3442,13 @@ def best_tracks(artist, n, rng, not_from=()):
                 continue
             h, r = marks.get(copies(t.get("artist") or a[2], a[1]) + "|" + track_word(t["title"]), (0, 0))
             album = album_word(a)
-            found.append((6 * h + r + min(heard[track_word(t["title"])], 5) + rng.random() * 3, album, track_word(t["title"]), t["id"]))
-    found.sort(reverse=True)
+            found.append((6 * h + r + min(heard[track_word(t["title"])], 5) + rng.random() * 3, album, track_word(t["title"]), t["id"],
+                          dict(t, track_id=t["id"], artist=t.get("artist") or a[2], album=a[1]) if full else None))
+    found.sort(key=lambda x: -x[0])
     out, albums, songs = [], set(), set()
-    for _, album, song, tid in found:
+    for _, album, song, tid, row in found:
         if album not in albums and song not in songs:  # never two from one album, nor one song twice
-            out.append(tid)
+            out.append(row if full else tid)
             albums.add(album)
             songs.add(song)
         if len(out) == n:
@@ -5749,7 +5759,11 @@ def start_station(req):
     radio_added[player] = {u for u in first if "://" in u}
     radio_keep()
     shelf_sessions.pop(player, None)
-    if st["beyond"]:
+    autoplay_sessions.pop(player, None)
+    if st["beyond"] and AUTOPLAY:  # Soundsquatch's own radio carries on, from the seeds (ap_keep_once)
+        autoplay_sessions[player] = {"station": st["key"], "seeds": [n for n in st["seeds"] if ("artist", ban_key("artist", n)) not in ban_keys], "at": time.time()}
+        ap_wake.set()
+    elif st["beyond"]:
         if (rpc(player, "playerpref", DSTM, "?").get("_p2") or "0") in ("0", ""):
             rpc(player, "playerpref", DSTM, "PLUGIN_LASTMIX_DSTM_ITEM")
     else:
@@ -5871,6 +5885,7 @@ def station_edit(req):
         seeds = [x for x in st["seeds"] if key(x) != key(artist)] + ([artist] if what == "add" and artist else [])
         with db_lock, db() as c:
             c.execute("update stations set seeds = ? where key = ?", (json.dumps(seeds, ensure_ascii=False), k))
+        ap_wake.set()  # the new seed's similar artists fetched now
         return {"ok": True, "artist": artist, "already": what == "add" and any(key(x) == key(artist) for x in st["seeds"])}
     elif what == "rename":
         with db_lock, db() as c:
@@ -6081,6 +6096,7 @@ def radio_event(line):
         radio_added[player] = set()
         radio_keep()
         shelf_sessions.pop(player, None)  # something else put on: the station that stayed home is over
+        autoplay_sessions.pop(player, None)  # and one reaching beyond (the room's radio, if on, carries on from the new queue)
 
 
 def sweep_room(player, radio=None):
@@ -6125,6 +6141,353 @@ def sweeper():
         except Exception as e:
             note_error(f"sweeper: {type(e).__name__}: {e}"[:200])
         time.sleep(30)
+
+
+# ───────────────────────── autoplay: Soundsquatch's own radio (autoplay.py), in Don't Stop the Music's place ─────────────────────────
+# Made after Last.fm's API went Pro-only (LastMix died with it). On only where SOUNDSQUATCH_AUTOPLAY=1 while the house
+# tries it (a long trial before any release); off, stations and the Radio switch use Lyrion's Don't Stop the Music as
+# before. Music Assistant has its own autoplay: none of this runs there.
+AUTOPLAY = os.environ.get("SOUNDSQUATCH_AUTOPLAY", "0") == "1"
+autoplay.fold = key  # names compared as bans and marks compare them
+AP_RANGE = {"outside": (0, 100), "agree": (1, 5), "rest_days": (0, 365), "spacing": (0, 50), "day_cap": (1, 50)}
+AP_FILL, AP_LOW = 5, 2  # songs added at a time; added when this many or fewer are left after the one playing
+autoplay_sessions = {}  # player → {station, seeds, at}: a station reaching beyond the shelves, playing in a room
+ap_wake = threading.Event()  # the fetcher, woken when seeds change
+ap_wanted = deque(maxlen=200)  # artists asked about lately (previews, rooms' radios): their lists fetched too
+ap_cache = {}  # what's worked out now and then: hubs, history → (when, value)
+
+
+def ap_opts(over=None):
+    o = dict(settings["autoplay"])
+    for k, v in (over or {}).items():
+        if k in autoplay.DEFAULTS and type(v) is type(autoplay.DEFAULTS[k]):
+            o[k] = v
+    return o
+
+
+def ap_rooms():
+    return kv_get("autoplay_rooms", {}) or {}
+
+
+def ap_cached(name, ttl, make):
+    at, v = ap_cache.get(name, (0, None))
+    if time.time() - at > ttl:
+        v = make()
+        ap_cache[name] = (time.time(), v)
+    return v
+
+
+def ap_similar(mbid):
+    """ListenBrainz's list for one artist, as kept: ([[name, mbid]] or None, when fetched)."""
+    with db() as c:
+        row = c.execute("select data, fetched from similar where mbid = ?", (mbid,)).fetchone()
+    return (json.loads(row[0]), row[1]) if row else (None, 0)
+
+
+def ap_members(d):
+    """Members' other bands, from what MusicBrainz said of each member (kept by person pages; never asked for here)."""
+    own, out = (d.get("mb") or {}).get("mbid") or "", []
+    with db() as c:
+        for r in (d.get("mb") or {}).get("rels") or []:
+            if r.get("type") != "member of band" or not r.get("mbid"):
+                continue
+            row = c.execute("select data from persons where mbid = ?", (r["mbid"],)).fetchone()
+            for b in (json.loads(row[0]).get("bands") or []) if row else []:
+                if b.get("band") and b.get("name") and b.get("mbid") != own:
+                    out.append(b["name"])
+    return list(dict.fromkeys(out))
+
+
+def ap_lists(name):
+    """An artist's kin by source, most alike first: {lb, qobuz, members: [names]} (autoplay.rank's lists_for)."""
+    d = get_profile(name)[0] or {}
+    out = {"qobuz": [x.get("name") or "" for x in (d.get("qobuz") or {}).get("similar") or []], "members": ap_members(d)}
+    mbid = (d.get("mb") or {}).get("mbid") or ""
+    if mbid:
+        out["lb"] = [n for n, _ in ap_similar(mbid)[0] or []]
+    return out
+
+
+def ap_needs(name):
+    """Whether an artist's ListenBrainz list is missing or old (and can be fetched: MusicBrainz knows them)."""
+    mbid = ((get_profile(name)[0] or {}).get("mb") or {}).get("mbid") or ""
+    if not mbid:
+        return False
+    got, at = ap_similar(mbid)
+    return got is None or time.time() - at > (autoplay.KEEP if got else autoplay.KEEP_EMPTY)
+
+
+def ap_fetch(name):
+    """One artist's ListenBrainz list fetched, if missing or a month old. True when a request went out."""
+    if not ap_needs(name):
+        return False
+    mbid = get_profile(name)[0]["mb"]["mbid"]
+    try:
+        got = autoplay.fetch_lb(mbid)
+    except Exception as e:
+        note_error(f"autoplay: ListenBrainz for {name}: {type(e).__name__}: {e}"[:200])
+        time.sleep(20)  # turned away or not answering: the old list stays; tried again on the next round
+        return True
+    with db_lock, db() as c:
+        c.execute("insert or replace into similar values (?,?,?,?)", (mbid, name, json.dumps(got, ensure_ascii=False), time.time()))
+    ap_cache.pop("hubs", None)
+    time.sleep(2)  # gently: one at a time
+    return True
+
+
+def autoplay_fetcher():
+    """Ahead of need: every station's seeds, the rooms' radios' and what previews asked about get their similar artists
+    from ListenBrainz (a month kept), so nothing is fetched when a queue runs low. Woken when seeds change."""
+    if not AUTOPLAY:
+        return
+    time.sleep(60)
+    while True:
+        if not backend_ma.ON:
+            try:
+                names = [n for st in station_rows() for n in st["seeds"]] + [n for ses in list(autoplay_sessions.values()) for n in ses["seeds"]] + list(ap_wanted)
+                for n in dict.fromkeys(names):
+                    ap_fetch(n)
+            except Exception as e:
+                note_error(f"autoplay fetcher: {type(e).__name__}: {e}"[:200])
+        ap_wake.wait(600)
+        ap_wake.clear()
+
+
+def ap_hubs():
+    """How much each artist counts by how many lists they're in (the famous are in all of them): autoplay.hub_weights over
+    every kept list, ListenBrainz's and the service's. Worked out hourly."""
+    def make():
+        with db() as c:
+            lists = [[n for n, _ in json.loads(d)] for (d,) in c.execute("select data from similar")]
+        lists += [[x.get("name") or "" for x in ((p[0] or {}).get("qobuz") or {}).get("similar") or []] for p in list(profiles.values())]
+        return autoplay.hub_weights(lists)
+    return ap_cached("hubs", 3600, make)
+
+
+def ap_plays(days):
+    try:
+        lc = sqlite3.connect(f"file:{LOG_DB}?mode=ro", uri=True, timeout=5)
+        rows = [dict(zip(("player", "started", "played", "title", "artist", "album", "outcome"), r))
+                for r in lc.execute("select player, started, played, title, artist, album, outcome from plays where started > ?", (time.time() - days * 86400,))]
+        lc.close()
+        return rows
+    except Exception:
+        return []
+
+
+def ap_history():
+    """The house's year of listening by artist: {key: (finished, early skips)}, worked out hourly."""
+    def make():
+        out = {}
+        for p in ap_plays(365):
+            for a in split_artists(p["artist"] or "")[:1]:
+                f, e = out.get(key(a), (0, 0))
+                out[key(a)] = (f + (p["outcome"] == "finished"), e + (p["outcome"] == "skipped" and (p["played"] or 0) < autoplay.EARLY))
+        return out
+    return ap_cached("history", 3600, make)
+
+
+def ap_service_songs(name, player=""):
+    """An artist's ten best-known songs on the streaming service, best-known first, kept a month (none found, a week)."""
+    k = "top-songs10:" + key(name)
+    got = kv_get(k)
+    if got and time.time() - got[0] < (STALE if got[1] else 7 * 86400):
+        return got[1]
+    s = svc()
+    if not s or not hasattr(s, "top_songs"):
+        return []
+    try:
+        songs = [dict(x, artist=name) for x in s.top_songs(name, player if lms_qobuz.PLAYER.match(player or "") else PLAYER, 10)]
+    except Exception as e:
+        note_error(f"autoplay: songs for {name}: {type(e).__name__}: {e}"[:200])
+        return []
+    kv_set(k, [time.time(), songs])
+    return songs
+
+
+def ap_choose(seeds, n, player="", over=None, upcoming=()):
+    """For the seeds: the artists ranked, and n songs for a room's queue by the house's rules (autoplay.rank, pick)."""
+    o = ap_opts(over)
+    with db() as c:
+        bans = {(kd, kk) for kd, kk in c.execute("select kind, k from bans")}
+        leans = {(kd, kk): w for kd, kk, w in c.execute("select kind, k, way from leans")}
+    lean_of = lambda w: autoplay.MORE if w > 0 else autoplay.LESS
+    with lib_lock:
+        shelf = {k: a["name"] for k, a in library["artists"].items()}
+    ranked = autoplay.rank(seeds, ap_lists, shelf, o, {kk for kd, kk in bans if kd == "artist"},
+                           {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs())
+    if not o["outside"] or not svc():
+        ranked = [a for a in ranked if a["mine"]]  # the shelves only
+    rng = random.Random()
+    rules = autoplay.Rules(o, ap_plays(60), player, upcoming)
+
+    def weight(s):
+        if banned(s, bans):
+            return 0
+        w = leans.get(("track", ban_key("track", s["artist"], s.get("title") or "")))
+        return 1.0 if w is None else lean_of(w)
+    picks = autoplay.pick(ranked, n, o, rules, lambda a: best_tracks(a, 8, rng, full=True), lambda a: ap_service_songs(a, player), weight, rng)
+    return ranked, picks
+
+
+def ap_room_seeds(st):
+    """A room radio's seeds: the artists of what it has just played, newest first (five), the playing one with them."""
+    cur = int(st.get("playlist_cur_index") or 0)
+    out = []
+    for t in reversed([t for t in st.get("playlist_loop") or [] if int(t.get("playlist index") or 0) <= cur]):
+        a = (split_artists(t.get("artist") or "") or [""])[0]
+        if key(a) not in NOT_ARTISTS and a not in out:
+            out.append(a)
+        if len(out) == 5:
+            break
+    return out
+
+
+def ap_add(player, picks):
+    """The songs put at the end of the room's queue, as the radio's (bans sweep them; why each came is kept)."""
+    recent_cmd[player] = time.time()  # ours: an app's add, not Lyrion's radio
+    before = int(rpc(player, "status", "-", "1").get("playlist_tracks") or 0)
+    for s in picks:
+        if s.get("track_id"):
+            rpc(player, "playlistcontrol", "cmd:add", f"track_id:{s['track_id']}")
+        else:
+            rpc(player, "playlist", "add", s["url"])
+    got = rpc(player, "status", str(before), str(len(picks) + 5), "tags:u").get("playlist_loop") or []
+    why = kv_get("autoplay_why", {}) or {}
+    for t, s in zip(got, picks):
+        if t.get("url"):
+            radio_added.setdefault(player, set()).add(t["url"])
+            why[t["url"]] = s["why"]
+    radio_keep()
+    kv_set("autoplay_why", dict(list(why.items())[-500:]))
+
+
+def ap_keep_once():
+    """One look at each room with autoplay: a station reaching beyond the shelves, or the room's radio on. Two songs or
+    fewer left after the one playing: five more, by the house's rules. A station stopped six hours lets go."""
+    rooms = ap_rooms()
+    for player in set(autoplay_sessions) | {p for p, on in rooms.items() if on}:
+        if player in shelf_sessions:
+            continue  # a station that stays on the shelves keeps its own queue
+        try:
+            st = rpc(player, "status", "0", "1000", "tags:alu")
+            ses = autoplay_sessions.get(player)
+            if st.get("mode") != "play":
+                if ses and time.time() - ses["at"] > 6 * 3600:
+                    autoplay_sessions.pop(player, None)
+                continue
+            cur, total = int(st.get("playlist_cur_index") or 0), int(st.get("playlist_tracks") or 0)
+            if total - cur - 1 > AP_LOW:
+                continue
+            seeds = ses["seeds"] if ses else ap_room_seeds(st)
+            if not seeds:
+                continue
+            if not ses:
+                ap_wanted.extend(seeds)
+            upcoming = [t for t in st.get("playlist_loop") or [] if int(t.get("playlist index") or 0) > cur]
+            _, picks = ap_choose(seeds, AP_FILL, player, upcoming=upcoming)
+            if picks:
+                ap_add(player, picks)
+            if ses:
+                ses["at"] = time.time()
+        except Exception as e:
+            note_error(f"autoplay: {type(e).__name__}: {e}"[:200])
+
+
+def ap_lyrion_radio():
+    """Lyrion's own radio (Don't Stop the Music) handed over: with autoplay on, each room that had it on has Soundsquatch's
+    radio on in its place and Lyrion's off (what it was kept); with autoplay off again, put back as it was."""
+    was = kv_get("autoplay_dstm_was", {}) or {}
+    players = [p["playerid"] for p in rpc("", "players", "0", "50").get("players_loop") or []]
+    if AUTOPLAY:
+        rooms = ap_rooms()
+        for p in players:
+            v = rpc(p, "playerpref", DSTM, "?").get("_p2") or "0"
+            if v not in ("0", ""):
+                was.setdefault(p, v)
+                rooms[p] = True
+                rpc(p, "playerpref", DSTM, "0")
+        kv_set("autoplay_dstm_was", was)
+        kv_set("autoplay_rooms", rooms)
+    elif was:
+        for p, v in was.items():
+            if p in players and (rpc(p, "playerpref", DSTM, "?").get("_p2") or "0") in ("0", "") and ap_rooms().get(p):
+                rpc(p, "playerpref", DSTM, v)
+        kv_set("autoplay_dstm_was", {})
+
+
+def autoplay_keeper():
+    """Every twenty seconds, the rooms with autoplay topped up (ap_keep_once); every five minutes Lyrion's radio handed
+    over again (a room turned on in another app, a new room)."""
+    time.sleep(30)
+    last = 0
+    while True:
+        if not backend_ma.ON:
+            try:
+                if time.time() - last > 300 or (not AUTOPLAY and not last):
+                    ap_lyrion_radio()
+                    last = time.time()
+                if not AUTOPLAY:
+                    return
+                ap_keep_once()
+            except Exception as e:
+                note_error(f"autoplay keeper: {type(e).__name__}: {e}"[:200])
+        elif not AUTOPLAY:
+            return
+        time.sleep(20)
+
+
+def autoplay_preview(req):
+    """Autoplay as it would go now for some seeds (or a station's), played nowhere: the artists, best first, with why,
+    and songs it might pick. Settings may be tried (opts) before they are kept. Seeds with no list yet are fetched now:
+    pending says how many are on their way (ask again shortly)."""
+    seeds = [str(x).strip()[:120] for x in req.get("seeds") or [] if str(x).strip()][:40]
+    if not seeds and req.get("key"):
+        st = next((x for x in station_rows() if x["key"] == req["key"]), None)
+        seeds = st["seeds"] if st else []
+    if not seeds:
+        return {"error": "no seeds"}
+    pending = [x for x in seeds if ap_needs(x)]
+    if pending:
+        ap_wanted.extend(pending)
+        ap_wake.set()
+    ranked, picks = ap_choose(seeds, max(1, min(int(req.get("n") or 12), 40)), "", over=req.get("opts") if isinstance(req.get("opts"), dict) else None)
+    return {"seeds": seeds, "pending": len(pending), "artists": ranked[:60],
+            "songs": [{k: x.get(k) for k in ("artist", "title", "album", "why", "outside", "cover", "track_id", "url")} for x in picks]}
+
+
+def room_radio(req):
+    """A room's radio (autoplay when its queue runs low): read, or turned on or off."""
+    p = req.get("player") or ""
+    if not lms_qobuz.PLAYER.match(p):
+        return {"error": "no room"}
+    rooms = ap_rooms()
+    if isinstance(req.get("on"), bool):
+        rooms[p] = req["on"]
+        kv_set("autoplay_rooms", rooms)
+        if req["on"]:
+            rpc(p, "playerpref", DSTM, "0")  # never both: Lyrion's would add its own
+    return {"on": bool(rooms.get(p))}
+
+
+def lean(req):
+    """Less often, more often, or as before: an artist, or one song. Autoplay's chance of it; never a ban."""
+    kind, way = req.get("kind"), req.get("way")
+    artist, title = (req.get("artist") or "").strip()[:200], (req.get("title") or "").strip()[:300]
+    if kind not in ("artist", "track") or not artist or (kind == "track" and not title) or way not in ("less", "more", "none"):
+        return {"error": "what, and which way?"}
+    k = ban_key(kind, artist, title)
+    with db_lock, db() as c:
+        if way == "none":
+            c.execute("delete from leans where kind = ? and k = ?", (kind, k))
+        else:
+            c.execute("insert or replace into leans values (?,?,?,?,?)", (kind, k, artist if kind == "artist" else f"{title} – {artist}", 1 if way == "more" else -1, time.time()))
+    return {"ok": True, "leans": leans_list()}
+
+
+def leans_list():
+    with db() as c:
+        return [{"kind": kd, "key": kk, "label": l, "way": "more" if w > 0 else "less", "at": round(a)} for kd, kk, l, w, a in c.execute("select * from leans order by at desc")]
 
 
 # ───────────────────────── the Internet Archive, through Lyrion's ArchiveLMA plugin ─────────────────────────
@@ -8279,6 +8642,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(settings_for_app())
             if url.path == "/api/stations":
                 return self.reply(stations())
+            if url.path == "/api/autoplay":  # its marks (less often, more often) and why each song the radio added came
+                return self.reply({"leans": leans_list(), "why": kv_get("autoplay_why", {}) or {}, "on": AUTOPLAY and not backend_ma.ON})
             if url.path == "/api/archive/favorites":
                 return self.reply(archive_favorites())
             if url.path == "/api/archive/details":
@@ -8333,7 +8698,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/room-radio": room_radio, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:
@@ -8486,7 +8851,7 @@ if __name__ == "__main__":
     start_recorder()
     start_turntable()
     lapsed_local_artwork()
-    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: threading.Thread(target=recheck_namesakes, name="namesakes", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), stall_watch, lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, shelf_keeper, refresh_rgs_loop, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
+    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: threading.Thread(target=recheck_namesakes, name="namesakes", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), stall_watch, lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, shelf_keeper, autoplay_keeper, autoplay_fetcher, refresh_rgs_loop, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
         threading.Thread(target=job, name=job.__name__, daemon=True).start()
     threading.Thread(target=credits_loop, name="credits", daemon=True).start()
     threading.Thread(target=lifedates_loop, name="credits", daemon=True).start()  # stands aside at MusicBrainz as the credits pass does
