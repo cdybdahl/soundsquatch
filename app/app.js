@@ -218,7 +218,7 @@ const MA_NOT = ["write_files", "turntable_capture", "prefer_captured", "capture_
 const on = (group, k) => !(group === "features" && A.cfg && A.cfg.backend === "ma" && MA_NOT.indexOf(k) >= 0)
   && (group !== "features" || !NEEDS[k] || has(NEEDS[k])) && (!A.cfg || !A.cfg[group] || A.cfg[group][k] !== false);
 const device = { get: (k, d) => store.get("sq-dev-" + k, d), set: (k, v) => store.set("sq-dev-" + k, v) };
-const A = { cfg: null, marks: { album: {}, track: {}, artist: {} }, npTab: store.get("sq-np-tab", "next"), albums: [], byId: new Map(), artists: [], byArtist: new Map(), artistInfo: new Map(), genres: [], rooms: [], room: store.get("sq-room", ""),
+const A = { cfg: null, marks: { album: {}, track: {}, artist: {} }, npTab: "next", albums: [], byId: new Map(), artists: [], byArtist: new Map(), artistInfo: new Map(), genres: [], rooms: [], room: store.get("sq-room", ""),
   st: null, stAt: 0, curKey: "\u0000", profiles: new Map(), views: new Map(), home: null, homeAt: 0 };
 
 /* What the first page was drawn from, kept on this device: the next time it opens, the page is drawn at once from it,
@@ -4508,7 +4508,7 @@ const ACT = {
   },
   radioToggle: () => setRadio(!A.radio[A.room]).catch(() => {}),
   repeat: () => { const r = +(A.st && A.st["playlist repeat"]) || 0; send(["playlist", "repeat", r === 0 ? 2 : r === 2 ? 1 : 0], ["Repeat the one track", T("Repeat off"), "Repeat the queue"][r === 0 ? 2 : r === 2 ? 0 : 1]); },
-  npTab: v => { A.npTab = v; store.set("sq-np-tab", v); drawNpSide(); },
+  npTab: v => { A.npTab = v; drawNpSide(); },
   seekTo: v => send(["time", Math.max(0, +v - 0.3)]),
   syncJoin: v => lms(A.room, ["sync", v]).then(() => { toast(`${roomName(v)} joins ${roomName(A.room)}`); setTimeout(openRooms, 500); }).catch(noAnswer),
   syncLeave: v => lms(v, ["sync", "-"]).then(() => { toast(`${roomName(v)} plays on its own again`); setTimeout(openRooms, 500); }).catch(noAnswer),
@@ -4528,6 +4528,36 @@ const ACT = {
   prev: () => send(A.st && A.st.time > 6 ? ["time", 0] : ["playlist", "index", "-1"]),
   jump: v => send(["playlist", "index", v]),
   drop: v => send(["playlist", "delete", v]),
+  // a song in the queue, as the playing one has: ban it or its artist (and out of the queue), a station, next, Lyrion's menu
+  queueSong: (v, t) => {
+    const x = { artist: t.dataset.artist, title: t.dataset.title };
+    const who = splitArtist(x.artist || ""), cur = +((A.st || {}).playlist_cur_index || 0);
+    const row = (act, val, ic, words, attrs) => `<button class="btn ghost" data-act="${act}" data-v="${esc(String(val))}"${attrs || ""}>${icon(ic)} ${words}</button>`;
+    openSheet(`<div data-queue="${esc(String(v))}"><div class="kicker">${T("In the queue")}</div><h3>${esc(x.title || "")}</h3><div class="dim">${esc(x.artist || "")}</div>
+      <div class="acts col">
+      ${+v > cur + 1 ? row("queueNext", v, "next_up", T("Spin next")) : ""}
+      ${on("features", "stations") && who ? row("seedSheet", who, "radio_plus", `${T("A station")} <span class="dim">(${esc(who)})</span>`) : ""}
+      ${who ? row("queueBan", "artist", "ban", `Ban ${esc(who)}`, ` data-artist="${esc(who)}"`) : ""}
+      ${x.title ? row("queueBan", "track", "ban", T("Ban this track"), ` data-artist="${esc(x.artist || "")}" data-title="${esc(x.title)}"`) : ""}
+      ${queueLeans(x)}
+      ${row("queueDrop", v, "close", T("Take it out of the queue"))}
+      ${isMA() ? "" : row("lmInfo", "queue:" + v, "apps", T("More from Lyrion"))}</div>
+      <p class="plan-note">${T("A ban takes it out of the queue too, and autoplay and stations skip it in every room. Unban it in Settings.")}</p></div>`);
+  },
+  queueNext: v => { closeSheet(); const cur = +((A.st || {}).playlist_cur_index || 0); send(["playlist", "move", v, cur + 1]); toast(T("Next up")); },
+  queueDrop: v => { closeSheet(); send(["playlist", "delete", v]); },
+  queueBan: (v, t) => {
+    const i = $("#sheet [data-queue]").dataset.queue;
+    closeSheet();
+    api("/api/ban", { kind: v, artist: t.dataset.artist, title: t.dataset.title || "", player: A.room }).then(r => { loadBans();
+      if (r.error) return toast(r.error);
+      // out of the queue: the song itself, and for an artist every song of theirs still to come
+      const cur = +((A.st || {}).playlist_cur_index || 0), q = (A.st || {}).playlist_loop || [];
+      const gone = v === "artist" ? q.filter(y => +y["playlist index"] > cur && splitArtist(y.artist || "") === t.dataset.artist).map(y => +y["playlist index"]) : [+i];
+      gone.sort((a, b) => b - a).reduce((go, n) => go.then(() => send(["playlist", "delete", n])), Promise.resolve()).then(() => setTimeout(poll, 600));
+      toast(v === "artist" ? `The squatch will steer well clear of ${t.dataset.artist}` : `The squatch will steer well clear of "${t.dataset.title}"`);
+    }).catch(() => toast(T("The server didn't answer")));
+  },
   shuffleMode: () => send(["playlist", "shuffle", A.st && +A.st["playlist shuffle"] ? 0 : 1]),
   openNp: () => openNp(),
   closeNp: () => closeNp()
@@ -5308,7 +5338,8 @@ Object.assign(ACT, {
     ACT.ttAskSheet(p[0]);
   }
 });
-function openNp() { const np = $("#np"); np.hidden = false; drawNp(); requestAnimationFrame(() => np.classList.add("on")); poll(); }
+// Now Playing always opens on the queue (Up next), whichever tab was last looked at
+function openNp() { const np = $("#np"); np.hidden = false; A.npTab = "next"; drawNp(); requestAnimationFrame(() => np.classList.add("on")); poll(); }
 function closeNp() { const np = $("#np"); np.classList.remove("on"); setTimeout(() => { np.hidden = true; }, 300); }
 function drawNp() {
   if (ttLeads()) return drawTtNp();
@@ -5346,7 +5377,8 @@ function whoIs(full) {
   return ask(0).then(p => known(p) ? [full, p] : profile(first).then(q => [first, q]));
 }
 // a song in the queue: jump to it, drag it, take it out, or Lyrion's own menu for it
-const nxRow = x => `<div class="nx" data-i="${x["playlist index"]}"><span class="grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span><button class="nx-go" data-act="jump" data-v="${x["playlist index"]}">${trackArt(x, 100) ? `<img loading="lazy" src="${esc(trackArt(x, 100))}" alt="">` : `<span class="noimg"></span>`}<span><b>${esc(x.title)}</b><em>${esc(x.artist || "")}</em></span></button>${isMA() ? "" : `<button class="nx-x nx-more" data-act="lmInfo" data-v="queue:${x["playlist index"]}" aria-label="${T("More")}">${icon("more")}</button>`}<button class="nx-x" data-act="drop" data-v="${x["playlist index"]}" aria-label="${T("Remove")}">${icon("close")}</button></div>`;
+const queueLeans = x => ""; // Less often / More often, where autoplay is (its branch fills this in)
+const nxRow = x => `<div class="nx" data-i="${x["playlist index"]}"><span class="grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span><button class="nx-go" data-act="jump" data-v="${x["playlist index"]}">${trackArt(x, 100) ? `<img loading="lazy" src="${esc(trackArt(x, 100))}" alt="">` : `<span class="noimg"></span>`}<span><b>${esc(x.title)}</b><em>${esc(x.artist || "")}</em></span></button><button class="nx-x nx-more" data-act="queueSong" data-v="${x["playlist index"]}" data-artist="${esc(x.artist || "")}" data-title="${esc(x.title || "")}" aria-label="${T("More")}">${icon("more")}</button><button class="nx-x" data-act="drop" data-v="${x["playlist index"]}" aria-label="${T("Remove")}">${icon("close")}</button></div>`;
 function upNext() {
   const st = A.st || {}, list = (st.playlist_loop || []).slice(1), total = +st.playlist_tracks || 0, cur = +st.playlist_cur_index || 0, left = Math.max(0, total - cur - 1), sh = +st["playlist shuffle"] || 0;
   const ctl = total ? `<div class="nx-ctl"><span>${left ? `${left} to come` : T("The last song")}</span><span class="seg">${[T("Off"), T("Song"), T("Album")].map((w, i) => `<button class="${sh === i ? "on" : ""}" data-act="shuffleSet" data-v="${i}">${i ? "Shuffle " + w.toLowerCase() + "s" : T("In order")}</button>`).join("")}</span>
