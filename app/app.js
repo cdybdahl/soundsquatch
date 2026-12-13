@@ -2902,7 +2902,7 @@ function applyHouse() {
     lm.textContent = T("Radio"); fitTab(lm);
   }
   const hist = $('#rail a[data-tab="history"]'); if (hist) hist.hidden = !on("features", "history");
-  const sta = $('#rail a[data-tab="stations"]'); if (sta) sta.hidden = !on("features", "stations");
+  const sta = $('#rail a[data-tab="stations"]'); if (sta) { sta.hidden = !on("features", "stations"); fitTab($("span", sta)); } // measured once it shows
   const sp = $("#rail a.rail-spoken"), pods = spokenHas("podcasts"), books = spokenHas("audiobooks");
   if (sp) { // podcasts and audiobooks (Music Assistant's): one tab, named after what the house has, none when it has neither
     sp.hidden = !pods && !books;
