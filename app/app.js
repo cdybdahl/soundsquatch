@@ -5606,7 +5606,7 @@ if (/[?&]wall\b/.test(location.search)) document.documentElement.classList.add("
 // tighter until they fit, never broken
 // every tab's word at one size: the smallest any of them needs to fit, so the bar reads evenly
 function fitTabs() {
-  const tabs = Array.from(document.querySelectorAll("#rail a:not([hidden]) span"));
+  const tabs = Array.from(document.querySelectorAll("#rail a span")).filter(s => s.parentNode.offsetWidth > 0); // shown ones only (the phone hides Settings)
   tabs.forEach(fitTab);
   const px = Math.min.apply(null, tabs.map(s => parseFloat(getComputedStyle(s).fontSize) || 99));
   tabs.forEach(s => { if (parseFloat(getComputedStyle(s).fontSize) > px) { s.style.fontSize = px + "px"; s.style.letterSpacing = ".02em"; } });
@@ -5615,7 +5615,7 @@ let fitT; window.addEventListener("resize", () => { clearTimeout(fitT); fitT = s
 function fitTab(s) {
   s.style.fontSize = s.style.letterSpacing = "";
   const room = s.parentNode.clientWidth - 6;
-  if (!room || s.scrollWidth <= room) return;
+  if (room <= 0 || s.scrollWidth <= room) return; // not shown: nothing to fit
   const was = parseFloat(getComputedStyle(s).fontSize) || 10; // from the size it's set at (the phone's bar is 9.5px), never larger
   s.style.letterSpacing = ".02em";
   for (let px = Math.min(10, was); px >= 7 && s.scrollWidth > room; px -= 0.5) s.style.fontSize = px + "px";
