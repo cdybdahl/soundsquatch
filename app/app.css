@@ -1980,3 +1980,6 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .fp-room span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .fp-room.here { border-color: var(--accent); }
 .fp-room:hover { border-color: rgba(236, 228, 214, .5); }
+/* the Stations page: the cards as a grid, the note above them */
+.st-grid { padding: 0 var(--gut); }
+.st-page-note { padding: 0 var(--gut); }

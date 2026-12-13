@@ -155,6 +155,7 @@ const ICONS = {
   grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8" r="1.3"/>',
+  tower: '<path d="M12 11v10M8.5 21L12 11l3.5 10M9.7 17h4.6"/><circle cx="12" cy="8.5" r="1.6"/><path d="M8.9 5.4a4.4 4.4 0 0 0 0 6.2M15.1 5.4a4.4 4.4 0 0 1 0 6.2M6.2 2.8a8.2 8.2 0 0 0 0 11.4M17.8 2.8a8.2 8.2 0 0 1 0 11.4"/>',
   radio_plus: '<circle cx="10" cy="13" r="1.8"/><path d="M7 10a4.3 4.3 0 0 0 0 6M13 10a4.3 4.3 0 0 1 0 6M4.4 7.4a8 8 0 0 0 0 11.2M15.6 7.4a8 8 0 0 1 0 11.2M19.5 2.5v6M16.5 5.5h6"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/>',
@@ -2128,9 +2129,21 @@ function seedSheet(name) {
   $("#st-new").addEventListener("keydown", e => { if (e.key === "Enter") ACT.seedNewStation(name); });
 }
 function stationEdit(body, words) {
-  return api("/api/station-edit", body).then(r => { if (r.error) { toast(r.error); return r; } return loadStations().then(() => { if (words) toast(words); redrawDiscover(); return r; }); });
+  return api("/api/station-edit", body).then(r => { if (r.error) { toast(r.error); return r; } return loadStations().then(() => { if (words) toast(words); redrawDiscover(); redrawStations(); return r; }); });
 }
 function redrawDiscover() { const v = A.views.get("#/"); if (v && v === current) drawDiscover(v.el); else if (v) { v.el.remove(); A.views.delete("#/"); } }
+/* Stations, a page of their own (the rail's tab, both looks): every station, and a new one. Discover keeps its shelf */
+VIEWS.stations = function (el) {
+  const draw = () => {
+    const st = A.stations && A.stations.stations || [];
+    el.innerHTML = `${pageBar(T("Stations"), [st.length ? nn(st.length, "station") : "&nbsp;", esc(roomName(A.room))], `<button class="pill" data-act="stationNew" aria-label="${T("New station")}">${icon("radio_plus")}<span class="pl">${T("New station")}</span></button>`)}
+      ${!st.length && A.settling && !A.settling.settled ? `<p class="dim squatch-note st-page-note">${T("Stations come once the squatch has sniffed out your biggest genres.")}</p>` : ""}
+      <div class="grid st-grid">${st.map(stationCard).join("")}${newStationCard()}</div>`;
+  };
+  if (A.stations) draw(); else { el.innerHTML = `${pageBar(T("Stations"), ["&nbsp;"])}<div class="st-page-note">${gathering("small")}</div>`; }
+  loadStations().then(() => { if (el.isConnected) draw(); }).catch(() => {});
+};
+function redrawStations() { const v = A.views.get("#/stations"); if (v && v === current) VIEWS.stations(v.el); else if (v) { v.el.remove(); A.views.delete("#/stations"); } }
 const newStationCard = () => `<div class="card q station new-station" data-act="stationNew"><div class="art"><div class="st-plus">+</div><div class="st-name">${T("New station")}</div></div><div class="s">${T("Seeded from artists you choose")}</div></div>`;
 
 /* ───────────────────────── albums, artists, genres ───────────────────────── */
@@ -2889,6 +2902,7 @@ function applyHouse() {
     lm.textContent = T("Radio"); fitTab(lm);
   }
   const hist = $('#rail a[data-tab="history"]'); if (hist) hist.hidden = !on("features", "history");
+  const sta = $('#rail a[data-tab="stations"]'); if (sta) sta.hidden = !on("features", "stations");
   const sp = $("#rail a.rail-spoken"), pods = spokenHas("podcasts"), books = spokenHas("audiobooks");
   if (sp) { // podcasts and audiobooks (Music Assistant's): one tab, named after what the house has, none when it has neither
     sp.hidden = !pods && !books;
@@ -3727,7 +3741,7 @@ const ACT = {
     const p = JSON.parse(v), seeds = p.bands.filter(Boolean); if (!seeds.length) return;
     api("/api/station-edit", { what: "new", name: `${p.name}'s trail`.slice(0, 60), blurb: T("Every band they were in") }).then(r => {
       if (r.error) return toast(r.error);
-      return seeds.reduce((go, b) => go.then(() => api("/api/station-edit", { what: "add", key: r.key, artist: b })), Promise.resolve()).then(() => { if (typeof loadStations === "function") loadStations().catch(() => {}); toast(`“${p.name}'s trail” is a station`); });
+      return seeds.reduce((go, b) => go.then(() => api("/api/station-edit", { what: "add", key: r.key, artist: b })), Promise.resolve()).then(() => { loadStations().then(() => { redrawDiscover(); redrawStations(); }).catch(() => {}); toast(`“${p.name}'s trail” is a station`); });
     }).catch(() => toast(T("The server didn't answer")));
   },
   topPlay: v => { const s = topSong(v)[0]; if (s) ACT.topDo("play", null, v); },
@@ -4262,7 +4276,7 @@ const ACT = {
     const st = JSON.parse(JSON.stringify(digState(v)));
     api("/api/station-edit", { what: "new", name, blurb: digWords(v, st), dig: { page: v, f: st } }).then(r => {
       if (r.error) return toast(r.error);
-      loadStations().then(() => { toast(T("{name} is a station now, on Discover", { name })); openStation(r.key); });
+      loadStations().then(() => { toast(T("{name} is a station now, in Stations", { name })); redrawDiscover(); redrawStations(); openStation(r.key); });
     }).catch(() => toast(T("The server didn't take it")));
   },
   digKeep: v => {

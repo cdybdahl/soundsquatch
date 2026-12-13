@@ -29,6 +29,10 @@
   "one": "bestand",
   "other": "bestanden"
  },
+ "#station": {
+  "one": "zender",
+  "other": "zenders"
+ },
  "#playlist": {
   "one": "playlist",
   "other": "playlists"
@@ -964,7 +968,7 @@
  "Your tags": "Jouw tags",
  "Your vinyl": "Je vinyl",
  "Yours": "Van jou",
- "{name} is a station now, on Discover": "{name} is nu een zender, bij Ontdekken",
+ "{name} is a station now, in Stations": "{name} is nu een zender, bij Zenders",
  "{name} is on in {room}": "{name} speelt in {room}",
  "{n} of {all}": "{n} van {all}",
  "{svc} versions of albums you have": "Versies op {svc} van albums die je hebt",
