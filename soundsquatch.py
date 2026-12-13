@@ -909,6 +909,8 @@ def setup():
         c.execute("create table if not exists archive_seen (identifier text primary key, first_seen real)")  # when an Archive favourite first appeared
         c.execute("create table if not exists persons (mbid text primary key, data text, fetched real)")
         c.execute("create table if not exists similar (mbid text primary key, name text, data text, fetched real)")  # ListenBrainz's artists like one: [[name, mbid]]
+        c.execute("create table if not exists ap_why (url text, at real, why text)")  # why autoplay put each song in a queue, for History (a year)
+        c.execute("create index if not exists ap_why_url on ap_why (url, at)")
         c.execute("create table if not exists leans (kind text, k text, label text, way integer, at real, primary key (kind, k))")  # less often (-1), more often (1): artists, tracks  # what a person worked on, beyond the shelves
         for k, data, fetched, complete in c.execute("select k, data, fetched, complete from artists"):
             d = json.loads(data)
@@ -4182,13 +4184,40 @@ def history(days):
             continue
         merged.append(r)
     rows = list(reversed(merged))
+    whys = ap_whys(rows)
     out = []
     for started, room, title, artist, album, outcome, played, duration, who, lib, url in rows:
         a = by_copy.get(copies(artist or "", album or ""))
         out.append({"t": round(started), "room": room or "", "title": title or "", "artist": artist or "", "album": album or "", "outcome": outcome or "",
                     "played": round(played or 0), "duration": round(duration or 0), "who": who or "", "library": lib, "album_id": a[0] if a else None, "art": a[4] if a else "",
-                    "url": url if streaming.by_url(url) and not a else ""})  # a Qobuz album not on the shelves: keepable
+                    "url": url if streaming.by_url(url) and not a else "",  # a Qobuz album not on the shelves: keepable
+                    "why": whys.get((url, started), "")})
     return {"plays": out}
+
+
+def ap_whys(rows):
+    """Why autoplay chose each play it chose: the reason kept when it put that song in a queue, the latest put in before
+    the play began and within a day of it. Plays autoplay didn't choose have none."""
+    urls = {r[10] for r in rows if r[10]}
+    if not urls or not rows:
+        return {}
+    try:
+        with db() as c:
+            got = {}
+            for u, at, w in c.execute("select url, at, why from ap_why where at > ? order by at", (min(r[0] for r in rows) - 86400,)):
+                if u in urls:
+                    got.setdefault(u, []).append((at, w))
+    except sqlite3.Error:
+        return {}
+    out = {}
+    for r in rows:
+        best = None
+        for at, w in got.get(r[10], ()):
+            if at <= r[0] + 5 and r[0] - at < 86400:
+                best = w
+        if best:
+            out[(r[10], r[0])] = best
+    return out
 
 
 def afterwork(req):
@@ -6360,6 +6389,10 @@ def ap_add(player, picks):
             why[t["url"]] = s["why"]
     radio_keep()
     kv_set("autoplay_why", dict(list(why.items())[-500:]))
+    now = time.time()
+    with db_lock, db() as c:  # History's copy: matched to the play by its address and the time it was added
+        c.executemany("insert into ap_why values (?, ?, ?)", [(t["url"], now, s["why"]) for t, s in zip(got, picks) if t.get("url")])
+        c.execute("delete from ap_why where at < ?", (now - 366 * 86400,))
 
 
 def ap_keep_once():

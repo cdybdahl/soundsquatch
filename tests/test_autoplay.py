@@ -205,6 +205,27 @@ class Keeper(unittest.TestCase):
         ss.ap_keep_once()
         self.assertFalse([a for a in self.room.added if "New" in a])
 
+    def test_history_says_why(self):
+        ss.kv_set("autoplay_rooms", {P: True})
+        ss.ap_keep_once()
+        new = self.room.q[6]
+        log = os.path.join(tempfile.mkdtemp(), "log.db")
+        import sqlite3
+        c = sqlite3.connect(log)
+        c.execute("create table plays (started real, room text, title text, artist text, album text, outcome text, played real, duration real, who text, library integer, url text)")
+        now = time.time()
+        c.execute("insert into plays values (?, 'Den', ?, ?, '', 'finished', 200, 200, '', 0, ?)", (now + 60, new["title"], new["artist"], new["url"]))
+        c.execute("insert into plays values (?, 'Den', 'Seed song 1', 'Seed', '', 'finished', 200, 200, '', 1, 'file:///seed1')", (now + 400,))
+        c.execute("insert into plays values (?, 'Den', ?, ?, '', 'finished', 200, 200, '', 0, ?)", (now - 3 * 86400, new["title"], new["artist"], new["url"]))  # before autoplay chose it
+        c.commit(); c.close()
+        real = ss.LOG_DB
+        ss.LOG_DB = log
+        self.addCleanup(lambda: setattr(ss, "LOG_DB", real))
+        plays = {(p["title"], p["t"] > now - 86400): p["why"] for p in ss.history(7)["plays"]}
+        self.assertTrue(plays[(new["title"], True)])  # autoplay's: why it came
+        self.assertEqual(plays[("Seed song 1", True)], "")  # chosen by a person
+        self.assertEqual(plays[(new["title"], False)], "")  # the same song, played days before autoplay chose it
+
     def test_radio_off_leaves_the_queue(self):
         ss.ap_keep_once()
         self.assertEqual(self.room.added, [])
