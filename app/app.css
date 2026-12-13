@@ -1986,3 +1986,12 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 /* History: each song's ⋯ (spin it again, a station, ban, less often) */
 .hist-more { flex: none; width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 16px; order: 9; }
 .hist-more .ic { width: 16px; height: 16px; }
+/* the app's own question (ask): in place of the browser's white prompt and confirm boxes */
+.ask .ask-note { margin: 6px 0 0; }
+.ask-f { display: block; margin-top: 18px; }
+.ask-f span { display: block; margin-bottom: 7px; font: 600 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.ask-in { width: 100%; box-sizing: border-box; height: 46px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--rule); background: var(--bg2); color: var(--ink); font: 16px var(--sans); outline: none; -webkit-appearance: none; }
+.ask-in:focus { border-color: var(--accent); }
+.ask-in::placeholder { color: var(--faint); }
+.ask-acts { justify-content: flex-end; }
+.ask-acts .btn { min-width: 110px; justify-content: center; }
