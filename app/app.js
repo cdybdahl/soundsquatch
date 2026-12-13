@@ -2902,7 +2902,7 @@ function applyHouse() {
     lm.textContent = T("Radio"); fitTab(lm);
   }
   const hist = $('#rail a[data-tab="history"]'); if (hist) hist.hidden = !on("features", "history");
-  const sta = $('#rail a[data-tab="stations"]'); if (sta) { sta.hidden = !on("features", "stations"); requestAnimationFrame(() => document.querySelectorAll("#rail a:not([hidden]) span").forEach(fitTab)); } // every tab measured again once it shows: the others make room
+  const sta = $('#rail a[data-tab="stations"]'); if (sta) { sta.hidden = !on("features", "stations"); requestAnimationFrame(fitTabs); } // every tab measured again once it shows: the others make room
   const sp = $("#rail a.rail-spoken"), pods = spokenHas("podcasts"), books = spokenHas("audiobooks");
   if (sp) { // podcasts and audiobooks (Music Assistant's): one tab, named after what the house has, none when it has neither
     sp.hidden = !pods && !books;
@@ -5604,6 +5604,14 @@ if (/[?&]lite\b/.test(location.search)) document.documentElement.classList.add("
 if (/[?&]wall\b/.test(location.search)) document.documentElement.classList.add("wall"); // the wall panel's screen: Now Playing drawn larger
 // a tab's word on one line in the rail: another language's longer ones (Afspeellijsten, Einstellungen) set smaller and
 // tighter until they fit, never broken
+// every tab's word at one size: the smallest any of them needs to fit, so the bar reads evenly
+function fitTabs() {
+  const tabs = Array.from(document.querySelectorAll("#rail a:not([hidden]) span"));
+  tabs.forEach(fitTab);
+  const px = Math.min.apply(null, tabs.map(s => parseFloat(getComputedStyle(s).fontSize) || 99));
+  tabs.forEach(s => { if (parseFloat(getComputedStyle(s).fontSize) > px) { s.style.fontSize = px + "px"; s.style.letterSpacing = ".02em"; } });
+}
+let fitT; window.addEventListener("resize", () => { clearTimeout(fitT); fitT = setTimeout(fitTabs, 200); }); // turned, or the window resized
 function fitTab(s) {
   s.style.fontSize = s.style.letterSpacing = "";
   const room = s.parentNode.clientWidth - 6;
