@@ -2918,11 +2918,11 @@ function drawSettings(el) {
   const file = $(".bk-restore input", el);
   if (file) file.addEventListener("change", () => {
     const f = file.files[0]; if (!f) return;
-    if (!confirm(`Restore from ${f.name}? What it holds replaces what is here now.`)) { file.value = ""; return; }
+    ask({ kicker: T("Backups"), title: T("Restore from {file}?", { file: esc(f.name) }), note: T("What it holds replaces what is here now."), ok: T("Restore"), danger: true }).then(ok => { if (!ok) { file.value = ""; return; }
     const rd = new FileReader();
     rd.onload = () => { let data; try { data = JSON.parse(rd.result); } catch (e) { return toast(T("That isn't a Soundsquatch backup")); }
       api("/api/import", data).then(r => { if (r.error) return toast(r.error); toast(`Restored: ${r.marks} marks, ${r.stations} stations, ${r.bans} bans`); loadMarks(); loadStations().catch(() => {}); VIEWS.settings(current.el); }).catch(() => toast(T("The server didn't take it"))); };
-    rd.readAsText(f);
+    rd.readAsText(f); });
   });
   api("/api/bans").then(r => {
     const box = $("#set-bans", el); if (!box) return;
@@ -4066,7 +4066,9 @@ const ACT = {
   },
   banLift: (v, t) => { api("/api/ban", { kind: t.dataset.kind, lift: v }).then(() => { loadBans(); t.closest(".ban").remove(); toast(T("Unbanned")); }); },
   setFeat: v => { const f = {}; f[v] = !A.cfg.features[v];
-    if (v === "write_files" && f[v] && !confirm("Let Soundsquatch change your music files? Genres, titles and covers are written into them (what they had before is kept, to put back), and Remove from the library moves an album's files to music-removed. Nothing is ever deleted.")) return; saveSettings({ features: f }, `${v === "home_assistant" ? "Home Assistant" : FEATS.find(x => x[0] === v)[1]} ${f[v] ? "on" : "off"} for the house`)
+    if (v === "write_files" && f[v] && !A.askedFiles) return ask({ kicker: T("Settings"), title: T("Let Soundsquatch change your music files?"), note: T("Genres, titles and covers are written into them (what they had before is kept, to put back), and Remove from the library moves an album's files to music-removed. Nothing is ever deleted."), ok: T("Let it") })
+      .then(ok => { if (ok) { A.askedFiles = true; ACT.setFeat(v); A.askedFiles = false; } });
+    saveSettings({ features: f }, `${v === "home_assistant" ? "Home Assistant" : FEATS.find(x => x[0] === v)[1]} ${f[v] ? "on" : "off"} for the house`)
     .then(() => { if (v === "home_assistant" || v === "stations") loadStations().catch(() => {}); if (v === "home_assistant") setTimeout(() => loadLibrary().catch(() => {}), 4000);
       if (v === "prefer_captured") [5, 15].forEach(t => setTimeout(() => loadLibrary().catch(() => {}), t * 1000)); }); }, // the shelves sorted again, each album under its other copy
   setDisc: v => { const f = {}; f[v] = !A.cfg.discover[v]; saveSettings({ discover: f }, `${DISC.find(x => x[0] === v)[1]} ${f[v] ? "shown" : "hidden"} on Discover`); },
@@ -4424,13 +4426,13 @@ const ACT = {
   seedRemove: v => { const k = $("#sheet [data-station]").dataset.station; stationEdit({ what: "remove", key: k, artist: v }).then(() => openStation(k)); },
   stationRename: () => {
     const k = $("#sheet [data-station]").dataset.station, st = A.stations.stations.find(x => x.key === k);
-    const name = (prompt(T("Name the station:"), st.name) || "").trim(); if (!name) return;
-    const blurb = prompt(T("A line about it (optional):"), st.blurb || ""); stationEdit({ what: "rename", key: k, name: name, blurb: blurb == null ? st.blurb : blurb }).then(() => openStation(k));
+    ask({ kicker: T("Station"), title: T("Rename"), fields: [{ label: T("Its name"), value: st.name, max: 60 }, { label: T("A line about it (optional)"), value: st.blurb || "", max: 120 }], ok: T("Save"), back: () => openStation(k) })
+      .then(v => { if (v) stationEdit({ what: "rename", key: k, name: v[0], blurb: v[1] }).then(() => openStation(k)); });
   },
   stationDelete: () => {
     const k = $("#sheet [data-station]").dataset.station, st = A.stations.stations.find(x => x.key === k);
-    if (!confirm(`Delete the ${st.name} station? Its seed artists go with it.`)) return;
-    closeSheet(); stationEdit({ what: "delete", key: k }, `${st.name} is gone`);
+    ask({ kicker: T("Station"), title: T("Delete {name}?", { name: esc(st.name) }), note: T("Its seed artists go with it."), ok: T("Delete"), danger: true, back: () => openStation(k) })
+      .then(ok => { if (ok) stationEdit({ what: "delete", key: k }, `${st.name} is gone`); });
   },
   apSet: v => { const i = v.indexOf(":"), ch = {}; ch[v.slice(0, i)] = +v.slice(i + 1); saveSettings({ autoplay: ch }); },
   apToggle: v => { const ch = {}; ch[v] = !A.cfg.autoplay[v]; saveSettings({ autoplay: ch }); },
@@ -4459,9 +4461,10 @@ const ACT = {
   },
   leanUndo: (v, t) => api("/api/lean", { kind: t.dataset.kind, key: v, way: "none" })
     .then(() => { toast(T("As before")); if (current && current.kind === "settings") drawLeans(current.el); }).catch(() => toast(T("The server didn't answer"))),
+  askCancel: () => { const a = A.ask; A.ask = null; if (a && a.back) a.back(); else closeSheet(); if (a) a.done(null); },
   stationNew: () => {
-    const name = (prompt(T("Name the new station:")) || "").trim(); if (!name) return;
-    stationEdit({ what: "new", name: name }).then(r => { if (r && r.key) openStation(r.key); });
+    ask({ kicker: T("New station"), title: T("Name it"), note: T("Then add a few artists who set its mood."), fields: [{ placeholder: T("Late night, Sunday morning…"), max: 60 }], ok: T("Make it") })
+      .then(v => { if (v) stationEdit({ what: "new", name: v[0] }).then(r => { if (r && r.key) openStation(r.key); }); });
   },
   stationBeyond: v => {
     const st = A.stations.stations.find(x => x.key === v); if (!st) return;
@@ -4549,7 +4552,11 @@ const ACT = {
   addToPlaylist: v => openPlaylistPicker(v),
   plPick: (v, t) => {
     const what = t.closest("[data-what]").dataset.what.split(":"), body = { playlist_id: v ? plId(v) : null };
-    if (!v) { body.name = (prompt(T("Name the new playlist:")) || "").trim(); if (!body.name) return; }
+    if (!v) return ask({ kicker: T("New playlist"), title: T("Name it"), fields: [{ max: 80 }], ok: T("Make it") }).then(n => { if (n) ACT.plPickNamed(what, body, n[0]); });
+    ACT.plPickNamed(what, body, "");
+  },
+  plPickNamed: (what, body, name) => {
+    if (name) body.name = name;
     if (what[0] === "urls") body.urls = A.plUrls || []; // songs off the shelves, by their addresses
     else body[what[0] === "album" ? "album_id" : "track_id"] = +what[1];
     closeSheet();
@@ -4567,24 +4574,26 @@ const ACT = {
     openSheet(`<div data-pl="${v}"><div class="kicker">${T("Playlist")}</div><h3>${esc(p.name || "")}</h3>
     <div class="acts col">${can.indexOf("rename") >= 0 ? `<button class="btn ghost" data-act="plRename" data-v="${v}">${T("Rename")}</button>` : ""}${can.indexOf("delete") >= 0 ? `<button class="btn ghost danger" data-act="plDelete" data-v="${v}">${T("Delete the playlist")}</button>` : ""}</div></div>`); },
   plRename: v => {
-    const name = (prompt(T("A new name:")) || "").trim(); if (!name) return; closeSheet();
-    api("/api/playlist-do", { what: "rename", playlist_id: +v, name: name }).then(() => { forgetPlaylists(); (A.playlists || []).forEach(p => { if (String(p.id) === v) p.name = name; }); VIEWS.playlist(current.el, v); });
+    const p = (A.playlists || []).find(x => String(x.id) === v) || {};
+    ask({ kicker: T("Playlist"), title: T("Rename"), fields: [{ value: p.name || "", max: 80 }], ok: T("Save"), back: () => ACT.playlistMenu(v) }).then(n => { if (!n) return; const name = n[0];
+    api("/api/playlist-do", { what: "rename", playlist_id: +v, name: name }).then(() => { forgetPlaylists(); (A.playlists || []).forEach(p => { if (String(p.id) === v) p.name = name; }); VIEWS.playlist(current.el, v); }); });
   },
   plDelete: v => {
-    if (!confirm("Delete this playlist? Its tracks stay in the library.")) return; closeSheet();
-    api("/api/playlist-do", { what: "delete", playlist_id: +v }).then(() => { forgetPlaylists(); toast(T("Playlist deleted")); location.hash = "#/playlists"; });
+    const p = (A.playlists || []).find(x => String(x.id) === v) || {};
+    ask({ kicker: T("Playlist"), title: T("Delete {name}?", { name: esc(p.name || T("this playlist")) }), note: T("Its tracks stay in the library."), ok: T("Delete"), danger: true, back: () => ACT.playlistMenu(v) })
+      .then(ok => { if (ok) api("/api/playlist-do", { what: "delete", playlist_id: +v }).then(() => { forgetPlaylists(); toast(T("Playlist deleted")); location.hash = "#/playlists"; }); });
   },
   plNew: () => {
-    const name = (prompt(T("Name the new playlist:")) || "").trim(); if (!name) return;
+    ask({ kicker: T("New playlist"), title: T("Name it"), fields: [{ max: 80 }], ok: T("Make it") }).then(n => { if (!n) return; const name = n[0];
     api("/api/playlist-do", { what: "new", name: name }).then(r => {
       if (r.error && !r.playlist_id) return toast(T("{server} wouldn't make it", { server: SERVER() }));
       if (r.error) toast(T("There's one by that name already: here it is"));
       forgetPlaylists(); playlistsList().then(() => { location.hash = "#/playlist/" + r.playlist_id; });
-    }).catch(noAnswer);
+    }).catch(noAnswer); });
   },
   saveQueue: () => {
-    const name = (prompt(T("Save the queue as a playlist called:")) || "").trim(); if (!name) return;
-    api("/api/playlist-do", { what: "save", name: name, player: A.room }).then(r => { if (r.error) return toast(T("Couldn't save the queue: {why}", { why: r.error })); forgetPlaylists(); toast(`Saved as ${name}`); }).catch(noAnswer);
+    ask({ kicker: T("Save the queue"), title: T("As a playlist called"), fields: [{ max: 80 }], ok: T("Save") }).then(n => { if (!n) return; const name = n[0];
+    api("/api/playlist-do", { what: "save", name: name, player: A.room }).then(r => { if (r.error) return toast(T("Couldn't save the queue: {why}", { why: r.error })); forgetPlaylists(); toast(`Saved as ${name}`); }).catch(noAnswer); });
   },
   trackDo: (v, t) => {
     const p = t.closest("[data-track]").dataset.track.split(":");
@@ -4740,7 +4749,7 @@ function openTrackMenu(v) {
       ${isMA() ? "" : `<button class="lm-more-open" data-act="lmInfo" data-v="track:${t.id}">${icon("more")} ${T("More from Lyrion")}</button>`}<div id="lm-sheet"></div></div>`);
   });
 }
-function openSheet(html) { const s = $("#sheet"); s.innerHTML = `<div class="sheet-bg" data-act="closeSheet"></div><div class="sheet-card">${html}</div>`; s.hidden = false; requestAnimationFrame(() => s.classList.add("on")); }
+function openSheet(html) { const s = $("#sheet"); clearTimeout(s.closing); s.innerHTML = `<div class="sheet-bg" data-act="closeSheet"></div><div class="sheet-card">${html}</div>`; s.hidden = false; requestAnimationFrame(() => s.classList.add("on")); }
 // the page drawn afresh (after an edit to what it shows)
 function redraw() {
   const h = location.hash || "#/", view = A.views.get(h);
@@ -4807,7 +4816,27 @@ function genresDone(v, body) {
     setTimeout(() => loadLibrary().catch(() => {}), 1500);
   }).catch(() => toast(T("The server didn't answer")));
 }
-function closeSheet() { const s = $("#sheet"); s.classList.remove("on"); setTimeout(() => { s.hidden = true; s.innerHTML = ""; }, 220); }
+function closeSheet() { const s = $("#sheet"); s.classList.remove("on"); clearTimeout(s.closing); s.closing = setTimeout(() => { s.hidden = true; s.innerHTML = ""; }, 220); }
+/* the app's own question, in a sheet, in place of the browser's prompt() and confirm() (a white box, not ours).
+   o: { kicker, title, note, fields: [{ label, value, placeholder, max }], ok, danger, back }. Resolves the fields' values
+   (or true, with none), or null on Cancel; Cancel goes back to the sheet it came from (o.back) or closes. */
+function ask(o) {
+  return new Promise(done => {
+    const fields = o.fields || [];
+    A.ask = { done, back: o.back };
+    openSheet(`<form class="ask" data-ask>${o.kicker ? `<div class="kicker">${o.kicker}</div>` : ""}<h3>${o.title}</h3>${o.note ? `<p class="dim ask-note">${o.note}</p>` : ""}
+      ${fields.map((f, i) => `<label class="ask-f">${f.label ? `<span>${f.label}</span>` : ""}<input class="ask-in" data-i="${i}" type="text" maxlength="${f.max || 80}" value="${esc(f.value || "")}" placeholder="${esc(f.placeholder || "")}" autocomplete="off" autocorrect="off" spellcheck="false"></label>`).join("")}
+      <div class="acts ask-acts"><button type="button" class="btn ghost" data-act="askCancel">${T("Cancel")}</button><button type="submit" class="btn ${o.danger ? "danger-solid" : ""}">${o.ok || T("OK")}</button></div></form>`);
+    const form = $("#sheet [data-ask]");
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      const vals = Array.from(form.querySelectorAll(".ask-in")).map(x => x.value.trim());
+      if (fields.length && !vals[0]) { form.querySelector(".ask-in").focus(); return; } // the first is the one that's needed
+      A.ask = null; closeSheet(); done(fields.length ? vals : true);
+    });
+    const first = form.querySelector(".ask-in"); if (first) setTimeout(() => { first.focus(); first.select(); }, 60);
+  });
+}
 function openQobuz(r) {
   A.sheetShelf = tapShelf;
   openSheet(`<div class="qs" data-r="${esc(JSON.stringify(r))}">${r.cover ? `<img src="${esc(pic(r.cover, 640))}" alt="">` : ""}<div><div class="kicker">On ${SVC()}</div><h3>${esc(r.album)}</h3><div class="dim">${esc(r.artist)}</div>
