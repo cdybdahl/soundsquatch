@@ -1995,3 +1995,6 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .ask-in::placeholder { color: var(--faint); }
 .ask-acts { justify-content: flex-end; }
 .ask-acts .btn { min-width: 110px; justify-content: center; }
+/* the phone's Magazine front: the search line fits the screen, so the Settings gear beside it is there (it was pushed off) */
+.fp-search { min-width: 0; }
+.fp-search span { min-width: 0; }

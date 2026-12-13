@@ -2902,7 +2902,7 @@ function applyHouse() {
     lm.textContent = T("Radio"); fitTab(lm);
   }
   const hist = $('#rail a[data-tab="history"]'); if (hist) hist.hidden = !on("features", "history");
-  const sta = $('#rail a[data-tab="stations"]'); if (sta) { sta.hidden = !on("features", "stations"); fitTab($("span", sta)); } // measured once it shows
+  const sta = $('#rail a[data-tab="stations"]'); if (sta) { sta.hidden = !on("features", "stations"); requestAnimationFrame(() => document.querySelectorAll("#rail a:not([hidden]) span").forEach(fitTab)); } // every tab measured again once it shows: the others make room
   const sp = $("#rail a.rail-spoken"), pods = spokenHas("podcasts"), books = spokenHas("audiobooks");
   if (sp) { // podcasts and audiobooks (Music Assistant's): one tab, named after what the house has, none when it has neither
     sp.hidden = !pods && !books;
@@ -5608,8 +5608,9 @@ function fitTab(s) {
   s.style.fontSize = s.style.letterSpacing = "";
   const room = s.parentNode.clientWidth - 6;
   if (!room || s.scrollWidth <= room) return;
+  const was = parseFloat(getComputedStyle(s).fontSize) || 10; // from the size it's set at (the phone's bar is 9.5px), never larger
   s.style.letterSpacing = ".02em";
-  for (let px = 10; px >= 7 && s.scrollWidth > room; px -= 0.5) s.style.fontSize = px + "px";
+  for (let px = Math.min(10, was); px >= 7 && s.scrollWidth > room; px -= 0.5) s.style.fontSize = px + "px";
 }
 function start() {
   document.querySelectorAll("#rail a span").forEach(s => { s.textContent = T(s.textContent); fitTab(s); }); // the tabs, written in the page in English
