@@ -6053,6 +6053,7 @@ def start_station(req):
             rpc(player, "playerpref", DSTM, "PLUGIN_LASTMIX_DSTM_ITEM")
     else:
         shelf_sessions[player] = {"station": st["key"], "pool": pool, "used": set(first), "at": time.time()}
+    sessions_keep()
     rpc(player, "playlist", "shuffle", "0")  # in order: the opening songs are mixed here; Lyrion's shuffle reshuffles
     rpc(player, "playlist", "index", "0")     # what has played whenever more is added (Shaker twice, 2026-12-14)
     rpc(player, "mode", "play")
@@ -6138,6 +6139,7 @@ def shelf_keeper():
     time.sleep(30)
     while True:
         shelf_keep_once()
+        sessions_keep()
         time.sleep(20)
 
 
@@ -6443,6 +6445,25 @@ autoplay.fold = key  # names compared as bans and marks compare them
 AP_RANGE = {"outside": (0, 100), "agree": (1, 5), "rest_days": (0, 365), "spacing": (0, 50), "day_cap": (1, 50)}
 AP_FILL, AP_LOW = 5, 2  # songs added at a time; added when this many or fewer are left after the one playing
 autoplay_sessions = {}  # player → {station, seeds, at}: a station reaching beyond the shelves, playing in a room
+
+
+def sessions_keep():
+    """The rooms' stations kept through a restart (installing an update in the morning lost the office's Chill, which
+    carried on as the room's radio from its own picks): in kv, written when they change."""
+    got = {"ap": autoplay_sessions, "shelf": {p: dict(v, used=sorted(v["used"])) for p, v in shelf_sessions.items()}}
+    if got != sessions_keep.last:
+        kv_set("station_sessions", got)
+        sessions_keep.last = json.loads(json.dumps(got))
+sessions_keep.last = None
+
+
+def sessions_load():
+    got = kv_get("station_sessions") or {}
+    for p, v in (got.get("ap") or {}).items():
+        autoplay_sessions.setdefault(p, v)
+    for p, v in (got.get("shelf") or {}).items():
+        shelf_sessions.setdefault(p, dict(v, used=set(v.get("used") or [])))
+    sessions_keep.last = json.loads(json.dumps(got)) if got else None
 ap_wake = threading.Event()  # the fetcher, woken when seeds change
 ap_wanted = deque(maxlen=200)  # artists asked about lately (previews, rooms' radios): their lists fetched too
 ap_cache = {}  # what's worked out now and then: hubs, history → (when, value)
@@ -6623,16 +6644,25 @@ def ap_choose(seeds, n, player="", over=None, upcoming=()):
     return ranked, picks
 
 
-def ap_room_seeds(st):
-    """A room radio's seeds: the artists of what it has just played, newest first (five), the playing one with them."""
+def ap_room_seeds(st, player=""):
+    """A room radio's seeds: the artists of what it has just played that someone put on, newest first (five), the
+    playing one with them. Not the radio's own songs: seeded by its picks, a room drifts (Chill in the office became The
+    Strokes and Parquet Courts, 2026-12-14). Only when everything is the radio's, its own."""
     cur = int(st.get("playlist_cur_index") or 0)
+    ours = radio_added.get(player, set())
+    played = list(reversed([t for t in st.get("playlist_loop") or [] if int(t.get("playlist index") or 0) <= cur]))
     out = []
-    for t in reversed([t for t in st.get("playlist_loop") or [] if int(t.get("playlist index") or 0) <= cur]):
-        a = (split_artists(t.get("artist") or "") or [""])[0]
-        if key(a) not in NOT_ARTISTS and a not in out:
-            out.append(a)
-        if len(out) == 5:
-            break
+    for chosen in (True, False):
+        for t in played:
+            if chosen and t.get("url") in ours:
+                continue
+            a = (split_artists(t.get("artist") or "") or [""])[0]
+            if key(a) not in NOT_ARTISTS and a not in out:
+                out.append(a)
+            if len(out) == 5:
+                return out
+        if out:
+            return out
     return out
 
 
@@ -6703,12 +6733,14 @@ def ap_keep_once():
             cur, total = int(st.get("playlist_cur_index") or 0), int(st.get("playlist_tracks") or 0)
             if total - cur - 1 > AP_LOW:
                 continue
-            seeds = ses["seeds"] if ses else ap_room_seeds(st)
+            seeds = ses["seeds"] if ses else ap_room_seeds(st, player)
             if not seeds:
                 continue
             if not ses:
                 ap_wanted.extend(seeds)
-            upcoming = [t for t in st.get("playlist_loop") or [] if int(t.get("playlist index") or 0) > cur]
+            # the song playing counts as heard too: the log has it only once it ends, so Parquet Courts, just begun, was
+            # free to come again four songs on (2026-12-14)
+            upcoming = [t for t in st.get("playlist_loop") or [] if int(t.get("playlist index") or 0) >= cur]
             _, picks = ap_choose(seeds, AP_FILL, player, upcoming=upcoming)
             if picks:
                 ap_add(player, picks)
@@ -6742,7 +6774,8 @@ def ap_lyrion_radio():
 
 def autoplay_keeper():
     """Every twenty seconds, the rooms with autoplay topped up (ap_keep_once); every five minutes Lyrion's radio handed
-    over again (a room turned on in another app, a new room)."""
+    over again (a room turned on in another app, a new room). The stations playing before a restart carry on."""
+    sessions_load()
     time.sleep(30)
     last = 0
     while True:
@@ -6754,6 +6787,7 @@ def autoplay_keeper():
                 if not AUTOPLAY:
                     return
                 ap_keep_once()
+                sessions_keep()
             except Exception as e:
                 note_error(f"autoplay keeper: {type(e).__name__}: {e}"[:200])
         elif not AUTOPLAY:

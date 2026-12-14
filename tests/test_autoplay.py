@@ -255,5 +255,34 @@ class Keeper(unittest.TestCase):
         self.assertEqual(ss.leans_list(), [])
 
 
+class Holes(unittest.TestCase):
+    """2026-12-14, the office: Parquet Courts twice four songs apart, and Chill drifting to The Strokes."""
+    def test_playing_song_counts_as_heard(self):  # the log has it only once it ends
+        rules = ap.Rules(OPTS, [], P, upcoming=[{"artist": "Parquet Courts", "title": "Tenderness"}])
+        self.assertFalse(rules.artist_ok("Parquet Courts"))
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "soundsquatch.py")).read()
+        self.assertIn('if int(t.get("playlist index") or 0) >= cur]', src[src.index("def ap_keep_once("):])
+
+    def test_room_radio_seeded_by_what_someone_put_on(self):
+        ss.radio_added[P] = {"qobuz://strokes", "qobuz://gorillaz"}
+        st = {"playlist_cur_index": "3", "playlist_loop": [
+            {"playlist index": 0, "artist": "Acetone", "url": "file:///acetone"},
+            {"playlist index": 1, "artist": "Luna", "url": "file:///luna"},
+            {"playlist index": 2, "artist": "The Strokes", "url": "qobuz://strokes"},
+            {"playlist index": 3, "artist": "Gorillaz", "url": "qobuz://gorillaz"}]}
+        self.assertEqual(ss.ap_room_seeds(st, P), ["Luna", "Acetone"])
+        ss.radio_added[P] = {"file:///acetone", "file:///luna", "qobuz://strokes", "qobuz://gorillaz"}
+        self.assertEqual(ss.ap_room_seeds(st, P)[0], "Gorillaz")  # all the radio's: its own, as before
+        ss.radio_added.pop(P)
+
+    def test_station_survives_a_restart(self):
+        ss.autoplay_sessions[P] = {"station": "chill", "seeds": ["Acetone"], "at": 1}
+        ss.sessions_keep()
+        ss.autoplay_sessions.clear()
+        ss.sessions_load()
+        self.assertEqual(ss.autoplay_sessions[P]["station"], "chill")
+        ss.autoplay_sessions.clear()
+
+
 if __name__ == "__main__":
     unittest.main()
