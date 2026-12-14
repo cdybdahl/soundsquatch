@@ -1369,6 +1369,11 @@ html.mag .mast-line span { letter-spacing: .24em; }
 .tt-rec img, .tt-rec .noart { width: 48px; height: 48px; object-fit: contain; background: var(--bg3); }
 .tt-rec b { display: block; font: 600 15px var(--sans); } .tt-rec i { display: block; font: 13px var(--serif); color: var(--dim); }
 @media (max-width: 640px) { #sheet .sheet-card { width: calc(100vw - 24px); padding: 22px 18px; max-height: 86vh; } }
+/* a sheet with a lot to it (a station: its seeds, the field to add one): the phone's whole screen, Done at its top */
+@media (max-width: 640px) { #sheet .sheet-card.full { width: 100vw; height: 100%; max-height: none; border-radius: 0; border: 0; padding: calc(12px + env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom)); } }
+.st-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.st-sheet .acts.col { margin-top: 18px; }
+.st-sheet .seed-add { margin: 0 0 4px; }
 /* the turntable's panel: cover and heading side by side, the rest beside them; on the phone, under both */
 .tt-panel { grid-template-areas: "art text" "art more"; }
 .tt-panel .vpull-art { grid-area: art; align-self: start; } .tt-panel .vpull-text { grid-area: text; } .tt-panel .tt-more { grid-area: more; min-width: 0; }

@@ -2106,19 +2106,22 @@ function stationCard(st) {
 function openStation(k) {
   const st = (A.stations && A.stations.stations || []).find(x => x.key === k); if (!st) return;
   const n = st.dig ? digAlbums(st.dig).length : 0, can = st.dig ? n > 0 : st.seeds.length > 0;
-  openSheet(`<div data-station="${esc(st.key)}"><div class="kicker">${T("Station")}</div><h3>${esc(st.name)}</h3>${st.blurb ? `<div class="dim">${esc(st.blurb)}</div>` : ""}
+  // on the phone the whole screen (sheet "full"); first what it does (Spin), then how it reaches, then its seeds with the
+  // field to add one above them, so a station with thirty seeds doesn't hide it
+  openSheet(`<div class="st-sheet" data-station="${esc(st.key)}"><div class="st-top"><div class="kicker">${T("Station")}</div><button class="pill" data-act="closeSheet">${T("Done")}</button></div>
+    <h3>${esc(st.name)}</h3>${st.blurb ? `<div class="dim">${esc(st.blurb)}</div>` : ""}
+    <div class="acts col">${can ? `<button class="btn" data-act="stationGo" data-v="${esc(st.key)}">${icon("radio")} ${T("Spin it in {room}", { room: esc(roomName(A.room)) })}</button>` : st.dig ? `<p class="dim">${T("Nothing in your library fits its dig now.")}</p>` : `<p class="dim">${T("Add a seed artist or two to spin it.")}</p>`}
+    ${apOn() && !st.dig && st.beyond && st.seeds.length ? `<button class="btn ghost" data-act="stationPreview" data-v="${esc(st.key)}">${icon("list")} ${T("What it would play")}</button>` : ""}</div>
+    ${toggle("stationBeyond", st.key, st.beyond, T("Beyond your library"), T("on, autoplay can bring in music you don't own; off, only what's in your library"))}
     <p class="plan-note">${st.dig ? (st.beyond ? T("Songs from the {n} albums that match its dig, then autoplay picks similar music.", { n: n.toLocaleString(LOCALE) })
         : T("Only songs from the {n} albums that match its dig, worked out again each time it starts.", { n: n.toLocaleString(LOCALE) }))
       : st.beyond ? T("Three of its seed artists, nine of their tracks, then autoplay picks similar music.") : T("Only its seed artists and similar artists from your library.")}</p>
-    ${toggle("stationBeyond", st.key, st.beyond, T("Beyond your library"), T("on, autoplay can bring in music you don't own; off, only what's in your library"))}
-    ${apOn() && !st.dig && st.beyond && st.seeds.length ? `<div class="acts col"><button class="btn ghost" data-act="stationPreview" data-v="${esc(st.key)}">${icon("list")} ${T("What it would play")}</button></div>` : ""}
-    <div class="acts col">${can ? `<button class="btn" data-act="stationGo" data-v="${esc(st.key)}">${icon("radio")} ${T("Spin it in {room}", { room: esc(roomName(A.room)) })}</button>` : st.dig ? `<p class="dim">${T("Nothing in your library fits its dig now.")}</p>` : `<p class="dim">${T("Add a seed artist or two to spin it.")}</p>`}</div>
     ${st.dig ? "" : `<div class="kicker seeds-h">${T("Seed artists")} <span class="count-inline">${st.seeds.length}</span></div>
     ${apOn() && st.seeds.length < 3 ? `<p class="plan-note">${T("Add three or more artists who set the mood. Then What it would play shows what autoplay brings in, before anything plays.")}</p>` : ""}
-    <div class="seeds">${st.seeds.map(n => `<span class="seed"><a href="${artistHref(n)}" data-act="closeSheet">${esc(n)}</a><button data-act="seedRemove" data-v="${esc(n)}" aria-label="Take ${esc(n)} off">${icon("close")}</button></span>`).join("")}</div>
-    <div class="seed-add"><input id="seed-in" list="seed-list" placeholder="${T("Add an artist from your library")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-      <datalist id="seed-list">${A.artists.map(a => `<option value="${esc(a[0])}">`).join("")}</datalist><button class="pill" data-act="seedAdd">${T("Add")}</button></div>`}
-    <div class="station-foot"><button class="pill" data-act="stationRename">${T("Rename")}</button><button class="pill danger" data-act="stationDelete">${T("Delete the station")}</button></div></div>`);
+    <div class="seed-add"><input id="seed-in" list="seed-list" placeholder="${T("Add an artist from your library")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+      <datalist id="seed-list">${A.artists.map(a => `<option value="${esc(a[0])}">`).join("")}</datalist><button class="pill" data-act="seedAdd">${T("Add")}</button></div>
+    <div class="seeds">${st.seeds.map(n => `<span class="seed"><a href="${artistHref(n)}" data-act="closeSheet">${esc(n)}</a><button data-act="seedRemove" data-v="${esc(n)}" aria-label="Take ${esc(n)} off">${icon("close")}</button></span>`).join("")}</div>`}
+    <div class="station-foot"><button class="pill" data-act="stationRename">${T("Rename")}</button><button class="pill danger" data-act="stationDelete">${T("Delete the station")}</button></div></div>`, "full");
   const input = $("#seed-in"); if (input) input.addEventListener("keydown", e => { if (e.key === "Enter") ACT.seedAdd(); });
 }
 /* ───────────────────────── autoplay: Soundsquatch's own radio ─────────────────────────
@@ -4164,7 +4167,8 @@ const ACT = {
   seedAdd: () => {
     const input = $("#seed-in"), k = $("#sheet [data-station]").dataset.station, name = (input.value || "").trim(); if (!name) return;
     const known = A.artists.find(a => norm(a[0]) === norm(name));
-    stationEdit({ what: "add", key: k, artist: known ? known[0] : name }, known ? "" : `${name} isn't in your library: the station will skip it until it is`).then(() => openStation(k));
+    stationEdit({ what: "add", key: k, artist: known ? known[0] : name }, known ? T("{who} added", { who: known[0] }) : `${name} isn't in your library: the station will skip it until it is`)
+      .then(() => { openStation(k); const i = $("#seed-in"); if (i) i.focus(); });  // the next one can be typed straight away
   },
   // never play an artist, from their page (or lift it): asked first, as it reaches every room
   artistBan: v => {
@@ -4778,7 +4782,7 @@ function openTrackMenu(v) {
       ${isMA() ? "" : `<button class="lm-more-open" data-act="lmInfo" data-v="track:${t.id}">${icon("more")} ${T("More from Lyrion")}</button>`}<div id="lm-sheet"></div></div>`);
   });
 }
-function openSheet(html) { const s = $("#sheet"); clearTimeout(s.closing); s.innerHTML = `<div class="sheet-bg" data-act="closeSheet"></div><div class="sheet-card">${html}</div>`; s.hidden = false; requestAnimationFrame(() => s.classList.add("on")); }
+function openSheet(html, cls) { const s = $("#sheet"); clearTimeout(s.closing); s.innerHTML = `<div class="sheet-bg" data-act="closeSheet"></div><div class="sheet-card${cls ? " " + cls : ""}">${html}</div>`; s.hidden = false; requestAnimationFrame(() => s.classList.add("on")); }
 // the page drawn afresh (after an edit to what it shows)
 function redraw() {
   const h = location.hash || "#/", view = A.views.get(h);
