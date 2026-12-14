@@ -6874,6 +6874,24 @@ def ap_add(player, picks):
         c.execute("delete from ap_why where at < ?", (now - 366 * 86400,))
 
 
+def ap_stalled(st, plays, player, now=None):
+    """A room stopped by a song that wouldn't open: Lyrion stops there rather than going on (a streaming song gone from
+    the service: Acetone's How Sweet I Roamed left the Living Room silent at 1:57, 2026-12-14). Told from a stop asked
+    for: stopped on a song not begun, more after it, and the song before finished playing within the last five minutes
+    (a stop pressed mid-song leaves that one stopped or skipped, not finished)."""
+    if st.get("mode") != "stop":
+        return False
+    cur, total = int(st.get("playlist_cur_index") or 0), int(st.get("playlist_tracks") or 0)
+    if cur >= total - 1 or float(st.get("time") or 0) > 0:
+        return False
+    mine = [p for p in plays if p.get("player") == player]
+    if not mine:
+        return False
+    last = max(mine, key=lambda p: p.get("started") or 0)
+    ended = (last.get("started") or 0) + (last.get("played") or 0)
+    return last.get("outcome") == "finished" and 0 <= (now or time.time()) - ended < 300
+
+
 def ap_keep_once():
     """One look at each room with autoplay: a station reaching beyond the shelves, or the room's radio on. Two songs or
     fewer left after the one playing: five more, by the house's rules. A station stopped six hours lets go. Not until the
@@ -6881,11 +6899,18 @@ def ap_keep_once():
     if not library_ready():
         return
     rooms = ap_rooms()
-    for player in set(autoplay_sessions) | {p for p, on in rooms.items() if on}:
-        if player in shelf_sessions:
-            continue  # a station that stays on the shelves keeps its own queue
+    recent = None
+    for player in set(autoplay_sessions) | set(shelf_sessions) | {p for p, on in rooms.items() if on}:
         try:
             st = rpc(player, "status", "0", "1000", "tags:alu")
+            if (player in autoplay_sessions or player in shelf_sessions) and st.get("mode") == "stop":
+                recent = ap_plays(1) if recent is None else recent
+                if ap_stalled(st, recent, player):
+                    rpc(player, "playlist", "index", str(int(st.get("playlist_cur_index") or 0) + 1))  # on to the next
+                    note_error(f"squatchmix: {player}: a song wouldn't open; went on to the next")
+                    continue
+            if player in shelf_sessions:
+                continue  # a station that stays on the shelves keeps its own queue
             ses = autoplay_sessions.get(player)
             if st.get("mode") != "play":
                 if ses and time.time() - ses["at"] > 6 * 3600:
