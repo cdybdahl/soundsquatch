@@ -59,6 +59,9 @@ class Qobuz:
     def top_songs(self, name, player, n=3):
         return lms_qobuz.top_songs(name, player, n)
 
+    def top_songs_sure(self, name, player, n=3):
+        return lms_qobuz.top_songs_sure(name, player, n)
+
     def songs(self, term, player):
         return lms_qobuz.songs(term, player)
 

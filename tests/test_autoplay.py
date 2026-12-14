@@ -284,5 +284,52 @@ class Holes(unittest.TestCase):
         ss.autoplay_sessions.clear()
 
 
+class Familiar(unittest.TestCase):
+    """Discovery isn't the famous you've passed on: Gorillaz (395k listeners, 19 of your scrobbles in fifteen years),
+    Mumford & Sons, Coldplay came in as "new to you" in Chill (2026-12-14)."""
+    KNOWN = {"gorillaz": (19, 395188), "coldplay": (0, 452334), "hammock": (5, 66767), "ray lamontagne": (49, 117682), "szjerdene": (0, 2854)}
+
+    def test_who_is_new(self):
+        self.assertEqual(ap.familiar(19, 395188), "passed")
+        self.assertEqual(ap.familiar(0, 452334), "avoided")
+        self.assertEqual(ap.familiar(0, 2854), "new")
+        self.assertEqual(ap.familiar(5, 66767), "heard")  # not famous: a few plays aren't a verdict
+        self.assertEqual(ap.familiar(49, 117682), "heard")
+        self.assertEqual(ap.familiar(0, None), "new")  # fame unknown: no judgement
+
+    def test_passed_on_never_picked(self):
+        names = ["Gorillaz", "Coldplay", "Hammock", "Ray LaMontagne", "Szjerdene"]
+        table = {"A": names, "B": names}
+        known = lambda k: self.KNOWN.get(k, (0, None))
+        ranked = ap.rank(["A", "B"], lists(table), {"a": "A", "b": "B"}, dict(OPTS, outside=100), known=known)
+        left = {x["name"] for x in ranked if x.get("left")}
+        self.assertEqual(left, {"Gorillaz", "Coldplay"})
+        rules = ap.Rules(dict(OPTS, day_cap=99, spacing=0), [], P)
+        songs = lambda a: [{"url": f"q://{a}/{i}", "title": f"{a} {i}"} for i in range(6)]
+        got = ap.pick(ranked, 30, dict(OPTS, outside=100, deep=False), rules, lambda a: [], songs, rng=random.Random(1))
+        self.assertFalse({s["artist"] for s in got} & left)
+        heard = next(s for s in got if s["artist"] == "Ray LaMontagne")
+        self.assertTrue(heard["why"].startswith("Heard before"))
+
+
+class Sprawl(unittest.TestCase):
+    """A big station (Chill: 34 seeds) brought the broad middle: Mumford & Sons, The Lumineers, loosely like many seeds."""
+    def test_close_to_a_few_beats_loosely_like_many(self):
+        seeds = [f"S{i}" for i in range(20)]
+        filler = [f"f{j}" for j in range(8)]
+        table = {s: filler + ["Middle"] for s in seeds}  # at the foot of twenty lists
+        table["S0"] = ["Mood"] + filler
+        table["S1"] = ["Mood"] + filler
+        got = [x["name"] for x in ap.rank(seeds, lists(table), {}, OPTS) if x["name"] in ("Mood", "Middle")]
+        self.assertEqual(got[0], "Mood")
+
+    def test_the_session_seeds_count_double(self):
+        table = {"A": ["X", "Y"], "B": ["X", "Y"], "C": ["Y", "X"], "D": ["Y", "X"]}
+        plain = [x["name"] for x in ap.rank(list(table), lists(table), {}, OPTS) if x["name"] in "XY"]
+        lean = [x["name"] for x in ap.rank(list(table), lists(table), {}, OPTS, focus=["C", "D"]) if x["name"] in "XY"]
+        self.assertEqual(lean[0], "Y")
+        self.assertEqual(set(plain), {"X", "Y"})
+
+
 if __name__ == "__main__":
     unittest.main()

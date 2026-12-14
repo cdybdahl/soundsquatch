@@ -913,6 +913,7 @@ def setup():
         c.execute("create table if not exists persons (mbid text primary key, data text, fetched real)")
         c.execute("create table if not exists similar (mbid text primary key, name text, data text, fetched real)")  # ListenBrainz's artists like one: [[name, mbid]]
         c.execute("create table if not exists ap_why (url text, at real, why text)")
+        c.execute("create table if not exists fame (mbid text primary key, users integer, fetched real)")  # ListenBrainz's listener count for an artist, for Squatchmix's "you passed on them"
         c.execute("create table if not exists sound (path text primary key, size integer, mtime real, data text)")  # each file's audio as sound.py read it
         c.execute("create table if not exists sound_album (id integer primary key, data text, at real)")  # each album's (version's) verdict and DR, for Suspect copies  # why autoplay put each song in a queue, for History (a year)
         c.execute("create index if not exists ap_why_url on ap_why (url, at)")
@@ -6046,7 +6047,8 @@ def start_station(req):
     shelf_sessions.pop(player, None)
     autoplay_sessions.pop(player, None)
     if st["beyond"] and AUTOPLAY:  # Soundsquatch's own radio carries on, from the seeds (ap_keep_once)
-        autoplay_sessions[player] = {"station": st["key"], "seeds": [n for n in st["seeds"] if ("artist", ban_key("artist", n)) not in ban_keys], "at": time.time()}
+        autoplay_sessions[player] = {"station": st["key"], "seeds": [n for n in st["seeds"] if ("artist", ban_key("artist", n)) not in ban_keys], "at": time.time(),
+                                     "focus": picked}  # the seeds it opened with: today's centre (autoplay.rank)
         ap_wake.set()
     elif st["beyond"]:
         if (rpc(player, "playerpref", DSTM, "?").get("_p2") or "0") in ("0", ""):
@@ -6559,6 +6561,7 @@ def autoplay_fetcher():
                 names = [n for st in station_rows() for n in st["seeds"]] + [n for ses in list(autoplay_sessions.values()) for n in ses["seeds"]] + list(ap_wanted)
                 for n in dict.fromkeys(names):
                     ap_fetch(n)
+                ap_fame_fetch()  # and how famous their kin are
             except Exception as e:
                 note_error(f"autoplay fetcher: {type(e).__name__}: {e}"[:200])
         ap_wake.wait(600)
@@ -6603,7 +6606,7 @@ def ap_history():
 
 def ap_service_songs(name, player=""):
     """An artist's ten best-known songs on the streaming service, best-known first, kept a month (none found, a week)."""
-    k = "top-songs10:" + key(name)
+    k = "top-songs10s:" + key(name)  # s: since namesakes are left out (2026-12-14)
     got = kv_get(k)
     if got and time.time() - got[0] < (STALE if got[1] else 7 * 86400):
         return got[1]
@@ -6611,7 +6614,9 @@ def ap_service_songs(name, player=""):
     if not s or not hasattr(s, "top_songs"):
         return []
     try:
-        songs = [dict(x, artist=name) for x in s.top_songs(name, player if lms_qobuz.PLAYER.match(player or "") else PLAYER, 10)]
+        who = player if lms_qobuz.PLAYER.match(player or "") else PLAYER
+        # never a namesake's: with several of the name and none of their records here, none (lms_qobuz.top_songs_sure)
+        songs = [dict(x, artist=name) for x in (s.top_songs_sure(name, who, 10) if hasattr(s, "top_songs_sure") else s.top_songs(name, who, 10))]
     except Exception as e:
         note_error(f"autoplay: songs for {name}: {type(e).__name__}: {e}"[:200])
         return []
@@ -6619,7 +6624,94 @@ def ap_service_songs(name, player=""):
     return songs
 
 
-def ap_choose(seeds, n, player="", over=None, upcoming=()):
+def ap_heard():
+    """Your scrobbles by artist ({folded name: plays}), for Squatchmix to tell the new from the known: the scrobble
+    server's (Maloja's artist chart; ListenBrainz's all-time artist stats) with the house's own year of plays, the more
+    of the two. Read every six hours; the last good answer kept for when the server doesn't."""
+    def make():
+        out = Counter()
+        for k, (fin, _) in ap_history().items():
+            out[autoplay.fold(k)] += fin
+        ext, base, token = {}, scrobble_base(), scrobble_token()
+        try:
+            if base.endswith("/apis/listenbrainz"):  # Maloja: its own API beside the ListenBrainz-style one
+                req = urllib.request.Request(base[:-len("/apis/listenbrainz")] + "/apis/mlj_1/charts/artists", headers=AGENT)
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    ext = {autoplay.fold(x.get("artist")): int(x.get("scrobbles") or 0) for x in json.load(r).get("list") or []}
+            elif base and token:
+                user = scrobble_call("validate-token", token).get("user_name") or ""
+                for off in range(0, 10000, 1000):
+                    req = urllib.request.Request(f"{base}/1/stats/user/{urllib.parse.quote(user)}/artists?range=all_time&count=1000&offset={off}", headers=dict(AGENT, Authorization="token " + token))
+                    with urllib.request.urlopen(req, timeout=30) as r:
+                        got = ((json.load(r) or {}).get("payload") or {}).get("artists") or []
+                    ext.update({autoplay.fold(x.get("artist_name")): int(x.get("listen_count") or 0) for x in got})
+                    if len(got) < 1000:
+                        break
+            if ext:
+                kv_set("heard_artists", ext)
+        except Exception as e:
+            note_error(f"squatchmix: scrobbles by artist: {type(e).__name__}: {e}"[:200])
+            ext = kv_get("heard_artists", {}) or {}
+        for k, v in ext.items():
+            out[k] = max(out[k], v)
+        return dict(out)
+    return ap_cached("heard", 6 * 3600, make)
+
+
+def ap_mbids():
+    """MusicBrainz ids by folded name, from ListenBrainz's lists and the profiles (for fame). Worked out hourly."""
+    def make():
+        out = {}
+        with db() as c:
+            for (d,) in c.execute("select data from similar"):
+                for n, m in json.loads(d):
+                    if m:
+                        out.setdefault(autoplay.fold(n), m)
+        for p in list(profiles.values()):
+            m = ((p[0] or {}).get("mb") or {}).get("mbid")
+            if m:
+                out.setdefault(autoplay.fold((p[0] or {}).get("name") or ""), m)
+        return out
+    return ap_cached("mbids", 3600, make)
+
+
+def ap_fame():
+    def make():
+        with db() as c:
+            return {m: u for m, u in c.execute("select mbid, users from fame")}
+    return ap_cached("fame", 3600, make)
+
+
+def ap_fame_fetch():
+    """Listener counts (ListenBrainz's popularity: only artist ids sent, nothing of yours) for the artists in the kept
+    ListenBrainz lists that have none, or a year-old one; a hundred at a time, gently. True when any were asked."""
+    with db() as c:
+        have = {m: f for m, f in c.execute("select mbid, fetched from fame")}
+        want = {m for (d,) in c.execute("select data from similar") for _, m in json.loads(d) if m}
+    want = [m for m in want if time.time() - have.get(m, 0) > 365 * 86400]
+    for i in range(0, len(want), 100):
+        batch = want[i:i + 100]
+        try:
+            req = urllib.request.Request("https://api.listenbrainz.org/1/popularity/artist", json.dumps({"artist_mbids": batch}).encode(), dict(AGENT, **{"Content-Type": "application/json"}))
+            with urllib.request.urlopen(req, timeout=30) as r:
+                got = {x.get("artist_mbid"): x.get("total_user_count") for x in json.load(r) or []}
+        except Exception as e:
+            note_error(f"squatchmix: popularity: {type(e).__name__}: {e}"[:200])
+            return bool(i)
+        with db_lock, db() as c:
+            c.executemany("insert or replace into fame values (?,?,?)", [(m, int(got.get(m) or 0), time.time()) for m in batch])
+        ap_cache.pop("fame", None)
+        time.sleep(2)
+    return bool(want)
+
+
+def ap_known():
+    """known for autoplay.rank: folded name → (your scrobbles, ListenBrainz listeners or None)."""
+    heard, mbids, fame = ap_heard(), ap_mbids(), ap_fame()
+    return lambda k: (heard.get(k, 0), fame.get(mbids.get(k)) or None)
+
+
+def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=()):
     """For the seeds: the artists ranked, and n songs for a room's queue by the house's rules (autoplay.rank, pick)."""
     o = ap_opts(over)
     with db() as c:
@@ -6629,7 +6721,7 @@ def ap_choose(seeds, n, player="", over=None, upcoming=()):
     with lib_lock:
         shelf = {k: a["name"] for k, a in library["artists"].items()}
     ranked = autoplay.rank(seeds, ap_lists, shelf, o, {kk for kd, kk in bans if kd == "artist"},
-                           {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs())
+                           {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs(), ap_known(), focus)
     if not o["outside"] or not svc():
         ranked = [a for a in ranked if a["mine"]]  # the shelves only
     rng = random.Random()
@@ -6741,7 +6833,7 @@ def ap_keep_once():
             # the song playing counts as heard too: the log has it only once it ends, so Parquet Courts, just begun, was
             # free to come again four songs on (2026-12-14)
             upcoming = [t for t in st.get("playlist_loop") or [] if int(t.get("playlist index") or 0) >= cur]
-            _, picks = ap_choose(seeds, AP_FILL, player, upcoming=upcoming)
+            _, picks = ap_choose(seeds, AP_FILL, player, upcoming=upcoming, focus=(ses or {}).get("focus") or ())
             if picks:
                 ap_add(player, picks)
             if ses:
@@ -6812,7 +6904,8 @@ def autoplay_preview(req):
         ap_wanted.extend(pending)
         ap_wake.set()
     ranked, picks = ap_choose(seeds, max(1, min(int(req.get("n") or 12), 40)), "", over=req.get("opts") if isinstance(req.get("opts"), dict) else None)
-    return {"seeds": seeds, "pending": len(pending), "artists": ranked[:60],
+    return {"seeds": seeds, "pending": len(pending), "artists": [a for a in ranked if not a.get("left")][:60],
+            "left": [{"name": a["name"], "heard": a.get("heard", 0), "why": a["left"]} for a in ranked if a.get("left")][:12],
             "songs": [{k: x.get(k) for k in ("artist", "title", "album", "why", "outside", "cover", "track_id", "url")} for x in picks]}
 
 

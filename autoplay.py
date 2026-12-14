@@ -105,13 +105,38 @@ def hub_weights(lists, strength=2.0):
     return out
 
 
-def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=None):
+FAMOUS, VERY_FAMOUS, PASSED_UNDER = 100000, 250000, 25  # ListenBrainz listeners; your scrobbles
+
+
+def familiar(heard, users):
+    """An artist from beyond the shelves, by your scrobbles (heard: how many) and how famous they are (users: ListenBrainz's
+    listener count, None unknown): "new" (truly new to you), "heard" (played often enough: known, and fine), "passed"
+    (famous, and in all your years only a few plays: sampled and left, as Gorillaz's 19 or Coldplay's 10) or "avoided"
+    (very famous and never played once). The last two are never brought in: discovery isn't the famous you passed on."""
+    if heard >= PASSED_UNDER:
+        return "heard"
+    if users and users >= FAMOUS and heard:
+        return "passed"
+    if users and users >= VERY_FAMOUS and not heard:
+        return "avoided"
+    return "heard" if heard else "new"
+
+
+CLOSEST, FOCUS = 3, 2.0  # an artist's score: its best three seeds' likeness; the session's own seeds count double
+
+
+def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=None, known=None, focus=()):
     """Artists for the seeds, best first: [{name, score, agree, why (seeds), sources, mine (on the shelves)}].
     seeds: names. lists_for(name) → {source: [names, most alike first]}. shelf: {folded name: name} of the shelves'
     artists. bans: folded names never played. leans: {folded name: factor} (less often, more often). plays: {folded
     name: (finished, early skips)} of the house's listening. hubs: hub_weights' factors, one table for all, or one for
     each source ({source: factors}): an artist in half of ListenBrainz's lists (Gorillaz, "like" Tycho and Fugazi and
-    Miles Davis alike) is marked down there, though the service's fifteen hundred lists hardly name them."""
+    Miles Davis alike) is marked down there, though the service's fifteen hundred lists hardly name them. known(folded
+    name) → (your scrobbles, ListenBrainz listeners or None): one from beyond is marked "left" (familiar's passed or
+    avoided) and "heard" (scrobbles), for pick to leave out and the preview to show. An artist's score is how like its
+    closest three seeds it is, not all of them: in a big station (Chill's 34 seeds) an artist loosely like twenty seeds
+    is the broad middle (stomp-clap folk), and one truly like three is the mood. focus: the seeds this session opened
+    with, which count double, so a session has a centre."""
     leans, plays, hubs = leans or {}, plays or {}, hubs or {}
     per_source = any(isinstance(v, dict) for v in hubs.values())
     hub = (lambda src, k: (hubs.get(src) or {}).get(k, 1.0)) if per_source else (lambda src, k: 1.0)
@@ -133,22 +158,28 @@ def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=No
                 f = found.setdefault(k, {"name": shelf.get(k, n), "seeds": {}, "sources": set()})
                 f["sources"].add(src)
                 best[k] = max(best.get(k, 0), w)
+        lean_in = FOCUS if fold(s) in {fold(x) for x in focus} else 1.0
         for k, w in best.items():
-            found[k]["seeds"][s] = w
+            found[k]["seeds"][s] = w * lean_in
     need = max(1, min(int(opts.get("agree", 2)), len(seeds)))
     out = []
     for k, f in found.items():
         mine = k in shelf
         if not mine and len(f["seeds"]) < need:
             continue  # from beyond the shelves: only one the seeds agree on
-        # many seeds' small votes count with diminishing returns (the square root): a famous name loosely "like" twenty
-        # of a big station's seeds must not outweigh one truly like three of them
-        score = math.sqrt(sum(f["seeds"].values())) * (1.0 if per_source else hubs.get(k, 1.0)) * leans.get(k, 1.0)
+        # only the closest seeds count: a famous name loosely "like" twenty of a big station's seeds must not outweigh
+        # one truly like three of them
+        score = sum(sorted(f["seeds"].values())[-CLOSEST:]) * (1.0 if per_source else hubs.get(k, 1.0)) * leans.get(k, 1.0)
         if opts.get("history", True) and k in plays:
             fin, _ = plays[k]
             score *= 1 + 0.1 * math.log1p(fin)  # skips weigh in through Rules (fading with time)
-        out.append({"name": f["name"], "score": round(score, 4), "agree": len(f["seeds"]), "why": sorted(f["seeds"], key=lambda s: -f["seeds"][s]),
-                    "sources": sorted(f["sources"]), "mine": mine})
+        a = {"name": f["name"], "score": round(score, 4), "agree": len(f["seeds"]), "why": sorted(f["seeds"], key=lambda s: -f["seeds"][s]),
+             "sources": sorted(f["sources"]), "mine": mine}
+        if not mine and known:
+            heard, users = known(k)
+            kind = familiar(heard or 0, users)
+            a.update(heard=heard or 0, users=users, left=kind if kind in ("passed", "avoided") else "")
+        out.append(a)
     out.sort(key=lambda x: -x["score"])
     top = out[0]["score"] if out else 1.0
     for s in seeds:  # the seeds themselves play too, as much as the best of their kin
@@ -230,7 +261,7 @@ def pick(ranked, n, opts, rules, shelf_songs, service_songs, song_weight=None, r
     rng = rng or random.Random()
     song_weight = song_weight or (lambda s: 1.0)
     mine = [a for a in ranked if a["mine"]]
-    beyond = [a for a in ranked if not a["mine"]]
+    beyond = [a for a in ranked if not a["mine"] and not a.get("left")]  # never the famous you passed on
     out, tried = [], set()
     share = max(0, min(100, opts.get("outside", 35))) / 100
     for _ in range(n * 6):
@@ -278,7 +309,7 @@ def why(a, outside):
         return "A seed"
     like = a["why"][:2]
     words = " and ".join(like) if like else ""
-    head = "New to you" if outside else "From your library"
+    head = ("Heard before" if a.get("heard") else "New to you") if outside else "From your library"
     if a["agree"] > 2:
         return f"{head}: like {words} and {a['agree'] - 2} more of the seeds"
     return f"{head}: like {words}" if words else head

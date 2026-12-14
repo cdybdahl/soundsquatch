@@ -1232,5 +1232,10 @@
  "Wide: the peaks stand well clear of the music": "Ruim: de pieken steken duidelijk boven de muziek uit",
  "about {n} kbps on average": "gemiddeld ongeveer {n} kbps",
  "reading…": "wordt gelezen…",
- "This song": "Dit nummer"
+ "This song": "Dit nummer",
+ "Left out, as famous ones you've passed on: {who}.": "Weggelaten, als bekende namen waar je aan voorbij bent gegaan: {who}.",
+ "#play": {
+  "one": "keer gespeeld",
+  "other": "keer gespeeld"
+ }
 }

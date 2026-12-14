@@ -313,6 +313,20 @@ def top_songs(name, player, n=3):
     return out
 
 
+def namesakes(name, player):
+    """How many of the search's artists are named just so (three Placebos: 3)."""
+    found = rpc(player, "qobuz", "items", "0", "10", "item_id:0.0.1", f"search:{name}").get("loop_loop") or []
+    return sum(1 for x in found if same_name(x.get("name") or "", name))
+
+
+def top_songs_sure(name, player, n=3):
+    """top_songs, only when there's no doubt whose they are: an artist the house has no records of (Squatchmix's new
+    ones) and several of that name on Qobuz could be any of them (Hammock, Idaho, Spokane), so none."""
+    if not wanted_titles(name) and namesakes(name, player) > 1:
+        return []
+    return top_songs(name, player, n)
+
+
 def songs(term, player, n=20):
     """Songs a search finds on Qobuz (the search's third section, 0.0.2), one of each title by each artist, none it
     won't stream (marked *): [{title, artist, album, url, cover}]. A song's name is "Title by Artist from Album"."""
