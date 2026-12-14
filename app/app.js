@@ -2112,12 +2112,12 @@ function openStation(k) {
     <h3>${esc(st.name)}</h3>${st.blurb ? `<div class="dim">${esc(st.blurb)}</div>` : ""}
     <div class="acts col">${can ? `<button class="btn" data-act="stationGo" data-v="${esc(st.key)}">${icon("radio")} ${T("Spin it in {room}", { room: esc(roomName(A.room)) })}</button>` : st.dig ? `<p class="dim">${T("Nothing in your library fits its dig now.")}</p>` : `<p class="dim">${T("Add a seed artist or two to spin it.")}</p>`}
     ${apOn() && !st.dig && st.beyond && st.seeds.length ? `<button class="btn ghost" data-act="stationPreview" data-v="${esc(st.key)}">${icon("list")} ${T("What it would play")}</button>` : ""}</div>
-    ${toggle("stationBeyond", st.key, st.beyond, T("Beyond your library"), T("on, autoplay can bring in music you don't own; off, only what's in your library"))}
-    <p class="plan-note">${st.dig ? (st.beyond ? T("Songs from the {n} albums that match its dig, then autoplay picks similar music.", { n: n.toLocaleString(LOCALE) })
+    ${toggle("stationBeyond", st.key, st.beyond, T("Beyond your library"), T("on, {mix} can bring in music you don't own; off, only what's in your library", { mix: MIX(), Mix: MIX(1) }))}
+    <p class="plan-note">${st.dig ? (st.beyond ? T("Songs from the {n} albums that match its dig, then {mix} picks similar music.", { mix: MIX(), n: n.toLocaleString(LOCALE) })
         : T("Only songs from the {n} albums that match its dig, worked out again each time it starts.", { n: n.toLocaleString(LOCALE) }))
-      : st.beyond ? T("Three of its seed artists, nine of their tracks, then autoplay picks similar music.") : T("Only its seed artists and similar artists from your library.")}</p>
+      : st.beyond ? T("Three of its seed artists, nine of their tracks, then {mix} picks similar music.", { mix: MIX(), Mix: MIX(1) }) : T("Only its seed artists and similar artists from your library.")}</p>
     ${st.dig ? "" : `<div class="kicker seeds-h">${T("Seed artists")} <span class="count-inline">${st.seeds.length}</span></div>
-    ${apOn() && st.seeds.length < 3 ? `<p class="plan-note">${T("Add three or more artists who set the mood. Then What it would play shows what autoplay brings in, before anything plays.")}</p>` : ""}
+    ${apOn() && st.seeds.length < 3 ? `<p class="plan-note">${T("Add three or more artists who set the mood. Then What it would play shows what {mix} brings in, before anything plays.", { mix: MIX(), Mix: MIX(1) })}</p>` : ""}
     <div class="seed-add"><input id="seed-in" list="seed-list" placeholder="${T("Add an artist from your library")}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
       <datalist id="seed-list">${A.artists.map(a => `<option value="${esc(a[0])}">`).join("")}</datalist><button class="pill" data-act="seedAdd">${T("Add")}</button></div>
     <div class="seeds">${st.seeds.map(n => `<span class="seed"><a href="${artistHref(n)}" data-act="closeSheet">${esc(n)}</a><button data-act="seedRemove" data-v="${esc(n)}" aria-label="Take ${esc(n)} off">${icon("close")}</button></span>`).join("")}</div>`}
@@ -2129,12 +2129,14 @@ function openStation(k) {
    it on (SOUNDSQUATCH_AUTOPLAY=1, a trial at the house first). Its settings (Settings, Autoplay), Less often / More
    often, why each song the radio added came (Up next), and a station's preview: what it would play, played nowhere. */
 const apOn = () => !!(A.cfg && A.cfg.autoplay && A.cfg.autoplay.on);
+// its name: Squatchmix where the house has it on; elsewhere what keeps a queue going is Lyrion's (Don't Stop the Music)
+const MIX = cap => apOn() ? "Squatchmix" : cap ? T("Autoplay") : T("autoplay");
 const apSeg = (k, cur, opts, act) => `<span class="seg">${opts.map(o => `<button class="${cur === o[0] ? "on" : ""}" data-act="${act || "apSet"}" data-v="${k}:${o[0]}">${o[1]}</button>`).join("")}</span>`;
 const apRow = (label, note, ctl) => `<div class="set-row ap-row"><span><b>${label}</b><em>${note}</em></span>${ctl}</div>`;
 const AP_OUTSIDE = [[0, T("None")], [20, T("A few")], [35, T("Some")], [60, T("Lots")]], AP_AGREE = [[3, T("Close")], [2, T("Balanced")], [1, T("Wander")]];
 function apSettings(c) {
   const a = c.autoplay || {};
-  return section(T("For every device in the house"), T("Autoplay"), `<p class="plan-note">${T("What plays when a station reaches beyond your library, or a room's queue runs out with its radio on: artists like the seeds, from your library and beyond it. Banned music never plays.")}</p>
+  return section(T("For every device in the house"), "Squatchmix", `<p class="plan-note">${T("What plays when a station reaches beyond your library, or a room's queue runs out with its radio on: artists like the seeds, from your library and beyond it. Banned music never plays.")}</p>
     ${apRow(T("Beyond your library"), T("how many songs come from music you don't own"), apSeg("outside", a.outside, AP_OUTSIDE))}
     ${apRow(T("How close to the seeds"), T("how many seeds must agree on an artist from beyond your library"), apSeg("agree", a.agree, AP_AGREE))}
     ${toggle("apToggle", "deep", a.deep, T("Deeper cuts"), T("an artist new to you starts past their best-known songs"))}
@@ -2843,7 +2845,7 @@ function scrobbleRow(c) {
     <div class="acts"><button class="btn" data-act="scrobbleSave">${T("Save and send")}</button></div></div>`;
 }
 // Settings in four tabs, the one last used kept on each device; a new version is announced above them all
-const SET_TABS = [["device", T("This device")], ["discover", T("Discover")], ["autoplay", T("Autoplay")], ["house", T("House")], ["lyrion", T("Lyrion")], ["ma", T("Music Assistant")], ["help", T("Help")]];
+const SET_TABS = [["device", T("This device")], ["discover", T("Discover")], ["autoplay", "Squatchmix"], ["house", T("House")], ["lyrion", T("Lyrion")], ["ma", T("Music Assistant")], ["help", T("Help")]];
 const setTabShown = t => t === "lyrion" ? !isMA() : t === "ma" ? isMA() : t === "autoplay" ? apOn() : true; // the music server's own tab: whichever it is
 // Lyrion's own settings pages in a frame as tall as the page in it, so the whole page scrolls as one: they come through
 // Soundsquatch's address (Handler.lyrion_web), so their height can be read, and kept as they change
@@ -2949,7 +2951,7 @@ function drawSettings(el) {
     const row = b => `<span class="ban"><span>${icon("ban")} ${esc(b.label)}</span><button data-act="banLift" data-v="${esc(b.key)}" data-kind="${b.kind}" aria-label="${T("Unban")}">${icon("close")}</button></span>`;
     const arts = r.bans.filter(b => b.kind === "artist"), tracks = r.bans.filter(b => b.kind === "track");
     box.outerHTML = section(T("For every device in the house"), `${T("Ban")} <span class="count-inline">${r.bans.length}</span>`,
-      `<p class="plan-note">${T("Autoplay and stations skip these; music you play yourself still plays in full. Ban from Now Playing or a track's menu; unban here.")}</p>
+      `<p class="plan-note">${T("{Mix} and stations skip these; music you play yourself still plays in full. Ban from Now Playing or a track's menu; unban here.", { mix: MIX(), Mix: MIX(1) })}</p>
       ${arts.length ? `<div class="kicker ban-h">${T("Artists")}</div><div class="bans">${arts.map(row).join("")}</div>` : ""}${tracks.length ? `<div class="kicker ban-h">${T("Tracks")}</div><div class="bans">${tracks.map(row).join("")}</div>` : ""}`);
   }).catch(() => {});
   drawLeans(el);
@@ -4075,7 +4077,7 @@ const ACT = {
       ${who ? row("artistBan", who, "ban", `Ban ${esc(who)}`) : ""}
       ${ctx.k === "np" && ctx.song ? row("banDo", "track", "ban", T("Ban this track"), { attrs: ` data-artist="${esc(c.artist || "")}" data-title="${esc(ctx.song)}"` }) : ""}
       ${ctx.k === "np" && ctx.song ? leanRows(c.artist || "", ctx.song) : ""}</div>
-      <p class="plan-note">${T("Autoplay and stations will skip it in every room. Music you play yourself still plays in full. Unban it in Settings.")}</p></div>`);
+      <p class="plan-note">${T("{Mix} and stations will skip it in every room. Music you play yourself still plays in full. Unban it in Settings.", { mix: MIX(), Mix: MIX(1) })}</p></div>`);
   },
   banDo: (v, t) => {
     closeSheet();
@@ -4175,7 +4177,7 @@ const ACT = {
     api("/api/bans").then(r => {
       const on = (r.bans || []).find(b => b.kind === "artist" && norm(b.label) === norm(v));
       openSheet(`<div class="kicker">${T("Ban")}</div><h3>${esc(v)}</h3>
-        <p class="plan-note">${on ? T("They're banned: autoplay and the stations skip them.") : T("Autoplay and the stations will skip them in every room from now on, and anything of theirs autoplay has queued goes. If they're playing in this room now, it skips ahead. Albums of theirs you put on yourself later still play.")}</p>
+        <p class="plan-note">${on ? T("They're banned: {mix} and the stations skip them.", { mix: MIX(), Mix: MIX(1) }) : T("{Mix} and the stations will skip them in every room from now on, and anything of theirs {mix} has queued goes. If they're playing in this room now, it skips ahead. Albums of theirs you put on yourself later still play.", { mix: MIX(), Mix: MIX(1) })}</p>
         <div class="acts col">${on ? `<button class="btn" data-act="banLiftArtist" data-v="${esc(on.key)}">${T("Take them off the list")}</button>` : `<button class="btn" data-act="banDo" data-v="artist" data-artist="${esc(v)}">${icon("ban")} ${T("Ban")} ${esc(v)}</button>${leanRows(v)}`}
         <button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>`);
     }).catch(() => toast(T("The server didn't answer")));
@@ -4398,7 +4400,7 @@ const ACT = {
     if (!ids.length) return toast(T("Nothing in the dig to spin"));
     toast(T("Making a mix…"));
     inOrder().then(() => (A.radio[room] ? null : setRadio(true))).then(() => api("/api/play-albums", { ids, player: room }))
-      .then(r => { toast(r.error || T("A mix from {n} in {room}, then autoplay", { n: nn(ids.length, "album"), room: roomName(room) })); setTimeout(poll, 500); }).catch(() => toast(T("The server didn't answer")));
+      .then(r => { toast(r.error || T("A mix from {n} in {room}, then {mix}", { mix: MIX(), n: nn(ids.length, "album"), room: roomName(room) })); setTimeout(poll, 500); }).catch(() => toast(T("The server didn't answer")));
   },
   focusPick: (v, t) => {
     const f = t.dataset.f, list = A.focus[f] = A.focus[f] || [], i = list.indexOf(v);
@@ -4412,7 +4414,7 @@ const ACT = {
     if (!ids.length) return toast(T("Nothing in the dig to spin"));
     toast(T("Making a mix…"));
     inOrder().then(() => (A.radio[room] ? null : setRadio(true))).then(() => api("/api/play-albums", { ids, player: room }))
-      .then(r => { toast(r.error || `A mix from ${nn(ids.length, "album")} in ${roomName(room)}, then autoplay`); setTimeout(poll, 500); }).catch(() => toast(T("The server didn't answer")));
+      .then(r => { toast(r.error || T("A mix from {n} in {room}, then {mix}", { mix: MIX(), n: nn(ids.length, "album"), room: roomName(room) })); setTimeout(poll, 500); }).catch(() => toast(T("The server didn't answer")));
   },
   focusSave: () => {
     const name = ($("#focus-name").value || "").trim(); if (!name) return;
@@ -4508,7 +4510,7 @@ const ACT = {
     const st = A.stations.stations.find(x => x.key === v); closeSheet(); toast(`Starting ${st.name} in ${roomName(A.room)}…`);
     api("/api/station", { key: v, player: A.room, ids: st.dig ? digAlbums(st.dig) : undefined }).then(r => {
       if (r.error || !r.ok) return toast(r.error || T("The station didn't start"));
-      toast(T("{name} is on in {room}", { name: st.name, room: roomName(A.room) }) + (r.seeds && r.seeds.length ? ": " + r.seeds.join(", ") + (r.beyond ? T(", then autoplay") : "") : ""));
+      toast(T("{name} is on in {room}", { name: st.name, room: roomName(A.room) }) + (r.seeds && r.seeds.length ? ": " + r.seeds.join(", ") + (r.beyond ? T(", then {mix}", { mix: MIX(), Mix: MIX(1) }) : "") : ""));
       setTimeout(poll, 600);
     }).catch(() => toast(T("Home Assistant didn't answer")));
   },
@@ -4684,7 +4686,7 @@ const ACT = {
       ${songLeans(x)}
       ${row("queueDrop", v, "close", T("Take it out of the queue"))}
       ${isMA() ? "" : row("lmInfo", "queue:" + v, "apps", T("More from Lyrion"))}</div>
-      <p class="plan-note">${T("A ban takes it out of the queue too, and autoplay and stations skip it in every room. Unban it in Settings.")}</p></div>`);
+      <p class="plan-note">${T("A ban takes it out of the queue too, and {mix} and stations skip it in every room. Unban it in Settings.", { mix: MIX(), Mix: MIX(1) })}</p></div>`);
   },
   // a song in History: spin it again, a station, ban it or its artist (Less often / More often where autoplay is)
   histSong: (v, t) => {
@@ -4698,7 +4700,7 @@ const ACT = {
       ${who ? row("banDo", "artist", "ban", `Ban ${esc(who)}`, ` data-artist="${esc(who)}"`) : ""}
       ${row("banDo", "track", "ban", T("Ban this track"), ` data-artist="${esc(x.artist)}" data-title="${esc(x.title)}"`)}
       ${songLeans(x)}</div>
-      <p class="plan-note">${T("Autoplay and stations will skip it in every room. Music you play yourself still plays in full. Unban it in Settings.")}</p></div>`);
+      <p class="plan-note">${T("{Mix} and stations will skip it in every room. Music you play yourself still plays in full. Unban it in Settings.", { mix: MIX(), Mix: MIX(1) })}</p></div>`);
   },
   histSpin: (v, t) => { closeSheet(); send(["playlist", v === "next" ? "insert" : "add", t.dataset.src], v === "next" ? `${t.dataset.title} plays next` : `${t.dataset.title} is queued`); },
   queueNext: v => { closeSheet(); const cur = +((A.st || {}).playlist_cur_index || 0); send(["playlist", "move", v, cur + 1]); toast(T("Next up")); },

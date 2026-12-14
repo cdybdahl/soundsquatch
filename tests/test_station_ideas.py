@@ -2,6 +2,7 @@
   - around an artist with five or more kin on the shelves, none of them a seed: the artist and their kin;
   - a genre with six artists or more and no station: its artists, when they're like each other (not just filed together);
   - an artist already a seed, banned, or in another idea is left out; one turned down isn't offered again;
+  - six a day, from a bigger pool: the same all day, others another day;
   - taking one makes a station with its seeds.
 
 Run: python3 tests/test_station_ideas.py (check.py runs it too)."""
@@ -68,6 +69,20 @@ class Ideas(unittest.TestCase):
         self.assertEqual(st["seeds"], ["Pearl Jam", "Nirvana"])
         got = ss.station_ideas(self.albums, ss.station_rows())
         self.assertFalse(any("Pearl Jam" in x["seeds"] for x in got))
+
+    def test_six_a_day(self):
+        albums, kin = [], {}
+        for g in range(14):  # fourteen groups: an artist with two records and five kin, like each other
+            names = [f"Band {g}-{i}" for i in range(6)]
+            albums += [album(names[0], ["Rock"], i) for i in range(2)] + [album(n, ["Rock"]) for n in names[1:]]
+            kin[names[0]] = names[1:]
+        ss.profiles.clear()
+        for a, ks in kin.items():
+            ss.profiles[ss.key(a)] = ({"qobuz": {"similar": [{"name": n} for n in ks]}}, 0, 1)
+        day = lambda d: [x["id"] for x in ss.station_ideas(albums, [self.chill], day=d)]
+        self.assertEqual(len(day("2026-12-14")), 6)
+        self.assertEqual(day("2026-12-14"), day("2026-12-14"))
+        self.assertNotEqual(set(day("2026-12-14")), set(day("2026-12-15")))
 
 
 if __name__ == "__main__":

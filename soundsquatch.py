@@ -5742,16 +5742,17 @@ def stations():
     return {"stations": out, "ideas": ideas, "token": True}
 
 
-IDEAS_MOST, IDEAS_SEEDS, IDEAS_KIN = 6, 8, 5
+IDEAS_MOST, IDEAS_POOL, IDEAS_SEEDS, IDEAS_KIN = 6, 30, 8, 5
 
 
-def station_ideas(albums, rows):
+def station_ideas(albums, rows, day=None):
     """Stations the library could have and doesn't: artists with no station between them. Two kinds. Around an artist:
     one the house has plenty of (records, and plays this past year) with at least five kin on the shelves (the
     service's similar artists and ListenBrainz's, both ways), none of them a seed anywhere. And a genre with no station:
     six of its artists or more, hardly any a seed, five of them like two others of them at least. Each artist in one idea only; the biggest first. "genre" is the one
     most of its artists share when no station has that name (the app calls the rest "Like" their artist). One turned
-    down (Not this one) isn't offered again; banned artists never are."""
+    down (Not this one) isn't offered again; banned artists never are. Six a day, from the best thirty: they change each
+    day (the bigger ones come up more often), and stay put through the day."""
     no = set(kv_get("station_ideas_no") or [])
     with db() as c:
         banned = {k for (k,) in c.execute("select k from bans where kind = 'artist'")}
@@ -5808,8 +5809,10 @@ def station_ideas(albums, rows):
             found.append({"id": "genre:" + g, "genre": g, "seeds": seeds, "w": sum(weight[k] for k in seeds)})
             used.update(seeds)
     found.sort(key=lambda x: -x["w"])
+    rng = random.Random(day or time.strftime("%Y-%m-%d"))  # the day's six: a weighted draw (Efraimidis-Spirakis), the same all day
+    today = sorted(found[:IDEAS_POOL], key=lambda x: -rng.random() ** (1 / max(x["w"], 0.1)))[:IDEAS_MOST]
     ideas = []
-    for x in found[:IDEAS_MOST]:
+    for x in sorted(today, key=lambda x: -x["w"]):
         g = x.get("genre")
         if not g:  # the genre most of its artists share, if it's particular and free
             share = Counter(y for k in x["seeds"] for y in genres[k])

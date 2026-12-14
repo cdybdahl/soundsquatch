@@ -274,7 +274,7 @@ def why(a, outside):
         return "A seed"
     like = a["why"][:2]
     words = " and ".join(like) if like else ""
-    head = "New to you" if outside else "From your shelves"
+    head = "New to you" if outside else "From your library"
     if a["agree"] > 2:
         return f"{head}: like {words} and {a['agree'] - 2} more of the seeds"
     return f"{head}: like {words}" if words else head
