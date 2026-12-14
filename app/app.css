@@ -2048,6 +2048,10 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .snd-s { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); color: var(--ink); }
 .snd-s em { display: block; color: var(--dim); font-size: 13px; }
 .snd-s > span:last-child { font: 600 13px var(--sans); white-space: nowrap; }
+.mis-row { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--rule); }
+.mis-row .snd-s { flex: 1; min-width: 0; border-bottom: 0; flex-wrap: wrap; }
+.mis-row .snd-s > span:last-child { white-space: normal; font-weight: 400; }
+.mis-row .pill { flex: none; }
 @media (max-width: 640px) { .snd-row { flex-wrap: wrap; } .snd-v { white-space: normal; } .snd-s { flex-wrap: wrap; } }
 
 /* Less often / More often in a song's menu: the song, or its artist */
