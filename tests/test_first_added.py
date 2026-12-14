@@ -1,6 +1,8 @@
 """A second copy of an album already on the shelves (the FLAC of Tortoise's first record bought beside the old 128k MP3,
 2026-12-11) is added today, not on the old copy's date: both were remembered by one name and source, so the new copy
-took the MP3's 2019 date and was buried in Recently added. A service's re-import still keeps the earliest date.
+took the MP3's 2019 date and was buried in Recently added. A service's re-import still keeps the earliest date. And
+when the old copy is then removed (2026-12-14), the new one keeps its own date: alone under the name again, it took the
+MP3's date a second time.
 
 Run: python3 tests/test_first_added.py (check.py runs it too)."""
 import os
@@ -41,6 +43,18 @@ class FirstAdded(unittest.TestCase):
         for _ in range(2):
             got = ss.first_dates("Tortoise", rows, {"4813": NEW, "2426": OLD}, remembering(firsts))
         self.assertEqual(got, {2426: OLD, 4813: NEW})
+
+    def test_new_copy_keeps_its_date_once_the_old_one_is_removed(self):
+        firsts = {}
+        both = [(4813, "Tortoise", "CD", "local"), (2426, "Tortoise", "MP3 128", "local")]
+        ss.first_dates("Tortoise", both, {"4813": NEW, "2426": OLD}, remembering(firsts))
+        got = ss.first_dates("Tortoise", both[:1], {"4813": NEW}, remembering(firsts))  # the MP3 removed
+        self.assertEqual(got, {4813: NEW})
+
+    def test_house_dates_from_before(self):  # as the house had them: the MP3's under the name, the CD's under its quality
+        firsts = {ss.copies("Tortoise", "Tortoise") + "|local": OLD, ss.copies("Tortoise", "Tortoise") + "|local|CD": NEW}
+        got = ss.first_dates("Tortoise", [(4813, "Tortoise", "CD", "local")], {"4813": NEW + 500}, remembering(firsts))
+        self.assertEqual(got, {4813: NEW})
 
 
 if __name__ == "__main__":

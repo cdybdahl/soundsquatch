@@ -1694,12 +1694,18 @@ def first_dates(artist, copies_of, added, first_added):
     """When each copy of one album first joined the shelves: {id: date}. copies_of: [(id, title, quality, source)].
     The earliest date ever seen is kept by name and source (a service's re-import moves Lyrion's dates on). Two copies of
     one name from one source (a FLAC bought beside the old MP3) aren't one: the copy Lyrion has had longest keeps the
-    name's date, each later one is known by its quality too and keeps its own (the new Tortoise took the MP3's 2019)."""
+    name's date, each later one keeps its own (the new Tortoise took the MP3's 2019). Every copy is kept by its quality
+    as well, so the new one keeps its date when the old one is removed and it's alone under the name again."""
     out, seen = {}, set()
     for i, title, quality, source in sorted(copies_of, key=lambda c: added.get(str(c[0]), 0) or float("inf")):
         k = copies(artist, title) + "|" + source
-        out[i] = first_added(k if k not in seen else k + "|" + (quality or ""), added.get(str(i), 0))
-        seen.add(k)
+        qk = k + "|" + (quality or "")
+        if k not in seen:  # the copy Lyrion has had longest: the name's date passes to it, the first time it's seen
+            inherit = first_added(k, 0)
+            if inherit and first_added(qk, 0) in (0, None):
+                first_added(qk, inherit)
+        out[i] = first_added(qk, added.get(str(i), 0))  # each copy by its quality too: alone again once the old copy is
+        seen.add(k)                                     # removed, the FLAC keeps its own date (Tortoise, 2026-12-14)
     return out
 
 
