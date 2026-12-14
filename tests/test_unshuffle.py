@@ -1,7 +1,8 @@
 """A room Squatchmix keeps going plays its queue in order. With the room's shuffle left on (a station turned it on),
 Lyrion reshuffled the whole queue each time songs were added, songs already played among them: Acetone's Shaker, a
 seed song at 9:14, played again at 9:33 (2026-12-14). Now a station starts with shuffle off (its opening songs mixed by
-Soundsquatch), and before Squatchmix adds songs, a room's shuffle is turned off with what has played taken out first.
+Soundsquatch, never one artist twice running: the opening nine had played Acetone twice and Imogen Heap three times
+running), and before Squatchmix adds songs, a room's shuffle is turned off with what has played taken out first.
 
 Run: python3 tests/test_unshuffle.py (check.py runs it too)."""
 import os
@@ -82,6 +83,18 @@ class Unshuffle(unittest.TestCase):
         body = src[src.index("def start_station("):src.index("def like_on_shelves(")]
         self.assertNotIn('"playlist", "shuffle", "1"', body)
         self.assertIn('"playlist", "shuffle", "0"', body)
+
+    def test_opening_songs_never_one_artist_twice_running(self):
+        songs = [(a, i) for a in ("Acetone", "Imogen Heap", "Unknown Mortal Orchestra") for i in range(3)]
+        for seed in range(200):
+            got = ss.spread_artists(songs, lambda x: x[0], random.Random(seed))
+            self.assertEqual(sorted(got), sorted(songs))
+            self.assertFalse(any(a[0] == b[0] for a, b in zip(got, got[1:])), got)
+
+    def test_spacing_where_it_cant_be_helped(self):  # one artist's five and another's one: as spread as it goes
+        songs = [("A", i) for i in range(5)] + [("B", 0)]
+        got = ss.spread_artists(songs, lambda x: x[0], random.Random(1))
+        self.assertEqual(len(got), 6)
 
 
 if __name__ == "__main__":

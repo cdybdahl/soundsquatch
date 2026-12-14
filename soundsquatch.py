@@ -5974,6 +5974,27 @@ def tracks_by(name, exclude, ban_keys=frozenset()):
     return out
 
 
+def spread_artists(items, artist_of, rng=random):
+    """Items in a random order with no artist twice running, where the artists allow: each next one drawn from the
+    artists with the most left (so the last few aren't one artist's), never the artist just played. The station's
+    opening nine played Acetone twice and Imogen Heap three times running (2026-12-14)."""
+    left = {}
+    for x in items:
+        left.setdefault(artist_of(x), []).append(x)
+    for v in left.values():
+        rng.shuffle(v)
+    out, last = [], None
+    while left:
+        most = max(len(v) for a, v in left.items() if a != last) if any(a != last for a in left) else 0
+        pool = [a for a, v in left.items() if a != last and len(v) == most] or list(left)
+        a = rng.choice(pool)
+        out.append(left[a].pop())
+        if not left[a]:
+            del left[a]
+        last = a
+    return out
+
+
 def start_station(req):
     """A station on in a room. What it starts from: its seed artists (three that the library has, nine of their tracks),
     or, for one made from a dig, songs from the albums the dig finds now (the app works the dig out as it starts it, so
@@ -5988,6 +6009,7 @@ def start_station(req):
         ban_keys = {(kd, kk) for kd, kk in c.execute("select kind, k from bans")}
     ids = [int(i) for i in req.get("ids") or [] if str(i).lstrip("-").isdigit() and int(i) > 0]
     names = [n for n in st["seeds"] if ("artist", ban_key("artist", n)) not in ban_keys]  # a banned artist is never a seed
+    by = {}  # each opening song's seed artist, to space them
     random.shuffle(names)
     if st["dig"] is not None and not ids:
         return {"error": "nothing in your library fits its dig now"}
@@ -6002,6 +6024,7 @@ def start_station(req):
             if got:
                 picked.append(n)
                 urls += got
+                by.update({u: n for u in got})
             if len(picked) == STATION_SEEDS:
                 break
         if not urls:
@@ -6015,7 +6038,7 @@ def start_station(req):
         return {"error": "no songs to start from"}
     quiet_reset[player] = time.time() + 10
     rpc(player, "playlist", "clear")
-    random.shuffle(first)  # the opening songs mixed (not Lyrion's shuffle: see below)
+    first = spread_artists(first, lambda u: by.get(u, u))  # mixed, never one artist twice running (not Lyrion's shuffle: see below)
     for u in first:
         shelf_add(player, u)
     radio_added[player] = {u for u in first if "://" in u}
