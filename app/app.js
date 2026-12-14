@@ -2165,9 +2165,13 @@ function drawLeans(el) {
       ${more.length ? `<div class="kicker ban-h">${T("More often")} <span class="count-inline">${more.length}</span></div><div class="bans">${more.map(row).join("")}</div>` : ""}`;
   }).catch(() => {});
 }
-// the buttons for an artist, or a song: less often, more often (or as before), beside Ban
-const leanRows = (artist, title) => apOn() ? `<button class="btn ghost" data-act="leanDo" data-v="less" data-kind="${title ? "track" : "artist"}" data-artist="${esc(artist)}" data-title="${esc(title || "")}">${icon("down")} ${title ? T("Less often: this song") : T("Less often")}</button>
-  <button class="btn ghost" data-act="leanDo" data-v="more" data-kind="${title ? "track" : "artist"}" data-artist="${esc(artist)}" data-title="${esc(title || "")}">${icon("up")} ${title ? T("More often: this song") : T("More often")}</button>` : "";
+// the buttons for an artist (less often, more often, beside Ban), or, in a song's menu, for the song and its artist alike:
+// two rows, Less often and More often, each with This song and the artist (the artist's were only behind Ban before)
+const leanBtn = (way, artist, title, words) => `<button class="pill" data-act="leanDo" data-v="${way}" data-kind="${title ? "track" : "artist"}" data-artist="${esc(artist)}" data-title="${esc(title || "")}">${words}</button>`;
+const leanRows = (artist, title) => !apOn() ? "" : title ? `<div class="leans">${["less", "more"].map(w => `<div class="lean-row"><span>${icon(w === "less" ? "down" : "up")} ${w === "less" ? T("Less often") : T("More often")}</span>
+    <span class="lean-pills">${leanBtn(w, artist, title, T("This song"))}${artist ? leanBtn(w, artist, "", esc(artist)) : ""}</span></div>`).join("")}</div>`
+  : `<button class="btn ghost" data-act="leanDo" data-v="less" data-kind="artist" data-artist="${esc(artist)}" data-title="">${icon("down")} ${T("Less often")}</button>
+  <button class="btn ghost" data-act="leanDo" data-v="more" data-kind="artist" data-artist="${esc(artist)}" data-title="">${icon("up")} ${T("More often")}</button>`;
 // a station's autoplay as it would go now: the artists new to you and from your library, with why, and songs it might
 // pick; How far and How close tried here without changing the house's settings
 function stationPreview(k, over, tries) {
@@ -4179,7 +4183,7 @@ const ACT = {
   artistBan: v => {
     api("/api/bans").then(r => {
       const on = (r.bans || []).find(b => b.kind === "artist" && norm(b.label) === norm(v));
-      openSheet(`<div class="kicker">${T("Ban")}</div><h3>${esc(v)}</h3>
+      openSheet(`<div class="kicker">${apOn() ? T("Ban, less often, more often") : T("Ban")}</div><h3>${esc(v)}</h3>
         <p class="plan-note">${on ? T("They're banned: {mix} and the stations skip them.", { mix: MIX(), Mix: MIX(1) }) : T("{Mix} and the stations will skip them in every room from now on, and anything of theirs {mix} has queued goes. If they're playing in this room now, it skips ahead. Albums of theirs you put on yourself later still play.", { mix: MIX(), Mix: MIX(1) })}</p>
         <div class="acts col">${on ? `<button class="btn" data-act="banLiftArtist" data-v="${esc(on.key)}">${T("Take them off the list")}</button>` : `<button class="btn" data-act="banDo" data-v="artist" data-artist="${esc(v)}">${icon("ban")} ${T("Ban")} ${esc(v)}</button>${leanRows(v)}`}
         <button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>`);

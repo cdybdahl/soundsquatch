@@ -2049,3 +2049,10 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .snd-s em { display: block; color: var(--dim); font-size: 13px; }
 .snd-s > span:last-child { font: 600 13px var(--sans); white-space: nowrap; }
 @media (max-width: 640px) { .snd-row { flex-wrap: wrap; } .snd-v { white-space: normal; } .snd-s { flex-wrap: wrap; } }
+
+/* Less often / More often in a song's menu: the song, or its artist */
+.leans { display: flex; flex-direction: column; gap: 8px; margin: 4px 0; }
+.lean-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.lean-row > span:first-child { display: inline-flex; align-items: center; gap: 6px; min-width: 118px; font: 500 14px var(--sans); color: var(--dim); }
+.lean-pills { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.lean-pills .pill { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
