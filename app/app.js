@@ -1715,7 +1715,7 @@ MAG.album = function (el, id) {
       <div class="al-head"><div class="mag-dept mag-kind">${T("The record")}</div>
         <h1 class="mag-head mag-head-album">${title ? hearted(title, mk("album", albumKey(a), "heart")) : "&hellip;"}</h1>
         <p class="mag-deck mag-album-deck">${artist ? `${T("By")} <a href="${artistHref(artist)}">${esc(artist)}</a>${alsoBy(a)}` : ""}${a[3] ? `, ${a[3]}` : ""}.</p>
-        <div class="mag-by">${[a[6] && a[9] !== "vinyl" ? `<b>${esc(a[6])}</b>` : "", `<span class="mag-len"></span>`, vers.length > 1 ? `<button class="ver-chip" data-act="versions" data-v="${a[0]}">${versionWords(a, vers.length)}</button>` : cap(sourceWords(a[9])), vinylChip(a), foundChip(a)].filter(Boolean).join(" &middot; ")}</div>
+        <div class="mag-by">${[a[6] && a[9] !== "vinyl" ? (a[9] === "local" ? `<button class="q-btn" data-act="soundSheet" data-v="${a[0]}"><b>${esc(a[6])}</b></button>` : `<b>${esc(a[6])}</b>`) : "", `<span class="mag-len"></span>`, vers.length > 1 ? `<button class="ver-chip" data-act="versions" data-v="${a[0]}">${versionWords(a, vers.length)}</button>` : cap(sourceWords(a[9])), vinylChip(a), foundChip(a)].filter(Boolean).join(" &middot; ")}</div>
         <div class="al-heard"></div>
         <div class="al-acts"><button class="al-spin" data-act="playAlbum" data-v="${a[0]}">${icon("play")} ${T("Spin it")}</button>${title ? addToBtn({ k: "album", id: a[0] }) + moreOfBtn({ k: "album", id: a[0] }) + banBtn({ k: "album", id: a[0] }) : ""}</div>
         <dl class="al-marks"><div><dt>${T("Genres")}</dt><dd class="genres">${(a[8] || []).map(g => `<a href="#/genre/${encodeURIComponent(g)}">${esc(g)}</a>`).join("") || `<span class="dim">${T("None yet")}</span>`}</dd></div>
@@ -1780,7 +1780,7 @@ VIEWS.album = function (el, id) {
   const title = a[1], artist = a[2], more = albumsBy(artist).filter(x => x[0] !== a[0]);
   el.innerHTML = `${pageBar(esc(title || "Album"), ["Album", esc(artist)], `<button class="pill" data-act="playAlbum" data-v="${a[0]}" aria-label="${T("Spin it")}">${icon("play")}<span class="pl">${T("Spin it")}</span></button>`, true)}<div class="album-bg">${a[4] ? `<img src="${cover(a[4], 150)}" alt="">` : ""}</div><div class="album">
     <div class="album-art">${a[4] ? `<img src="${cover(a[4], 800)}" alt="">` : `<div class="noart big sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}${title ? capSticker(a) : ""}${title && on("features", "write_files") ? `<button class="art-edit" data-act="artEdit" data-v="${a[0]}" aria-label="${T("Change the cover")}">${icon("edit")}</button>` : ""}</div>
-    <div class="album-head"><div class="kicker al-kick">${[a[3] || "", a[6] ? `<span class="q">${esc(a[6])}</span>` : "", versionsOf(a).length > 1 ? `<button class="ver-chip" data-act="versions" data-v="${a[0]}">${versionWords(a, versionsOf(a).length)}</button>` : "", vinylChip(a), foundChip(a)].filter(Boolean).join(" &middot; ")}</div>
+    <div class="album-head"><div class="kicker al-kick">${[a[3] || "", a[6] ? (a[9] === "local" || a[9] === "vinyl" ? `<button class="q q-btn" data-act="soundSheet" data-v="${a[0]}">${esc(a[6])}</button>` : `<span class="q">${esc(a[6])}</span>`) : "", versionsOf(a).length > 1 ? `<button class="ver-chip" data-act="versions" data-v="${a[0]}">${versionWords(a, versionsOf(a).length)}</button>` : "", vinylChip(a), foundChip(a)].filter(Boolean).join(" &middot; ")}</div>
       <h1 class="al-title">${title ? hearted(title, mk("album", albumKey(a), "heart")) : ""}</h1><div class="byline">${artist ? hearted(artist, mk("artist", norm(artist), "heart"), `<a class="by al-by" href="${artistHref(artist)}">`, "</a>") : `<a class="by al-by" href="#/"></a>`}${title ? alsoBy(a, "by al-by") : ""}</div>
       <div class="al-heard"></div>
       ${title && (a[8] || []).length ? `<div class="genres">${(a[8] || []).map(g => `<a href="#/genre/${encodeURIComponent(g)}">${esc(g)}</a>`).join("")}</div>` : ""}
@@ -2900,6 +2900,7 @@ function drawSettings(el) {
     ${inTab("discover", section(T("For every device in the house"), T("Discover"), discList(c)))}
     ${apOn() ? inTab("autoplay", apSettings(c)) : ""}
     ${inTab("house", `<div id="set-bans"></div>`)}
+    ${inTab("house", `<div id="set-suspects"></div>`)}
     ${inTab("help", section(T("For every device in the house"), T("Backups"), `<p class="plan-note">${T("Each night Soundsquatch keeps a copy of what it can't fetch again (ratings, stations, the ban list, removals and settings); the last two weeks of them stay on the server.")}</p>
       <div class="set-row"><span><b>${T("Last copy")}</b><em id="bk-last">&hellip;</em></span><a class="pill" href="${R("/api/backup")}" download>${icon("share")}<span class="pl">${T("Download one now")}</span></a></div>
       <div class="set-row"><span><b>${T("Restore")}</b><em>${T("from a downloaded backup: it replaces what's here (removed albums are added to the list)")}</em></span><label class="pill bk-restore">${T("Choose a file")}<input type="file" accept=".json,application/json" hidden></label></div>`))}
@@ -2955,6 +2956,7 @@ function drawSettings(el) {
       ${arts.length ? `<div class="kicker ban-h">${T("Artists")}</div><div class="bans">${arts.map(row).join("")}</div>` : ""}${tracks.length ? `<div class="kicker ban-h">${T("Tracks")}</div><div class="bans">${tracks.map(row).join("")}</div>` : ""}`);
   }).catch(() => {});
   drawLeans(el);
+  drawSuspects(el);
   $("#set-room", el).addEventListener("change", e => { device.set("room", e.target.value); toast(e.target.value ? `This device starts in ${roomName(e.target.value)}` : T("This device starts in the last room used")); });
   lyrionRoomSettings(el);
   pluginPages(el);
@@ -4156,6 +4158,7 @@ const ACT = {
   },
   stationSheet: v => openStation(v),
   ideaSheet: v => openIdea(v),
+  soundSheet: v => soundSheet(v),
   ideaTake: v => {
     const x = (A.stations && A.stations.ideas || []).find(i => i.id === v); if (!x) return;
     stationEdit({ what: "new", name: ideaName(x), blurb: ideaBlurb(x), seeds: x.seeds }, T("{name} is a station now", { name: ideaName(x) })).then(r => { if (r && r.key) openStation(r.key); });
@@ -5573,6 +5576,49 @@ function upNext() {
 }
 // a format in words: DSD by its rate (DSD64 is 64 × 44.1 kHz), lossless by bits and rate, the rest by bitrate
 const LOSSLESS_TYPES = ["flc", "wav", "aif", "alc", "wvp", "ape", "pcm"], DSD_TYPES = ["dsf", "dff", "dsd"];
+/* ───────────────────────── the sound of an album ─────────────────────────
+   Tap an album's quality: its format, its dynamic range (the album's, each track's) and whether its lossless copy is
+   what it says, read from the audio itself on the server (sound.py); its versions side by side. */
+const DR_WORDS = dr => dr == null ? "" : dr >= 14 ? T("Wide: the peaks stand well clear of the music") : dr >= 8 ? T("Typical for its kind") : T("Squashed: mastered loud, its peaks flattened");
+function soundVerdict(s) {
+  const k = x => (x / 1000).toLocaleString(LOCALE, { maximumFractionDigits: 1 });
+  if (!s.lossless) return [T("Compressed"), T("A lossy file: some of the sound was left out to make it smaller.")];
+  return { genuine: [T("Genuine"), T("Its sound reaches as high as the format holds: the real thing.")],
+    lossy: [T("Likely made from an MP3 or AAC"), T("Nothing above {k} kHz: cut off sharply, the way a lossy encoder does. It sounds like the compressed file it was made from.", { k: k(s.cutoff) })],
+    upsampled: [T("Likely made from a CD-quality master"), T("Nothing above {k} kHz, though the format holds up to {top} kHz: high resolution in name only.", { k: k(s.cutoff), top: k((s.rate || 96000) / 2) })],
+    unclear: [T("Can't tell"), T("Its highs fade out around {k} kHz, gently: most likely the recording itself.", { k: k(s.cutoff) })] }[s.verdict] || ["", ""];
+}
+function soundSheet(id) {
+  const a = A.byId.get(+id); if (!a) return;
+  const vers = versionsOf(a).filter(v => v[5] === "local" || v[5] === "vinyl"), me = vers.find(v => v[0] === +id) || vers[0];
+  const head = `<div data-sound="${id}"><div class="kicker">${T("Sound")}</div><h3>${esc(a[1])}</h3><div class="dim">${esc(a[2])}</div>`;
+  if (!document.querySelector(`#sheet [data-sound="${id}"]`)) openSheet(head + gathering("", T("Squatch is listening closely")) + `</div>`);
+  Promise.all(vers.map(v => api("/api/sound?id=" + v[0]).catch(() => ({})))).then(all => {
+    const box = $(`#sheet [data-sound="${id}"]`); if (!box) return;
+    const s = all[vers.indexOf(me)] || {}, waiting = all.some(x => x.todo);
+    const row = (label, val, note) => `<div class="set-row snd-row"><span><b>${label}</b>${note ? `<em>${note}</em>` : ""}</span><span class="snd-v">${val}</span></div>`;
+    const v = soundVerdict(s), done = (s.of || 0) - (s.todo || 0);
+    let body = !s.local ? `<p class="dim">${T("Streamed: nothing to read here.")}</p>` : `
+      ${row(T("Format"), esc(formatWords(s.type, s.bits, s.rate, s.kbps)), s.lossless && s.kbps ? T("about {n} kbps on average", { n: s.kbps.toLocaleString(LOCALE) }) : "")}
+      ${s.todo ? `<p class="plan-note">${T("Reading its audio: {done} of {of} tracks so far.", { done, of: s.of })}</p>` : `
+      ${s.lossless ? row(T("Lossless check"), `<span class="snd-${s.verdict}">${esc(v[0])}</span>`, esc(v[1])) : row(T("Lossless check"), esc(v[0]), esc(v[1]))}
+      ${s.dr != null ? row(T("Dynamic range"), `DR${s.dr}`, esc(DR_WORDS(s.dr))) : ""}
+      <details class="snd-tracks"><summary>${T("Each track")}</summary>${s.tracks.map(t => `<div class="snd-t"><span>${esc(t.title)}</span><b>${t.dr == null ? "&mdash;" : "DR" + t.dr}</b></div>`).join("")}</details>`}`;
+    if (vers.length > 1) body += `<div class="kicker ban-h">${T("Versions")}</div><div class="snd-vers">${vers.map((x, i) => { const o = all[i] || {};
+      return `<button class="snd-ver${x[0] === me[0] ? " on" : ""}" data-act="soundSheet" data-v="${x[0]}"><b>${esc(x[2] || "")}</b><span>${o.todo ? T("reading…") : [o.dr != null ? "DR" + o.dr : "", o.lossless ? soundVerdict(o)[0] : ""].filter(Boolean).join(" &middot; ")}</span></button>`; }).join("")}</div>`;
+    box.innerHTML = head + body + `<p class="plan-note">${T("Read from the audio itself, here in the house. DR is the dynamic range meter's score: how far the peaks stand above the loudest parts. 14 and up is wide, 8 to 13 typical, 7 and below mastered loud.")}</p><div class="acts col"><button class="btn ghost" data-act="closeSheet">${T("Done")}</button></div></div>`;
+    if (waiting) setTimeout(() => { if ($(`#sheet [data-sound="${id}"]`)) soundSheet(id); }, 6000);
+  });
+}
+function drawSuspects(el) {
+  api("/api/sound-suspects").then(r => {
+    const box = $("#set-suspects", el); if (!box || !r.suspects) return;
+    const list = r.suspects;
+    box.outerHTML = section(T("For every device in the house"), `${T("Suspect copies")} <span class="count-inline">${list.length}</span>`,
+      `<p class="plan-note">${T("Lossless files that aren't what they say, found by reading their audio: made from an MP3 or AAC, or high resolution made from a CD. Worth replacing.")}</p>
+      ${list.length ? `<div class="snd-sus">${list.map(x => `<a class="snd-s" href="${albumHref(x.main)}"><span><b>${esc(x.title)}</b><em>${esc(x.artist)} &middot; ${esc(x.quality || "")}</em></span><span class="snd-${x.verdict}">${esc(soundVerdict({ lossless: true, verdict: x.verdict, cutoff: x.cutoff })[0])}</span></a>`).join("")}</div>` : `<p class="dim">${T("None found so far. Every album is read in time, newest first.")}</p>`}`);
+  }).catch(() => {});
+}
 function formatWords(type, bits, rate, bitrate, short) {
   const k = String(type || "").toLowerCase(), r = +rate || 0;
   if (DSD_TYPES.indexOf(k) >= 0) return r >= 2822400 ? "DSD" + Math.round(r / 44100) : "DSD";

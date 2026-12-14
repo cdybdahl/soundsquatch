@@ -69,7 +69,7 @@ import lms_qobuz  # noqa: E402
 import match  # noqa: E402
 lms_qobuz.VET_HERE = False  # an artist page's records are kept to the artist's own by vet_releases, with the profile's identity
 import streaming  # noqa: E402
-from library import copies, quality  # noqa: E402
+from library import copies, quality, LOSSLESS, DSD  # noqa: E402
 
 # the titles and names Discover matches again and again, each worked out once (a Raspberry Pi took 16 s over them)
 copies = __import__("functools").lru_cache(maxsize=200000)(copies)
@@ -77,6 +77,7 @@ lms_qobuz.plain = __import__("functools").lru_cache(maxsize=200000)(lms_qobuz.pl
 import genres as house_genres  # noqa: E402
 import turntable  # noqa: E402
 import autoplay  # noqa: E402
+import sound  # noqa: E402
 from PIL import Image  # noqa: E402  (python3-pil, already on the server)
 
 LMS = os.environ.get("LMS_URL", "http://127.0.0.1:9000")  # where it looks first; found on the network when not there (find_lms). LMS_URL is deprecated (Settings holds the address); kept so a house that set it starts as before
@@ -911,7 +912,9 @@ def setup():
         c.execute("create table if not exists archive_seen (identifier text primary key, first_seen real)")  # when an Archive favourite first appeared
         c.execute("create table if not exists persons (mbid text primary key, data text, fetched real)")
         c.execute("create table if not exists similar (mbid text primary key, name text, data text, fetched real)")  # ListenBrainz's artists like one: [[name, mbid]]
-        c.execute("create table if not exists ap_why (url text, at real, why text)")  # why autoplay put each song in a queue, for History (a year)
+        c.execute("create table if not exists ap_why (url text, at real, why text)")
+        c.execute("create table if not exists sound (path text primary key, size integer, mtime real, data text)")  # each file's audio as sound.py read it
+        c.execute("create table if not exists sound_album (id integer primary key, data text, at real)")  # each album's (version's) verdict and DR, for Suspect copies  # why autoplay put each song in a queue, for History (a year)
         c.execute("create index if not exists ap_why_url on ap_why (url, at)")
         c.execute("create table if not exists leans (kind text, k text, label text, way integer, at real, primary key (kind, k))")  # less often (-1), more often (1): artists, tracks  # what a person worked on, beyond the shelves
         for k, data, fetched, complete in c.execute("select k, data, fetched, complete from artists"):
@@ -5719,6 +5722,135 @@ def station_rows():
                 for k, n, b, sd, dg, beyond in c.execute("select key, name, blurb, seeds, dig, beyond from stations order by pos, name")]
 
 
+# ───────────────────────── the sound of each album: dynamic range, and whether its lossless copy is the real thing ─────────────────────────
+# sound.py reads each local file's audio once (ffmpeg, numpy; nothing leaves the house), in the background and gently:
+# Recently added first, an album someone opens at once. Kept by file (path, size, modified), so a file replaced is read again.
+sound_wanted, sound_wake = [], threading.Event()
+
+
+def sound_track(path):
+    """A file's measurements, read now if not kept (or the file changed since)."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    with db() as c:
+        row = c.execute("select size, mtime, data from sound where path = ?", (path,)).fetchone()
+    if row and row[0] == st.st_size and abs(row[1] - st.st_mtime) < 1:
+        return json.loads(row[2])
+    try:
+        got = sound.analyse(path) or {}
+    except Exception as e:
+        note_error(f"sound: {os.path.basename(path)}: {type(e).__name__}: {e}"[:200])
+        got = {}
+    with db_lock, db() as c:
+        c.execute("insert or replace into sound values (?,?,?,?)", (path, st.st_size, st.st_mtime, json.dumps(got)))
+    return got
+
+
+def sound_files(album_id):
+    """An album's local files, in order: [(title, path)]; [] for one that streams."""
+    rows = rpc("", "titles", "0", "300", f"album_id:{album_id}", "sort:tracknum", "tags:tuo").get("titles_loop") or []
+    return [(t.get("title") or "", file_path(t.get("url") or "")) for t in rows if file_path(t.get("url") or "")], rows
+
+
+def sound_kept(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    with db() as c:
+        row = c.execute("select size, mtime, data from sound where path = ?", (path,)).fetchone()
+    return json.loads(row[2]) if row and row[0] == st.st_size and abs(row[1] - st.st_mtime) < 1 else None
+
+
+def album_sound(album_id, read=False):
+    """One album (one version of it) as sound.py found it: its format, dynamic range (the album's and each track's), and
+    what its lossless copy really is. Tracks not read yet are read now (read) or left for sound_loop (counted in "todo")."""
+    files, rows = sound_files(album_id)
+    if not files:
+        return {"local": False}
+    types = Counter((t.get("type") or "").lower() for t in rows)
+    kind = types.most_common(1)[0][0]
+    t0 = next((t for t in rows if (t.get("type") or "").lower() == kind), rows[0])
+    info = rpc("", "songinfo", "0", "40", f"track_id:{t0.get('id')}", "tags:IrTo").get("songinfo_loop") or []
+    det = {k: v for d in info for k, v in d.items()}
+    lossless = kind in LOSSLESS or kind in DSD
+    tracks, todo = [], 0
+    for title, path in files:
+        m = sound_track(path) if read else sound_kept(path)
+        todo += m is None
+        tracks.append({"title": title, "dr": (m or {}).get("dr"), "cutoff": (m or {}).get("cutoff"), "cliff": (m or {}).get("cliff"), "m": m})
+    got = [t["m"] for t in tracks if t["m"]]
+    rate, bits = int(det.get("samplerate") or 0), int(det.get("samplesize") or 0)
+    v, cut = sound.verdict(got, lossless, rate or 44100, bits) if got else ("", 0)
+    return {"local": True, "type": kind, "lossless": lossless, "rate": rate, "bits": bits,
+            "kbps": int(re.sub(r"\D.*", "", str(det.get("bitrate") or "")) or 0), "dr": sound.album_dr(got), "verdict": v if not todo else "", "cutoff": cut,
+            "tracks": [{"title": t["title"], "dr": None if t["dr"] is None else int(round(t["dr"]))} for t in tracks], "todo": todo, "of": len(tracks)}
+
+
+def sound_api(req):
+    """/api/sound?id=: an album's sound, as far as it's read; one not read yet goes to the front of the queue."""
+    i = str(req.get("id") or "")
+    if not i.isdigit() or backend_ma.ON:
+        return {"local": False}
+    out = album_sound(int(i))
+    if out.get("todo"):
+        if int(i) not in sound_wanted:
+            sound_wanted.insert(0, int(i))
+        sound_wake.set()
+    return out
+
+
+def sound_suspects():
+    """Lossless copies that aren't what they say: made from an MP3 or the like, or a hi-res file made from a CD. Every
+    version on the shelves, as far as sound_loop has read."""
+    if backend_ma.ON:
+        return {"suspects": []}
+    with db() as c:
+        found = {int(k): json.loads(v) for k, v in c.execute("select id, data from sound_album")}
+    with lib_lock:
+        albums = library["albums"]
+    out = []
+    for e in albums:
+        for i, title, q in [(e[0], e[1], e[6])] + [(v[0], v[1], v[2]) for v in e[10]]:
+            s = found.get(i)
+            if s and s.get("verdict") in ("lossy", "upsampled"):
+                out.append({"id": i, "main": e[0], "artist": e[2], "title": title, "quality": q, "verdict": s["verdict"], "cutoff": s.get("cutoff"), "dr": s.get("dr")})
+    return {"suspects": out}
+
+
+def sound_loop():
+    """Every album on the shelves (each version) read once, gently: one file at a time, never while the turntable plays
+    (its capture comes first), an album someone opened first, then Recently added's order."""
+    if backend_ma.ON:
+        return
+    time.sleep(120)
+    while True:
+        try:
+            with db() as c:
+                done = {int(k) for (k,) in c.execute("select id from sound_album")}
+            with lib_lock:
+                albums = sorted(library["albums"], key=lambda e: -(e[11] or 0))
+            queue = list(sound_wanted) + [i for e in albums for i in [e[0]] + [v[0] for v in e[10]] if i not in done]
+            if not queue:
+                sound_wake.wait(3600)
+                sound_wake.clear()
+                continue
+            i = queue[0]
+            if i in sound_wanted:
+                sound_wanted.remove(i)
+            while TT["state"] not in ("idle",):
+                time.sleep(60)
+            s = album_sound(i, read=True)
+            with db_lock, db() as c:
+                c.execute("insert or replace into sound_album values (?,?,?)", (i, json.dumps({k: s.get(k) for k in ("local", "verdict", "cutoff", "dr")}), time.time()))
+            time.sleep(2)
+        except Exception as e:
+            note_error(f"sound loop: {type(e).__name__}: {e}"[:200])
+            time.sleep(300)
+
+
 def station_arts(albums, seeds):
     """Four covers from the shelves for a station's card, each by a different seed artist."""
     keys, arts = {key(n) for n in seeds}, []
@@ -8785,6 +8917,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(settings_for_app())
             if url.path == "/api/stations":
                 return self.reply(stations())
+            if url.path == "/api/sound":
+                return self.reply(sound_api(qs))
+            if url.path == "/api/sound-suspects":
+                return self.reply(sound_suspects())
             if url.path == "/api/autoplay":  # its marks (less often, more often) and why each song the radio added came
                 return self.reply({"leans": leans_list(), "why": kv_get("autoplay_why", {}) or {}, "on": AUTOPLAY and not backend_ma.ON})
             if url.path == "/api/archive/favorites":
@@ -8994,7 +9130,7 @@ if __name__ == "__main__":
     start_recorder()
     start_turntable()
     lapsed_local_artwork()
-    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: threading.Thread(target=recheck_namesakes, name="namesakes", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), stall_watch, lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, shelf_keeper, autoplay_keeper, autoplay_fetcher, refresh_rgs_loop, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
+    for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: threading.Thread(target=recheck_namesakes, name="namesakes", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), stall_watch, lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, shelf_keeper, autoplay_keeper, autoplay_fetcher, sound_loop, refresh_rgs_loop, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
         threading.Thread(target=job, name=job.__name__, daemon=True).start()
     threading.Thread(target=credits_loop, name="credits", daemon=True).start()
     threading.Thread(target=lifedates_loop, name="credits", daemon=True).start()  # stands aside at MusicBrainz as the credits pass does

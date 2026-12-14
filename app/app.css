@@ -2027,3 +2027,25 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 /* the phone's Magazine front: the search line fits the screen, so the Settings gear beside it is there (it was pushed off) */
 .fp-search { min-width: 0; }
 .fp-search span { min-width: 0; }
+
+/* the sound of an album: its quality, a button; the sheet's rows, verdicts, each track, versions, Suspect copies */
+.q-btn { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.q.q-btn { padding: 0; }
+.snd-row { align-items: flex-start; }
+.snd-v { font: 600 15px var(--sans); color: var(--ink); text-align: right; white-space: nowrap; }
+.snd-genuine { color: #7fcf8f; }
+.snd-lossy, .snd-upsampled { color: #e8a06a; }
+.snd-unclear { color: var(--dim); }
+.snd-tracks { margin: 14px 0 4px; }
+.snd-tracks summary { cursor: pointer; font: 500 14px var(--sans); color: var(--dim); }
+.snd-t { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); font: 14px var(--sans); }
+.snd-t span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snd-vers { display: flex; flex-direction: column; gap: 6px; }
+.snd-ver { display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--bg3); color: var(--ink); font: 14px var(--sans); text-align: left; border: 1px solid transparent; }
+.snd-ver.on { border-color: var(--accent); }
+.snd-ver span { color: var(--dim); }
+.snd-sus { display: flex; flex-direction: column; }
+.snd-s { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); color: var(--ink); }
+.snd-s em { display: block; color: var(--dim); font-size: 13px; }
+.snd-s > span:last-child { font: 600 13px var(--sans); white-space: nowrap; }
+@media (max-width: 640px) { .snd-row { flex-wrap: wrap; } .snd-v { white-space: normal; } .snd-s { flex-wrap: wrap; } }
