@@ -3431,6 +3431,19 @@ def album_word(a):  # an album as one record, whoever it's filed under: "Mogwai 
     return copies("", re.sub(re.escape(a[2]), "", a[1], flags=re.I))
 
 
+def plays_by(artist):
+    """The log's plays of one artist's songs: [(title, outcome)]. Theirs alone, credited with others or not ("Ida &
+    Low"), never another's with the name inside theirs: a search for "%Ida%" took Idaho's plays (and Florida's) as
+    Ida's (2026-12-14)."""
+    try:
+        lc = sqlite3.connect(f"file:{LOG_DB}?mode=ro", uri=True, timeout=5)
+        rows = lc.execute("select title, outcome, artist from plays where artist like ?", (f"%{artist}%",)).fetchall()
+        lc.close()
+    except Exception:
+        return []
+    return [(t, o) for t, o, a in rows if key(a) == key(artist) or key(artist) in {key(x) for x in match.credit_parts(a or "")}]
+
+
 def best_tracks(artist, n, rng, not_from=(), full=False):
     """An artist's tracks from the shelves for a radio's start: whole songs (no interludes, live cuts, remixes or demos),
     the hearted, the starred and the often finished first, never two from one album; a little chance in the order."""
@@ -3440,13 +3453,8 @@ def best_tracks(artist, n, rng, not_from=(), full=False):
         marks = {k: (h, r) for k, h, r in c.execute("select k, heart, rating from marks where kind = 'track'")}
         bans = {(k, kk) for k, kk in c.execute("select kind, k from bans")}
     heard = Counter()
-    try:
-        lc = sqlite3.connect(f"file:{LOG_DB}?mode=ro", uri=True, timeout=5)
-        for title, outcome in lc.execute("select title, outcome from plays where artist like ?", (f"%{artist}%",)):
-            heard[track_word(title)] += 1 if outcome == "finished" else -1 if outcome == "skipped" else 0
-        lc.close()
-    except Exception:
-        pass
+    for title, outcome in plays_by(artist):
+        heard[track_word(title)] += 1 if outcome == "finished" else -1 if outcome == "skipped" else 0
     mine = [a for a in mine if album_word(a) not in not_from]
     studio = [a for a in mine if not re.search(r"\blive\b|^\d{4}-\d\d-\d\d", a[1], re.I)] or mine  # live albums (and dated tapes) only when there is nothing else
     found = []
