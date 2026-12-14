@@ -1,4 +1,4 @@
-"""Stations you could have (station_ideas): artists in the library that no station plays yet, offered as stations.
+"""Station ideas for you (station_ideas): artists in the library that no station plays yet, offered as stations.
   - around an artist with five or more kin on the shelves, none of them a seed: the artist and their kin;
   - a genre with six artists or more and no station: its artists, when they're like each other (not just filed together);
   - an artist already a seed, banned, or in another idea is left out; one turned down isn't offered again;

@@ -2212,14 +2212,14 @@ VIEWS.stations = function (el) {
     el.innerHTML = `${pageBar(T("Stations"), [st.length ? nn(st.length, "station") : "&nbsp;", esc(roomName(A.room))], `<button class="pill" data-act="stationNew" aria-label="${T("New station")}">${icon("radio_plus")}<span class="pl">${T("New station")}</span></button>`)}
       ${!st.length && A.settling && !A.settling.settled ? `<p class="dim squatch-note st-page-note">${T("Stations come once the squatch has sniffed out your biggest genres.")}</p>` : ""}
       <div class="grid st-grid">${st.map(stationCard).join("")}${newStationCard()}</div>
-      ${ideas.length ? `<div class="st-ideas-h"><h2>${T("Stations you could have")}</h2><p class="dim">${T("Artists in your library that no station plays yet.")}</p></div>
+      ${ideas.length ? `<div class="st-ideas-h"><h2>${T("Station ideas for you")}</h2><p class="dim">${T("Artists in your library that no station plays yet.")}</p></div>
       <div class="grid st-grid">${ideas.map(ideaCard).join("")}</div>` : ""}`;
   };
   if (A.stations) draw(); else { el.innerHTML = `${pageBar(T("Stations"), ["&nbsp;"])}<div class="st-page-note">${gathering("small")}</div>`; }
   loadStations().then(() => { if (el.isConnected) draw(); }).catch(() => {});
 };
 function redrawStations() { const v = A.views.get("#/stations"); if (v && v === current) VIEWS.stations(v.el); else if (v) { v.el.remove(); A.views.delete("#/stations"); } }
-/* stations the library could have: around an artist with kin on the shelves, or a genre with no station; the server's
+/* station ideas for you, from the library: around an artist with kin on the shelves, or a genre with no station; the server's
    facts, named here (its genre, or Like the artist) */
 const ideaName = x => x.genre || T("Like {who}", { who: x.around || x.seeds[0] });
 const ideaBlurb = x => T("{a}, {b}, {c} and their like.", { a: x.seeds[0], b: x.seeds[1], c: x.seeds[2] });
@@ -2227,7 +2227,7 @@ const ideaCard = x => `<div class="card q station st-idea" data-act="ideaSheet" 
   <div class="st-name">${esc(ideaName(x))}</div></div><div class="s">${esc(ideaBlurb(x))}</div><div class="s st-reach">${T("{n} artists", { n: x.seeds.length })}</div></div>`;
 function openIdea(id) {
   const x = (A.stations && A.stations.ideas || []).find(i => i.id === id); if (!x) return;
-  openSheet(`<div class="st-sheet"><div class="kicker">${T("A station you could have")}</div><h3>${esc(ideaName(x))}</h3>
+  openSheet(`<div class="st-sheet"><div class="kicker">${T("Station idea")}</div><h3>${esc(ideaName(x))}</h3>
     <p class="plan-note">${x.around ? T("{who} and artists like them in your library, none on a station yet.", { who: esc(x.around) }) : T("{genre} in your library, with no station yet.", { genre: esc(x.genre) })}</p>
     <div class="kicker seeds-h">${T("Seed artists")} <span class="count-inline">${x.seeds.length}</span></div>
     <div class="seeds">${x.seeds.map(n => `<span class="seed seed-ro"><a href="${artistHref(n)}" data-act="closeSheet">${esc(n)}</a></span>`).join("")}</div>

@@ -1194,15 +1194,15 @@
  "Then add a few artists who set its mood.": "Voeg daarna een paar artiesten toe die de sfeer bepalen.",
  "What it holds replaces what is here now.": "Wat erin staat vervangt wat hier nu staat.",
  "this playlist": "deze afspeellijst",
- "A station you could have": "Een zender die je zou kunnen hebben",
  "Artists in your library that no station plays yet.": "Artiesten in je bibliotheek die nog geen zender draait.",
  "Like {who}": "Zoals {who}",
  "Not this one": "Deze niet",
- "Stations you could have": "Zenders die je zou kunnen hebben",
  "{a}, {b}, {c} and their like.": "{a}, {b}, {c} en verwanten.",
  "{genre} in your library, with no station yet.": "{genre} in je bibliotheek, nog zonder zender.",
  "{name} is a station now": "{name} is nu een zender",
  "{n} artists": "{n} artiesten",
  "{who} and artists like them in your library, none on a station yet.": "{who} en verwante artiesten in je bibliotheek, nog op geen enkele zender.",
- "{who} added": "{who} toegevoegd"
+ "{who} added": "{who} toegevoegd",
+ "Station ideas for you": "Zenderideeën voor jou",
+ "Station idea": "Zenderidee"
 }

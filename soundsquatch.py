@@ -5726,7 +5726,7 @@ def station_arts(albums, seeds):
 
 def stations():
     """The stations, each with its seed artists and four covers from the shelves for its card, and stations the
-    library could have (station_ideas)."""
+    library suggests (station_ideas, "Station ideas for you")."""
     if not feature("stations"):
         return {"stations": [], "token": True}
     import_stations()
