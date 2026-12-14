@@ -5929,7 +5929,7 @@ def station_ideas(albums, rows, day=None):
         near = [b for b in kin.get(a, ()) if b not in used]
         if len(near) < IDEAS_KIN:
             continue
-        near.sort(key=lambda b: -(math.log1p(weight[b]) + 4 * len(kin.get(b, set()) & kin[a]) / len(kin.get(b, ())) ** 0.5) * hubs.get(autoplay.fold(name[b]), 1))  # the famous are like everyone: autoplay's hub weights
+        near.sort(key=lambda b: -(math.log1p(weight[b]) + 4 * len(kin.get(b, set()) & kin[a]) / len(kin.get(b, ())) ** 0.5) * min(h.get(autoplay.fold(name[b]), 1) for h in hubs.values()))  # the famous are like everyone: autoplay's hub weights
         seeds = [a] + near[:IDEAS_SEEDS - 1]
         found.append({"id": "artist:" + a, "around": a, "seeds": seeds, "w": sum(weight[k] for k in seeds)})
         used.update(seeds)
@@ -6545,13 +6545,15 @@ def autoplay_fetcher():
 
 
 def ap_hubs():
-    """How much each artist counts by how many lists they're in (the famous are in all of them): autoplay.hub_weights over
-    every kept list, ListenBrainz's and the service's. Worked out hourly."""
+    """How much each artist counts by how many lists they're in (the famous are in all of them): autoplay.hub_weights,
+    for ListenBrainz's lists and the service's apart ({source: factors}), as each source has its own famous: Gorillaz is
+    in 63 of ListenBrainz's 113 lists, and counted among the service's 1,400 as well, looked ordinary (2026-12-14).
+    Worked out hourly."""
     def make():
         with db() as c:
-            lists = [[n for n, _ in json.loads(d)] for (d,) in c.execute("select data from similar")]
-        lists += [[x.get("name") or "" for x in ((p[0] or {}).get("qobuz") or {}).get("similar") or []] for p in list(profiles.values())]
-        return autoplay.hub_weights(lists)
+            lb = [[n for n, _ in json.loads(d)] for (d,) in c.execute("select data from similar")]
+        qobuz = [[x.get("name") or "" for x in ((p[0] or {}).get("qobuz") or {}).get("similar") or []] for p in list(profiles.values())]
+        return {"lb": autoplay.hub_weights(lb), "qobuz": autoplay.hub_weights(qobuz)}
     return ap_cached("hubs", 3600, make)
 
 

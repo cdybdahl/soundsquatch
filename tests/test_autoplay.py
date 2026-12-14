@@ -31,6 +31,17 @@ def lists(table):
 
 
 class Rank(unittest.TestCase):
+    def test_famous_in_one_source_count_little_there(self):  # Gorillaz in Chill's queue, 2026-12-14
+        lb = [["Gorillaz", f"x{i}"] for i in range(60)] + [[f"y{i}", "Kin"] for i in range(2)] + [[f"z{i}"] for i in range(50)]
+        qobuz = [[f"q{i}", f"r{i}"] for i in range(1400)] + [["Gorillaz"]] * 20
+        per = {"lb": ap.hub_weights(lb), "qobuz": ap.hub_weights(qobuz)}
+        flat = ap.hub_weights(lb + qobuz)
+        self.assertGreater(flat.get(ap.fold("Gorillaz"), 1), 0.2)  # counted together, they looked ordinary
+        seeds = [f"S{i}" for i in range(20)]
+        table = {s: ["Gorillaz"] + (["Kin"] if i < 3 else []) for i, s in enumerate(seeds)}
+        got = {x["name"]: x["score"] for x in ap.rank(seeds, lists(table), {}, OPTS, hubs=per) if not x.get("seed")}
+        self.assertLess(got.get("Gorillaz", 0), got["Kin"])  # twenty loose votes from a hub under three real ones
+
     def test_beyond_needs_agreement(self):
         table = {"A": ["Mine", "Lonely", "Shared"], "B": ["Shared", "Other"]}
         got = {x["name"]: x for x in ap.rank(["A", "B"], lists(table), {"mine": "Mine", "a": "A", "b": "B"}, OPTS)}

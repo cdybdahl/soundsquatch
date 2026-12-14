@@ -109,8 +109,12 @@ def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=No
     """Artists for the seeds, best first: [{name, score, agree, why (seeds), sources, mine (on the shelves)}].
     seeds: names. lists_for(name) → {source: [names, most alike first]}. shelf: {folded name: name} of the shelves'
     artists. bans: folded names never played. leans: {folded name: factor} (less often, more often). plays: {folded
-    name: (finished, early skips)} of the house's listening. hubs: hub_weights' factors."""
+    name: (finished, early skips)} of the house's listening. hubs: hub_weights' factors, one table for all, or one for
+    each source ({source: factors}): an artist in half of ListenBrainz's lists (Gorillaz, "like" Tycho and Fugazi and
+    Miles Davis alike) is marked down there, though the service's fifteen hundred lists hardly name them."""
     leans, plays, hubs = leans or {}, plays or {}, hubs or {}
+    per_source = any(isinstance(v, dict) for v in hubs.values())
+    hub = (lambda src, k: (hubs.get(src) or {}).get(k, 1.0)) if per_source else (lambda src, k: 1.0)
     seeds = [s for s in dict.fromkeys(seeds) if s and fold(s) not in bans]
     seed_keys = {fold(s) for s in seeds}
     found = {}  # folded → {name, per seed best weight, sources}
@@ -125,7 +129,7 @@ def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=No
                 k = fold(n)
                 if not k or k in seed_keys or k in bans:
                     continue
-                w = SOURCE_WEIGHT[src] * (1 - 0.7 * i / max(len(names), 1))  # the top of a list counts most
+                w = SOURCE_WEIGHT[src] * (1 - 0.7 * i / max(len(names), 1)) * hub(src, k)  # the top of a list counts most; the famous, little
                 f = found.setdefault(k, {"name": shelf.get(k, n), "seeds": {}, "sources": set()})
                 f["sources"].add(src)
                 best[k] = max(best.get(k, 0), w)
@@ -139,7 +143,7 @@ def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=No
             continue  # from beyond the shelves: only one the seeds agree on
         # many seeds' small votes count with diminishing returns (the square root): a famous name loosely "like" twenty
         # of a big station's seeds must not outweigh one truly like three of them
-        score = math.sqrt(sum(f["seeds"].values())) * hubs.get(k, 1.0) * leans.get(k, 1.0)
+        score = math.sqrt(sum(f["seeds"].values())) * (1.0 if per_source else hubs.get(k, 1.0)) * leans.get(k, 1.0)
         if opts.get("history", True) and k in plays:
             fin, _ = plays[k]
             score *= 1 + 0.1 * math.log1p(fin)  # skips weigh in through Rules (fading with time)
