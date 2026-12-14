@@ -6685,7 +6685,10 @@ def ap_add(player, picks):
 
 def ap_keep_once():
     """One look at each room with autoplay: a station reaching beyond the shelves, or the room's radio on. Two songs or
-    fewer left after the one playing: five more, by the house's rules. A station stopped six hours lets go."""
+    fewer left after the one playing: five more, by the house's rules. A station stopped six hours lets go. Not until the
+    library is loaded: before, every artist would be taken for one from beyond it (just after a restart)."""
+    if not library_ready():
+        return
     rooms = ap_rooms()
     for player in set(autoplay_sessions) | {p for p, on in rooms.items() if on}:
         if player in shelf_sessions:
@@ -6768,6 +6771,8 @@ def autoplay_preview(req):
         seeds = st["seeds"] if st else []
     if not seeds:
         return {"error": "no seeds"}
+    if not library_ready():
+        return {"artists": [], "songs": [], "pending": len(seeds)}  # asked again shortly, as for lists on their way
     pending = [x for x in seeds if ap_needs(x)]
     if pending:
         ap_wanted.extend(pending)
