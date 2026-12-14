@@ -1996,6 +1996,10 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .nx-why { display: block; font: italic 12.5px/1.3 var(--sans); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the Stations page: the cards as a grid, the note above them */
 .st-grid { padding: 0 var(--gut); }
+.st-ideas-h { padding: 26px var(--gut) 10px; }
+.st-ideas-h h2 { margin: 0 0 2px; }
+.st-ideas-h .dim { margin: 0; }
+.seed.seed-ro { padding-right: 12px; }
 .st-page-note { padding: 0 var(--gut); }
 /* History: each song's ⋯ (spin it again, a station, ban, less often) */
 .hist-more { flex: none; width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 16px; order: 9; }

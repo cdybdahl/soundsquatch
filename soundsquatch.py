@@ -5713,23 +5713,111 @@ def station_rows():
                 for k, n, b, sd, dg, beyond in c.execute("select key, name, blurb, seeds, dig, beyond from stations order by pos, name")]
 
 
+def station_arts(albums, seeds):
+    """Four covers from the shelves for a station's card, each by a different seed artist."""
+    keys, arts = {key(n) for n in seeds}, []
+    for a in albums:
+        if key(a[2]) in keys and a[4] and a[2] not in [x[1] for x in arts]:
+            arts.append((a[4], a[2]))
+        if len(arts) == 4:
+            break
+    return [x[0] for x in arts]
+
+
 def stations():
-    """The stations, each with its seed artists and four covers from the shelves for its card."""
+    """The stations, each with its seed artists and four covers from the shelves for its card, and stations the
+    library could have (station_ideas)."""
     if not feature("stations"):
         return {"stations": [], "token": True}
     import_stations()
     with lib_lock:
         albums = library["albums"]
-    out = []
-    for st in station_rows():
-        keys, arts = {key(n) for n in st["seeds"]}, []
-        for a in albums:
-            if key(a[2]) in keys and a[4] and a[2] not in [x[1] for x in arts]:
-                arts.append((a[4], a[2]))
-            if len(arts) == 4:
-                break
-        out.append(dict(st, arts=[x[0] for x in arts]))
-    return {"stations": out, "token": True}
+    rows = station_rows()
+    out = [dict(st, arts=station_arts(albums, st["seeds"])) for st in rows]
+    try:
+        ideas = [dict(x, arts=station_arts(albums, x["seeds"])) for x in station_ideas(albums, rows)] if rows else []
+    except Exception as e:
+        note_error(f"station ideas: {type(e).__name__}: {e}"[:200])
+        ideas = []
+    return {"stations": out, "ideas": ideas, "token": True}
+
+
+IDEAS_MOST, IDEAS_SEEDS, IDEAS_KIN = 6, 8, 5
+
+
+def station_ideas(albums, rows):
+    """Stations the library could have and doesn't: artists with no station between them. Two kinds. Around an artist:
+    one the house has plenty of (records, and plays this past year) with at least five kin on the shelves (the
+    service's similar artists and ListenBrainz's, both ways), none of them a seed anywhere. And a genre with no station:
+    six of its artists or more, hardly any a seed, five of them like two others of them at least. Each artist in one idea only; the biggest first. "genre" is the one
+    most of its artists share when no station has that name (the app calls the rest "Like" their artist). One turned
+    down (Not this one) isn't offered again; banned artists never are."""
+    no = set(kv_get("station_ideas_no") or [])
+    with db() as c:
+        banned = {k for (k,) in c.execute("select k from bans where kind = 'artist'")}
+        lb = [(n, json.loads(d)) for n, d in c.execute("select name, data from similar")]
+    loose = lambda n: match.squash(match.fold(n or ""))
+    name, recs, genres = {}, Counter(), {}
+    for a in albums:
+        k = loose(a[2])
+        if not k or key(a[2]) in NOT_ARTISTS or key(a[2]) in banned:
+            continue
+        name.setdefault(k, a[2])
+        recs[k] += 1
+        genres.setdefault(k, Counter()).update(a[8] or [])
+    seeded = {loose(n) for st in rows for n in st["seeds"]}
+    kin = {}
+
+    def link(a, b):
+        if a in name and b in name and a != b:
+            kin.setdefault(a, set()).add(b)
+            kin.setdefault(b, set()).add(a)
+    for k in list(name):
+        for x in ((get_profile(name[k])[0] or {}).get("qobuz") or {}).get("similar") or []:
+            link(k, loose(x.get("name")))
+    for n, lst in lb:
+        for m, _ in lst:
+            link(loose(n), loose(m))
+    played = Counter()
+    for k, (done, _) in ap_history().items():
+        played[loose(k)] += done
+    weight = {k: recs[k] + min(played[k], 200) / 20 for k in name}
+    taken = {loose(st["name"]) for st in rows}
+    used, found, hubs = set(seeded), [], ap_hubs()
+    for a in sorted(name, key=lambda k: -(weight[k] + 0.3 * len(kin.get(k, ())))):
+        if a in used or "artist:" + a in no or recs[a] < 2:
+            continue
+        near = [b for b in kin.get(a, ()) if b not in used]
+        if len(near) < IDEAS_KIN:
+            continue
+        near.sort(key=lambda b: -(math.log1p(weight[b]) + 4 * len(kin.get(b, set()) & kin[a]) / len(kin.get(b, ())) ** 0.5) * hubs.get(autoplay.fold(name[b]), 1))  # the famous are like everyone: autoplay's hub weights
+        seeds = [a] + near[:IDEAS_SEEDS - 1]
+        found.append({"id": "artist:" + a, "around": a, "seeds": seeds, "w": sum(weight[k] for k in seeds)})
+        used.update(seeds)
+    by_genre = {}
+    for k in name:
+        for g in genres[k]:
+            by_genre.setdefault(g, []).append(k)
+    for g, ks in by_genre.items():
+        if g in house_genres.BROAD or loose(g) in taken or "genre:" + g in no or len(ks) < 6 or sum(k in seeded for k in ks) > 0.15 * len(ks):
+            continue
+        free = [k for k in ks if k not in used]
+        free = [k for k in free if len(kin.get(k, set()) & set(free)) >= 2]  # a genre's artists that are like each other, not just filed together
+        seeds = sorted(free, key=lambda k: -weight[k])[:IDEAS_SEEDS]
+        if len(seeds) >= 5:
+            found.append({"id": "genre:" + g, "genre": g, "seeds": seeds, "w": sum(weight[k] for k in seeds)})
+            used.update(seeds)
+    found.sort(key=lambda x: -x["w"])
+    ideas = []
+    for x in found[:IDEAS_MOST]:
+        g = x.get("genre")
+        if not g:  # the genre most of its artists share, if it's particular and free
+            share = Counter(y for k in x["seeds"] for y in genres[k])
+            g = next((y for y, n in share.most_common() if n * 2 >= len(x["seeds"]) and y not in house_genres.BROAD and loose(y) not in taken), "")
+        if g:
+            taken.add(loose(g))
+        ideas.append({"id": x["id"], "genre": g, "around": name[x["around"]] if x.get("around") else "", "seeds": [name[k] for k in x["seeds"]]})
+    return ideas
 
 
 def tracks_by(name, exclude, ban_keys=frozenset()):
@@ -5901,9 +5989,15 @@ def station_edit(req):
             k += "x"
         with db_lock, db() as c:
             dig = req.get("dig") if isinstance(req.get("dig"), dict) else None  # made from a dig: {page, f}; it stays on the shelves to begin with
+            seeds = list(dict.fromkeys(str(x).strip()[:120] for x in (req.get("seeds") or [])[:30] if str(x).strip()))  # an idea taken: its artists
             c.execute("insert into stations (key, name, blurb, seeds, pos, dig, beyond) values (?,?,?,?,?,?,?)",
-                      (k, name, (req.get("blurb") or "").strip()[:120], "[]", len(rows), json.dumps(dig, ensure_ascii=False) if dig else None, 0 if dig else 1))
+                      (k, name, (req.get("blurb") or "").strip()[:120], json.dumps(seeds, ensure_ascii=False), len(rows), json.dumps(dig, ensure_ascii=False) if dig else None, 0 if dig else 1))
+        if seeds:
+            ap_wake.set()
         return {"ok": True, "key": k}
+    if what == "noidea":  # a suggested station turned down: not offered again
+        kv_set("station_ideas_no", list(dict.fromkeys((kv_get("station_ideas_no") or []) + [str(req.get("id") or "")[:200]])))
+        return {"ok": True}
     if k not in rows:
         return {"error": "no such station"}
     st = rows[k]
