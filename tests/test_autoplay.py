@@ -187,7 +187,7 @@ class Keeper(unittest.TestCase):
         ss.ap_service_songs = lambda a, player="": songs(a, 6) if a == "New" else []
         with ss.lib_lock:
             self.shelf = dict(ss.library.get("artists") or {})
-            ss.library["artists"] = {"mine": {"name": "Mine"}, "seed": {"name": "Seed"}}
+            ss.library["artists"] = {"mine": {"name": "Mine"}, "seed": {"name": "Seed"}}; ss.library["albums"] = [[1, "Theirs", "Mine", 2000, "", 0, "CD", 0, [], "local", [], 0]]  # loaded: Squatchmix waits for it
         self.addCleanup(lambda: ss.library.__setitem__("artists", self.shelf))
         ss.settings["autoplay"] = dict(ap.DEFAULTS, spacing=0, day_cap=50)
         ss.autoplay_sessions.clear()
