@@ -6570,6 +6570,13 @@ def autoplay_fetcher():
                 for n in dict.fromkeys(names):
                     ap_fetch(n)
                 ap_fame_fetch()  # and how famous their kin are
+                for st in station_rows():  # ahead of need: each station's likeliest new artists' records
+                    if st["beyond"] and st["seeds"] and not st.get("dig"):
+                        ranked, _ = ap_choose(st["seeds"], 0)
+                        for a in [a for a in ranked if not a["mine"] and not a.get("left") and not a.get("seed")][:30]:
+                            m = ap_mbids().get(autoplay.fold(a["name"]))
+                            if m and kv_get("mb-titles:" + m) is None and m not in ap_titles_wanted:
+                                ap_titles_wanted.append(m)
                 while ap_titles_wanted:  # new artists' records, to know their songs from a namesake's
                     try:
                         ap_titles(ap_titles_wanted[0], wait=True)
