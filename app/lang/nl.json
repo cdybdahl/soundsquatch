@@ -1237,5 +1237,13 @@
  "#play": {
   "one": "keer gespeeld",
   "other": "keer gespeeld"
- }
+ },
+ "MusicBrainz has it by another {name}: {what}": "MusicBrainz kent het van een andere {name}: {what}",
+ "MusicBrainz has it by another {name}": "MusicBrainz kent het van een andere {name}",
+ "From {year}; {name} ended in {end}": "Uit {year}; {name} stopte in {end}",
+ "From {year}; {name} began in {begin}": "Uit {year}; {name} begon in {begin}",
+ "Filed under the wrong artist?": "Bij de verkeerde artiest?",
+ "Albums under a name that seem to be someone else's of that name: not in the artist's records on MusicBrainz, and by another of the name there or from years they weren't making records. Their songs aren't played as that artist's. Open one to remove it, or say it's theirs.": "Albums onder een naam die van iemand anders met die naam lijken te zijn: niet bij de platen van de artiest op MusicBrainz, en daar van een ander met die naam of uit jaren dat ze geen platen maakten. Hun nummers worden niet als die van de artiest gedraaid. Open er een om het te verwijderen, of zeg dat het van hen is.",
+ "It's theirs": "Het is van hen",
+ "Kept as theirs": "Bewaard als van hen"
 }

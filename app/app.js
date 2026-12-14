@@ -2905,7 +2905,7 @@ function drawSettings(el) {
     ${inTab("discover", section(T("For every device in the house"), T("Discover"), discList(c)))}
     ${apOn() ? inTab("autoplay", apSettings(c)) : ""}
     ${inTab("house", `<div id="set-bans"></div>`)}
-    ${inTab("house", `<div id="set-suspects"></div>`)}
+    ${inTab("house", `<div id="set-suspects"></div><div id="set-misfiled"></div>`)}
     ${inTab("help", section(T("For every device in the house"), T("Backups"), `<p class="plan-note">${T("Each night Soundsquatch keeps a copy of what it can't fetch again (ratings, stations, the ban list, removals and settings); the last two weeks of them stay on the server.")}</p>
       <div class="set-row"><span><b>${T("Last copy")}</b><em id="bk-last">&hellip;</em></span><a class="pill" href="${R("/api/backup")}" download>${icon("share")}<span class="pl">${T("Download one now")}</span></a></div>
       <div class="set-row"><span><b>${T("Restore")}</b><em>${T("from a downloaded backup: it replaces what's here (removed albums are added to the list)")}</em></span><label class="pill bk-restore">${T("Choose a file")}<input type="file" accept=".json,application/json" hidden></label></div>`))}
@@ -2962,6 +2962,7 @@ function drawSettings(el) {
   }).catch(() => {});
   drawLeans(el);
   drawSuspects(el);
+  drawMisfiled(el);
   $("#set-room", el).addEventListener("change", e => { device.set("room", e.target.value); toast(e.target.value ? `This device starts in ${roomName(e.target.value)}` : T("This device starts in the last room used")); });
   lyrionRoomSettings(el);
   pluginPages(el);
@@ -5443,6 +5444,13 @@ function ttRecordList(q) {
   return rs.length ? rs.map(r => `<button class="tt-rec" data-act="ttAskSheet" data-v="${r[0]}">${r[4] ? `<img src="${esc(pic(r[4], 150))}" alt="">` : `<span class="noart"></span>`}<span><b>${esc(r[1].trim())}</b><i>${esc(r[2])}</i></span></button>`).join("") : `<p class="dim">${T("No record by that name.")}</p>`;
 }
 Object.assign(ACT, {
+  misfiledOk: (v, t) => api("/api/misfiled-ok", { id: +v }).then(r => {
+    if (r.error) return toast(r.error);
+    const row = t.closest(".mis-row"); if (row) row.remove(); // gone at once: it's theirs, and played as theirs
+    toast(T("Kept as theirs"));
+  }).catch(() => toast(T("Couldn't save that"))),
+});
+Object.assign(ACT, {
   // the rooms as the room picker shows them (each with what it's doing now); a tap sends the turntable there
   ttRooms: () => lms("", ["players", 0, 50]).then(r0 => {
     A.rooms = (r0.players_loop || []).filter(p => p.connected);
@@ -5627,6 +5635,20 @@ function drawSuspects(el) {
     box.outerHTML = section(T("For every device in the house"), `${T("Suspect copies")} <span class="count-inline">${list.length}</span>`,
       `<p class="plan-note">${T("Lossless files that aren't what they say, found by reading their audio: made from an MP3 or AAC, or high resolution made from a CD. Worth replacing.")}</p>
       ${list.length ? `<div class="snd-sus">${list.map(x => `<a class="snd-s" href="${albumHref(x.main)}"><span><b>${esc(x.title)}</b><em>${esc(x.artist)} &middot; ${esc(x.quality || "")}</em></span><span class="snd-${x.verdict}">${esc(soundVerdict({ lossless: true, verdict: x.verdict, cutoff: x.cutoff })[0])}</span></a>`).join("")}</div>` : `<p class="dim">${T("None found so far. Every album is read in time, newest first.")}</p>`}`);
+  }).catch(() => {});
+}
+// albums filed under an artist that look like a namesake's (the server's album_doubt): listed for a look, nothing moved
+function misfiledWhy(x) {
+  if (x.why === "namesake") return x.detail ? T("MusicBrainz has it by another {name}: {what}", { name: x.artist, what: x.detail }) : T("MusicBrainz has it by another {name}", { name: x.artist });
+  if (x.why === "after") return T("From {year}; {name} ended in {end}", { year: x.year, name: x.artist, end: x.detail });
+  return T("From {year}; {name} began in {begin}", { year: x.year, name: x.artist, begin: x.detail });
+}
+function drawMisfiled(el) {
+  api("/api/misfiled").then(r => {
+    const box = $("#set-misfiled", el); if (!box || !r.misfiled || !r.misfiled.length) return;
+    box.outerHTML = section(T("For every device in the house"), `${T("Filed under the wrong artist?")} <span class="count-inline">${r.misfiled.length}</span>`,
+      `<p class="plan-note">${T("Albums under a name that seem to be someone else's of that name: not in the artist's records on MusicBrainz, and by another of the name there or from years they weren't making records. Their songs aren't played as that artist's. Open one to remove it, or say it's theirs.")}</p>
+      <div class="snd-sus">${r.misfiled.map(x => `<div class="mis-row"><a class="snd-s" href="${albumHref(x.id)}"><span><b>${esc(x.title)}</b><em>${esc(x.artist)}${x.year ? " &middot; " + esc(x.year) : ""}</em></span><span class="dim">${esc(misfiledWhy(x))}</span></a><button class="pill" data-act="misfiledOk" data-v="${x.id}">${T("It's theirs")}</button></div>`).join("")}</div>`);
   }).catch(() => {});
 }
 function formatWords(type, bits, rate, bitrate, short) {

@@ -3431,6 +3431,123 @@ def album_word(a):  # an album as one record, whoever it's filed under: "Mogwai 
     return copies("", re.sub(re.escape(a[2]), "", a[1], flags=re.I))
 
 
+# ───────────────────────── who an artist is ─────────────────────────
+# One identity for each artist, wherever names are matched: the house's MusicBrainz id for the name (its profile's,
+# chosen by the shelves' records or by you, Who this is). Names alone kept being taken for one another (a namesake's
+# single filed under Ida played as Ida's; Kramer the producer as a French dance act; Idaho's plays as Ida's), each
+# mended where it showed. Now a kin list's entry is known by its id, a name given two ids is nobody's, and an album
+# filed under a name is doubted only on evidence it's another's (album_doubt).
+def house_ids():
+    """The house's artists (and those it has looked up): folded name → MusicBrainz id."""
+    def make():
+        out = {}
+        for d, _, _ in list(profiles.values()):
+            m = ((d or {}).get("mb") or {}).get("mbid")
+            if m and d.get("name"):
+                out[autoplay.fold(d["name"])] = m
+        return out
+    return ap_cached("house_ids", 600, make)
+
+
+def same_title(title, titles):
+    """Whether a title is among a record list's (ap_title_key's), "Frigid Stars" as "Frigid Stars LP"."""
+    t = ap_title_key(title)
+    return bool(t) and any(t == x or (min(len(t), len(x)) >= 6 and (t in x or x in t)) for x in titles)
+
+
+ENSEMBLE = re.compile(r"^(and )?(his |her |the )?(quintet|quartet|trio|sextet|septet|octet|nonet|band|group|orchestra|big band|ensemble|experience|combo|all stars|allstars|and friends|friends|singers|choir|players|revue)\b")
+
+
+def album_doubt(a, tracks=None):
+    """Whether an album filed under an artist is someone else's of that name: None (theirs, or nothing says otherwise)
+    or (why, detail). Only with evidence, never a guess (years alone aren't: archival live sets and reissues come long
+    after a band ends): ("namesake", what MusicBrainz calls the other one) when MusicBrainz lists it under another of
+    the name and not under theirs; ("credited", the name) when its own songs credit someone whose name begins with
+    theirs (Ida Tangjerd on "WHATEVER", filed under Ida), not an ensemble of theirs (the Miles Davis Quintet). An
+    album in their own record list (MusicBrainz's, by the house's id) is always theirs."""
+    if doubt_key(a) in set(kv_get("misfiled_ok", []) or []):
+        return None  # you said it's theirs
+    d = get_profile(a[2])[0] or {}
+    mbid = (d.get("mb") or {}).get("mbid")
+    if mbid:
+        own = {ap_title_key(g.get("title")) for g in d.get("rgs") or []} | (ap_titles(mbid) or set())
+        if same_title(a[1], own):
+            return None
+        try:
+            others = lms_qobuz.mb_releases(a[2], kept_only=True) or []
+        except Exception:
+            others = []
+        for i, what, titles in others:
+            if i != mbid and same_title(a[1], {ap_title_key(t) for t in titles}):
+                return ("namesake", what or "")
+    name = autoplay.fold(a[2])
+    try:
+        songs = tracks if tracks is not None else album_tracks(a[0])
+    except Exception:
+        songs = []
+    with lib_lock:
+        shelf = set(library["artists"])
+    for t in songs:
+        for part in match.credit_parts(t.get("artist") or ""):
+            f = autoplay.fold(part)
+            if f.startswith(name + " ") and not ENSEMBLE.match(f[len(name) + 1:]) and key(part) not in shelf:
+                return ("credited", part.strip())
+    return None
+
+
+def doubt_key(a):
+    return key(a[2]) + "|" + ap_title_key(a[1])
+
+
+def misfiled_ok(req):
+    """You say an album is the artist's after all: never doubted again (kept by artist and title, through rescans)."""
+    with lib_lock:
+        a = next((x for x in library["albums"] if x[0] == int(req.get("id") or 0)), None)
+    if not a:
+        return {"error": "no such album"}
+    kept = kv_get("misfiled_ok", []) or []
+    if doubt_key(a) not in kept:
+        kv_set("misfiled_ok", kept + [doubt_key(a)])
+    return {"ok": True}
+
+
+misfiled_state = {"at": 0, "list": [], "busy": False}
+
+
+def misfiled_scan():
+    with lib_lock:
+        albums = list(library["albums"])
+    out = []
+    for a in albums:
+        mbid = ((get_profile(a[2])[0] or {}).get("mb") or {}).get("mbid")
+        if mbid:
+            ap_titles(mbid)  # their whole record list asked for (in the background), so their own are known for sure
+        why = album_doubt(a)
+        if why:
+            out.append({"id": a[0], "title": a[1], "artist": a[2], "year": a[3], "why": why[0], "detail": why[1]})
+    return out
+
+
+def misfiled():
+    """Albums on the shelves that look like a namesake's (album_doubt), for you to look at (Settings, House); nothing
+    is moved. Looked for in the background (every album's songs: a while, the first time after a scan), hourly."""
+    if time.time() - misfiled_state["at"] > 3600 and not misfiled_state["busy"] and library_ready():
+        misfiled_state["busy"] = True
+
+        def run():
+            try:
+                misfiled_state["list"], misfiled_state["at"] = misfiled_scan(), time.time()
+            except Exception as e:
+                note_error(f"misfiled: {type(e).__name__}: {e}"[:200])
+            finally:
+                misfiled_state["busy"] = False
+        threading.Thread(target=run, daemon=True).start()
+    ok = set(kv_get("misfiled_ok", []) or [])
+    with lib_lock:
+        here = {a[0]: a for a in library["albums"]}
+    return {"misfiled": [x for x in misfiled_state["list"] if x["id"] in here and doubt_key(here[x["id"]]) not in ok], "looking": misfiled_state["busy"]}
+
+
 def plays_by(artist):
     """The log's plays of one artist's songs: [(title, outcome)]. Theirs alone, credited with others or not ("Ida &
     Low"), never another's with the name inside theirs: a search for "%Ida%" took Idaho's plays (and Florida's) as
@@ -3449,6 +3566,7 @@ def best_tracks(artist, n, rng, not_from=(), full=False):
     the hearted, the starred and the often finished first, never two from one album; a little chance in the order."""
     with lib_lock:
         mine = [a for a in library["albums"] if key(a[2]) == key(artist)]
+    mine = [a for a in mine if not album_doubt(a)]  # a namesake's record filed under the name isn't theirs
     with db() as c:
         marks = {k: (h, r) for k, h, r in c.execute("select k, heart, rating from marks where kind = 'track'")}
         bans = {(k, kk) for k, kk in c.execute("select kind, k from bans")}
@@ -6526,7 +6644,8 @@ def ap_lists(name):
     out = {"qobuz": [x.get("name") or "" for x in (d.get("qobuz") or {}).get("similar") or []], "members": ap_members(d)}
     mbid = (d.get("mb") or {}).get("mbid") or ""
     if mbid:
-        out["lb"] = [n for n, _ in ap_similar(mbid)[0] or []]
+        house = house_ids()  # an entry named as one of the house's but with another id is a namesake: not them
+        out["lb"] = [n for n, m in ap_similar(mbid)[0] or [] if not (m and house.get(autoplay.fold(n), m) != m)]
     return out
 
 
@@ -6724,18 +6843,17 @@ def ap_heard():
 
 
 def ap_mbids():
-    """MusicBrainz ids by folded name, from ListenBrainz's lists and the profiles (for fame). Worked out hourly."""
+    """MusicBrainz ids by folded name: the house's own (house_ids), and for the rest ListenBrainz's lists' where they
+    agree (a name they give two ids is left out: who is meant isn't known). Worked out hourly."""
     def make():
-        out = {}
+        house, seen = house_ids(), {}
         with db() as c:
             for (d,) in c.execute("select data from similar"):
                 for n, m in json.loads(d):
-                    if m:
-                        out.setdefault(autoplay.fold(n), m)
-        for p in list(profiles.values()):
-            m = ((p[0] or {}).get("mb") or {}).get("mbid")
-            if m:
-                out.setdefault(autoplay.fold((p[0] or {}).get("name") or ""), m)
+                    if m and autoplay.fold(n) not in house:
+                        seen.setdefault(autoplay.fold(n), set()).add(m)
+        out = {f: next(iter(ms)) for f, ms in seen.items() if len(ms) == 1}  # a name the lists give two ids: which is meant isn't known
+        out.update(house)  # the house's own id for its names, whatever a list says
         return out
     return ap_cached("mbids", 3600, make)
 
@@ -9197,6 +9315,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(sound_api(qs))
             if url.path == "/api/sound-suspects":
                 return self.reply(sound_suspects())
+            if url.path == "/api/misfiled":
+                return self.reply(misfiled())
             if url.path == "/api/autoplay":  # its marks (less often, more often) and why each song the radio added came
                 return self.reply({"leans": leans_list(), "why": kv_get("autoplay_why", {}) or {}, "on": AUTOPLAY and not backend_ma.ON})
             if url.path == "/api/archive/favorites":
@@ -9253,7 +9373,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/room-radio": room_radio, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:
