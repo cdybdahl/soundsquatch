@@ -6015,6 +6015,7 @@ def start_station(req):
         return {"error": "no songs to start from"}
     quiet_reset[player] = time.time() + 10
     rpc(player, "playlist", "clear")
+    random.shuffle(first)  # the opening songs mixed (not Lyrion's shuffle: see below)
     for u in first:
         shelf_add(player, u)
     radio_added[player] = {u for u in first if "://" in u}
@@ -6029,8 +6030,8 @@ def start_station(req):
             rpc(player, "playerpref", DSTM, "PLUGIN_LASTMIX_DSTM_ITEM")
     else:
         shelf_sessions[player] = {"station": st["key"], "pool": pool, "used": set(first), "at": time.time()}
-    rpc(player, "playlist", "shuffle", "1")
-    rpc(player, "playlist", "index", "0")
+    rpc(player, "playlist", "shuffle", "0")  # in order: the opening songs are mixed here; Lyrion's shuffle reshuffles
+    rpc(player, "playlist", "index", "0")     # what has played whenever more is added (Shaker twice, 2026-12-14)
     rpc(player, "mode", "play")
     return {"ok": True, "station": st["name"], "seeds": picked, "beyond": st["beyond"]}
 
@@ -6610,9 +6611,33 @@ def ap_room_seeds(st):
     return out
 
 
+def ap_unshuffle(player):
+    """A room the radio keeps going plays its queue in order. Lyrion's shuffle, left on, reshuffles the whole queue as
+    songs are added, songs already played among them: the station's Shaker came round again twenty minutes later
+    (2026-12-14). Turned off, with what has played (before the song now playing, in the shuffled order) taken out first
+    so that the queue's own order doesn't bring it back."""
+    st = rpc(player, "status", "0", "1000", "tags:u")
+    if str(st.get("playlist shuffle") or "0") == "0":
+        return False
+    cur = int(st.get("playlist_cur_index") or 0)
+    loop = st.get("playlist_loop") or []
+    now = next((t.get("url") for t in loop if int(t.get("playlist index") or 0) == cur), None)
+    played = {t.get("url") for t in loop if int(t.get("playlist index") or 0) < cur} - {now}
+    rpc(player, "playlist", "shuffle", "0")
+    after = rpc(player, "status", "0", "1000", "tags:u").get("playlist_loop") or []
+    cur = int(rpc(player, "status", "-", "1").get("playlist_cur_index") or 0)
+    for t in sorted(after, key=lambda t: -int(t.get("playlist index") or 0)):
+        i = int(t.get("playlist index") or 0)
+        if i != cur and t.get("url") in played:
+            rpc(player, "playlist", "delete", str(i))
+    return True
+
+
 def ap_add(player, picks):
-    """The songs put at the end of the room's queue, as the radio's (bans sweep them; why each came is kept)."""
+    """The songs put at the end of the room's queue, as the radio's (bans sweep them; why each came is kept). The room's
+    shuffle off first (ap_unshuffle)."""
     recent_cmd[player] = time.time()  # ours: an app's add, not Lyrion's radio
+    ap_unshuffle(player)
     before = int(rpc(player, "status", "-", "1").get("playlist_tracks") or 0)
     for s in picks:
         if s.get("track_id"):
