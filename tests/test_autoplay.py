@@ -296,6 +296,7 @@ class Familiar(unittest.TestCase):
         self.assertEqual(ap.familiar(5, 66767), "heard")  # not famous: a few plays aren't a verdict
         self.assertEqual(ap.familiar(49, 117682), "heard")
         self.assertEqual(ap.familiar(0, None), "new")  # fame unknown: no judgement
+        self.assertEqual(ap.familiar(0, 135658), "avoided")  # Ed Sheeran, in Chill as "new to you" (2026-12-14)
 
     def test_passed_on_never_picked(self):
         names = ["Gorillaz", "Coldplay", "Hammock", "Ray LaMontagne", "Szjerdene"]

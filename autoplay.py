@@ -105,20 +105,20 @@ def hub_weights(lists, strength=2.0):
     return out
 
 
-FAMOUS, VERY_FAMOUS, PASSED_UNDER = 100000, 250000, 25  # ListenBrainz listeners; your scrobbles
+FAMOUS, PASSED_UNDER = 100000, 25  # ListenBrainz listeners (about its top 1,500 artists); your scrobbles
 
 
 def familiar(heard, users):
     """An artist from beyond the shelves, by your scrobbles (heard: how many) and how famous they are (users: ListenBrainz's
     listener count, None unknown): "new" (truly new to you), "heard" (played often enough: known, and fine), "passed"
     (famous, and in all your years only a few plays: sampled and left, as Gorillaz's 19 or Coldplay's 10) or "avoided"
-    (very famous and never played once). The last two are never brought in: discovery isn't the famous you passed on."""
+    (famous and never played once: Ed Sheeran's 136k listeners, or John Mayer's; ListenBrainz leans indie, so its
+    pop stars count no higher than The Album Leaf). The last two are never brought in: discovery isn't the famous you
+    passed on."""
     if heard >= PASSED_UNDER:
         return "heard"
-    if users and users >= FAMOUS and heard:
-        return "passed"
-    if users and users >= VERY_FAMOUS and not heard:
-        return "avoided"
+    if users and users >= FAMOUS:
+        return "passed" if heard else "avoided"
     return "heard" if heard else "new"
 
 
