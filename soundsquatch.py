@@ -2100,7 +2100,7 @@ def mb_summary(days=7):
 # MetaBrainz (Nicolás, 2026-11-30): their API is overloaded and answers many with a global 503; not a block on us.
 # Asked to keep at it: a background pass asks again every few seconds until it is answered; a page someone has
 # opened asks a few times, then says MusicBrainz isn't answering rather than keep them waiting. One a second, always.
-MB_BACKGROUND = ("crawler", "credits", "vetting")
+MB_BACKGROUND = ("crawler", "credits", "vetting", "autoplay_fetcher")
 MB_PAGE_TRIES = 4
 
 # The features that lean on MusicBrainz anew (label pages, a person's bands and trail, people and labels in search,
@@ -6570,6 +6570,12 @@ def autoplay_fetcher():
                 for n in dict.fromkeys(names):
                     ap_fetch(n)
                 ap_fame_fetch()  # and how famous their kin are
+                while ap_titles_wanted:  # new artists' records, to know their songs from a namesake's
+                    try:
+                        ap_titles(ap_titles_wanted[0], wait=True)
+                    except Exception as e:
+                        note_error(f"squatchmix: records of {ap_titles_wanted[0]}: {type(e).__name__}: {e}"[:200])
+                    ap_titles_wanted.pop(0)
             except Exception as e:
                 note_error(f"autoplay fetcher: {type(e).__name__}: {e}"[:200])
         ap_wake.wait(600)
@@ -6612,24 +6618,68 @@ def ap_history():
     return ap_cached("history", 3600, make)
 
 
+def ap_title_key(t):
+    """An album's title as release lists are matched: no case, punctuation or (Deluxe Edition) asides."""
+    return lms_qobuz.plain(re.sub(r"\s*[(\[].*?[)\]]", "", t or ""))
+
+
+ap_titles_wanted = []  # MusicBrainz ids whose records the fetcher looks up (in the background, where MusicBrainz's busy spells are waited out)
+
+
+def ap_titles(mbid, wait=False):
+    """The titles of everything MusicBrainz has by one artist (by id: that artist and no namesake), as ap_title_key
+    keys; kept two months. None when not known yet (asked for in the background, unless wait)."""
+    k = "mb-titles:" + mbid
+    got = kv_get(k)
+    if got and time.time() - got[0] < 60 * 86400:
+        return set(got[1])
+    if not wait:
+        if mbid not in ap_titles_wanted:
+            ap_titles_wanted.append(mbid)
+            ap_wake.set()
+        return set(got[1]) if got else None
+    titles, off = set(), 0
+    while off < 500:
+        page = mb_get("release-group", artist=mbid, limit=100, offset=off)
+        rgs = page.get("release-groups") or []
+        titles.update(ap_title_key(g.get("title")) for g in rgs)
+        off += 100
+        if len(rgs) < 100:
+            break
+    kv_set(k, [time.time(), sorted(t for t in titles if t)])
+    return titles
+
+
 def ap_service_songs(name, player=""):
-    """An artist's ten best-known songs on the streaming service, best-known first, kept a month (none found, a week)."""
+    """An artist's ten best-known songs on the streaming service, best-known first, kept a month (none found, a week).
+    Only when it's sure whose they are. The house's own artists: their page (the house's records say which, among
+    namesakes). One new to the house: only one known by MusicBrainz id (ListenBrainz's lists give it), and only songs
+    from their own records by that id: the service's one "Kramer" page holds several Kramers, and Galaxie 500's
+    producer came as a French dance single, "No Fun (feat. Wynn)" (2026-12-14). None otherwise."""
+    mine = key(name) in library["artists"]
+    mbid = "" if mine else ap_mbids().get(autoplay.fold(name), "")
+    if not mine and not mbid:
+        return []  # a stranger only the service's similar artists name: who they are isn't known
+    titles = None if mine else ap_titles(mbid)
+    if not mine and titles is None:
+        return []  # their records are being looked up: next time
     k = "top-songs10s:" + key(name)  # s: since namesakes are left out (2026-12-14)
     got = kv_get(k)
     if got and time.time() - got[0] < (STALE if got[1] else 7 * 86400):
-        return got[1]
-    s = svc()
-    if not s or not hasattr(s, "top_songs"):
-        return []
-    try:
-        who = player if lms_qobuz.PLAYER.match(player or "") else PLAYER
-        # never a namesake's: with several of the name and none of their records here, none (lms_qobuz.top_songs_sure)
-        songs = [dict(x, artist=name) for x in (s.top_songs_sure(name, who, 10) if hasattr(s, "top_songs_sure") else s.top_songs(name, who, 10))]
-    except Exception as e:
-        note_error(f"autoplay: songs for {name}: {type(e).__name__}: {e}"[:200])
-        return []
-    kv_set(k, [time.time(), songs])
-    return songs
+        songs = got[1]
+    else:
+        s = svc()
+        if not s or not hasattr(s, "top_songs"):
+            return []
+        try:
+            who = player if lms_qobuz.PLAYER.match(player or "") else PLAYER
+            # never a namesake's: with several of the name and none of their records here, none (lms_qobuz.top_songs_sure)
+            songs = [dict(x, artist=name) for x in (s.top_songs_sure(name, who, 10) if hasattr(s, "top_songs_sure") else s.top_songs(name, who, 10))]
+        except Exception as e:
+            note_error(f"autoplay: songs for {name}: {type(e).__name__}: {e}"[:200])
+            return []
+        kv_set(k, [time.time(), songs])
+    return songs if mine else [x for x in songs if ap_title_key(x.get("album")) in titles]
 
 
 def ap_heard():
@@ -6730,6 +6780,10 @@ def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=()):
         shelf = {k: a["name"] for k, a in library["artists"].items()}
     ranked = autoplay.rank(seeds, ap_lists, shelf, o, {kk for kd, kk in bans if kd == "artist"},
                            {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs(), ap_known(), focus)
+    mbids = ap_mbids()
+    for a in ranked:  # from beyond, only who's known by id (ap_service_songs): the rest can't be played, so aren't offered
+        if not a["mine"] and not a.get("left") and autoplay.fold(a["name"]) not in mbids:
+            a["left"] = "unknown"
     if not o["outside"] or not svc():
         ranked = [a for a in ranked if a["mine"]]  # the shelves only
     rng = random.Random()
@@ -6913,7 +6967,7 @@ def autoplay_preview(req):
         ap_wake.set()
     ranked, picks = ap_choose(seeds, max(1, min(int(req.get("n") or 12), 40)), "", over=req.get("opts") if isinstance(req.get("opts"), dict) else None)
     return {"seeds": seeds, "pending": len(pending), "artists": [a for a in ranked if not a.get("left")][:60],
-            "left": [{"name": a["name"], "heard": a.get("heard", 0), "why": a["left"]} for a in ranked if a.get("left")][:12],
+            "left": [{"name": a["name"], "heard": a.get("heard", 0), "why": a["left"]} for a in ranked if a.get("left") in ("passed", "avoided")][:12],
             "songs": [{k: x.get(k) for k in ("artist", "title", "album", "why", "outside", "cover", "track_id", "url")} for x in picks]}
 
 
