@@ -2845,10 +2845,9 @@ VIEWS.fixes = function (el) {
     const parts = [];
     if (!r.writes) parts.push(`<p class="plan-note">${T("Changing music files is switched off (Settings, Features): the fixes below can't be written until it's on.")}</p>`);
     parts.push(sec(T("One artist, two names"), T("Spelled two ways"), T("The same artist under names that differ by case, punctuation or a symbol. Choose the one to keep: your files with the others are changed to it, and streamed albums with the others are shown under it here (the service keeps its own)."),
-      r.spelled.map(g => `<div class="hrow fix"><span class="hw">${g.names.map(n => `<b>${esc(n.name)}</b><em>${nn(n.albums.length, "album")}${n.albums.every(x => !x.local) ? " &middot; " + T("streamed") : ""}</em>`).join("")}</span>
-        <span class="gone-acts">${g.names.map((n, i) => { const others = g.names.filter((_, j) => j !== i);
+      r.spelled.map(g => `<div class="hrow fix spell">${g.names.map((n, i) => { const others = g.names.filter((_, j) => j !== i);
           const ids = others.reduce((xs, o) => xs.concat(o.albums.filter(x => x.local).map(x => x.id)), []), streamed = others.filter(o => o.albums.some(x => !x.local)).map(o => o.name);
-          return btn("fixSpell", { name: n.name, ids, streamed }, T("Use “{name}”", { name: esc(n.name) })); }).join("")}</span></div>`)));
+          return `<div class="sp-one"><span class="hw"><b>${esc(n.name)}</b><em>${nn(n.albums.length, "album")}${n.albums.every(x => !x.local) ? " &middot; " + T("streamed") : ""}</em></span>${btn("fixSpell", { name: n.name, ids, streamed }, T("Use this one"))}</div>`; }).join("")}</div>`)));
     const ov = Object.keys(r.overlays || {});
     parts.push(sec(T("Shown here only"), T("Streamed names, your spelling"), T("Streamed albums shown in Soundsquatch under your spelling; the service keeps its own."),
       ov.map(k => `<div class="hrow fix"><span class="hw"><b>${esc(r.overlays[k])}</b><em>${T("the service says “{name}”", { name: esc(k) })}</em></span><span class="gone-acts">${btn("overlayUndo", k, T("Put back"), true)}</span></div>`)));
