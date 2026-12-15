@@ -7154,7 +7154,14 @@ def autoplay_fetcher():
             names = ([n for st in station_rows() for n in st["seeds"]] + [n for ses in list(autoplay_sessions.values()) for n in ses["seeds"]] if AUTOPLAY else []) + list(ap_wanted)
             for n in dict.fromkeys(names):
                 ap_fetch(n)
+            while ap_resolve_wanted:  # names only the service's lists give: their ids
+                try:
+                    ap_resolve(ap_resolve_wanted[0])
+                except Exception as e:
+                    note_error(f"squatchmix: who is {ap_resolve_wanted[0]}: {type(e).__name__}: {e}"[:200])
+                ap_resolve_wanted.popleft()
             ap_fame_fetch()  # and how famous their kin are
+            ap_fame_wanted.clear()
         except Exception as e:
             note_error(f"autoplay fetcher: {type(e).__name__}: {e}"[:200])
         if AUTOPLAY and not backend_ma.ON:
@@ -7323,6 +7330,9 @@ def ap_mbids():
                     if m and autoplay.fold(n) not in house:
                         seen.setdefault(autoplay.fold(n), set()).add(m)
         out = {f: next(iter(ms)) for f, ms in seen.items() if len(ms) == 1}  # a name the lists give two ids: which is meant isn't known
+        for f, m in ap_name_ids().items():  # names the service's lists give, looked up (ap_resolve)
+            if m and f not in out and f not in seen:
+                out[f] = m
         out.update(house)  # the house's own id for its names, whatever a list says
         return out
     return ap_cached("mbids", 3600, make)
@@ -7341,6 +7351,7 @@ def ap_fame_fetch():
     with db() as c:
         have = {m: f for m, f in c.execute("select mbid, fetched from fame")}
         want = {m for (d,) in c.execute("select data from similar") for _, m in json.loads(d) if m}
+    want |= {m for m in ap_name_ids().values() if m} | set(ap_fame_wanted)
     want = [m for m in want if time.time() - have.get(m, 0) > 365 * 86400]
     for i in range(0, len(want), 100):
         batch = want[i:i + 100]
@@ -7474,7 +7485,39 @@ def kin(seeds, n=24, agree=None, cap=0, mine=False, familiar=False):
     return out
 
 
-def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=()):
+# names only the streaming service's similar lists give (no MusicBrainz id, so never played): looked up by exact name,
+# the id taken only when exactly one artist has that name (several: nobody's, who is meant isn't known). Kept, an
+# unknown too (kv ap-mbid:<name>), and looked up ahead of need by the fetcher. Before, Qobuz's own similar artists
+# (Townes Van Zandt for Tom Waits) could never play: only ListenBrainz's lists carry ids.
+ap_resolve_wanted, ap_fame_wanted = deque(maxlen=400), set()
+
+
+def ap_resolve_later(name):
+    if kv_get("ap-mbid:" + autoplay.fold(name)) is None and name not in ap_resolve_wanted:
+        ap_resolve_wanted.append(name)
+
+
+def ap_resolve(name):
+    f = autoplay.fold(name)
+    got = kv_get("ap-mbid:" + f)
+    if got is not None:
+        return got
+    found = mb_get("artist", query=f'artist:"{name}"', limit=10).get("artists") or []
+    exact = [a for a in found if autoplay.fold(a.get("name")) == f]
+    m = exact[0]["id"] if len(exact) == 1 else ""
+    kv_set("ap-mbid:" + f, m)
+    ap_cache.pop("mbids", None)
+    if m:
+        ap_fame_wanted.add(m)
+    return m
+
+
+def ap_name_ids():
+    with db() as c:
+        return {k[len("ap-mbid:"):]: json.loads(v) for k, v in c.execute("select k, v from kv where k like 'ap-mbid:%'")}
+
+
+def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=(), now=None):
     """For the seeds: the artists ranked, and n songs for a room's queue by the house's rules (autoplay.rank, pick)."""
     o = ap_opts(over)
     with db() as c:
@@ -7485,14 +7528,18 @@ def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=()):
         shelf = {k: a["name"] for k, a in library["artists"].items()}
     ranked = autoplay.rank(seeds, ap_lists, shelf, o, {kk for kd, kk in bans if kd == "artist"},
                            {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs(), ap_known(), focus)
-    mbids = ap_mbids()
+    mbids, fame = ap_mbids(), ap_fame()
     for a in ranked:  # from beyond, only who's known by id (ap_service_songs): the rest can't be played, so aren't offered
         if not a["mine"] and not a.get("left") and autoplay.fold(a["name"]) not in mbids:
             a["left"] = "unknown"
+            ap_resolve_later(a["name"])  # a name only the service's lists give: its id looked up for next time
+        elif not a["mine"] and not a.get("left") and fame.get(mbids[autoplay.fold(a["name"])]) is None:
+            a["left"] = "unknown"  # how famous isn't known yet: the famous you passed on couldn't be told apart (Ed Sheeran)
+            ap_fame_wanted.add(mbids[autoplay.fold(a["name"])])
     if not o["outside"] or not svc():
         ranked = [a for a in ranked if a["mine"]]  # the shelves only
     rng = random.Random()
-    rules = autoplay.Rules(o, ap_plays(60), player, upcoming)
+    rules = autoplay.Rules(o, ap_plays(60), player, upcoming, now=now)
 
     def weight(s):
         if banned(s, bans):

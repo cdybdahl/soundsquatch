@@ -125,6 +125,9 @@ def familiar(heard, users):
 
 
 CLOSEST, FOCUS = 3, 2.0  # an artist's score: its best three seeds' likeness; the session's own seeds count double
+SEED_REST = 0.5  # a station's seeds other than tonight's opening three: half the best kin's score (Chill's 34 seeds were 60% of every night)
+FATIGUE, FATIGUE_DAYS = 0.85, 14  # each night an artist was heard in the last two weeks makes them less likely (Idaho on 15 nights of 20)
+FRESH = 1.6  # one from beyond the shelves you've never heard, nor heard lately: more likely (discovery dried up by the third week)
 
 
 def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=None, known=None, focus=()):
@@ -184,9 +187,11 @@ def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=No
         out.append(a)
     out.sort(key=lambda x: -x["score"])
     top = out[0]["score"] if out else 1.0
-    for s in seeds:  # the seeds themselves play too, as much as the best of their kin
-        k = fold(s)
-        out.append({"name": shelf.get(k, s), "score": round(top * leans.get(k, 1.0), 4), "agree": len(seeds), "why": [], "sources": ["seed"], "mine": k in shelf, "seed": True})
+    focus_keys = {fold(x) for x in focus}
+    for s in seeds:  # the seeds themselves play too: tonight's opening ones as much as the best of their kin, the rest of a
+        k = fold(s)  # station's at half (SEED_REST), so a big station's seed list doesn't fill every night
+        rest = SEED_REST if focus_keys and k not in focus_keys else 1.0
+        out.append({"name": shelf.get(k, s), "score": round(top * rest * leans.get(k, 1.0), 4), "agree": len(seeds), "why": [], "sources": ["seed"], "mine": k in shelf, "seed": True})
     out.sort(key=lambda x: -x["score"])
     return out
 
@@ -199,6 +204,7 @@ class Rules:
     def __init__(self, opts, plays, room, upcoming=(), now=None):
         now = now or time.time()
         self.opts, self.rested, self.today, self.recent, self.song_skips, self.artist_skips = opts, set(), {}, [], {}, {}
+        self.nights = {}  # artist → the days before today they were heard through on (FATIGUE)
         rest = opts.get("rest_days", 14) * 86400
         lt = time.localtime(now)
         day_start = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))  # today, from midnight
@@ -217,6 +223,8 @@ class Rules:
                 w = 0.5 ** ((now - p["started"]) / SKIP_FADE)
                 self.song_skips[(t, a)] = self.song_skips.get((t, a), 0) + w
                 self.artist_skips[a] = self.artist_skips.get(a, 0) + w
+            if p.get("outcome") == "finished" and day_start - FATIGUE_DAYS * 86400 < p["started"] < day_start:
+                self.nights.setdefault(a, set()).add(time.strftime("%Y-%m-%d", time.localtime(p["started"])))
             if p.get("player") == room:
                 if p["started"] > day_start:
                     self.today[a] = self.today.get(a, 0) + 1
@@ -240,7 +248,12 @@ class Rules:
         return a not in self.recent and self.today.get(a, 0) < self.opts.get("day_cap", 4)
 
     def artist_factor(self, artist):
-        return SKIP_ARTIST ** self.artist_skips.get(fold(artist), 0)
+        a = fold(artist)
+        return SKIP_ARTIST ** self.artist_skips.get(a, 0) * FATIGUE ** len(self.nights.get(a, ()))
+
+    def fresh(self, a):
+        """One from beyond the shelves never heard (your scrobbles) nor heard lately here: discovery's bonus."""
+        return not a.get("heard") and not self.nights.get(fold(a["name"])) and not self.today.get(fold(a["name"]))
 
     def song_factor(self, artist, title):
         return SKIP_SONG ** self.song_skips.get((fold(title), fold(artist)), 0)
@@ -276,7 +289,7 @@ def pick(ranked, n, opts, rules, shelf_songs, service_songs, song_weight=None, r
             go_out = not go_out
             if not pool:
                 break
-        a = weighted(pool[:40], rng, rules.artist_factor)
+        a = weighted(pool[:40], rng, (lambda name, by={x["name"]: x for x in pool}: rules.artist_factor(name) * (FRESH if rules.fresh(by[name]) else 1.0)) if go_out else rules.artist_factor)
         tried.add((a["name"], go_out))
         songs = (service_songs if go_out else shelf_songs)(a["name"]) or []
         if go_out and opts.get("deep", True) and len(songs) > HITS_SKIPPED:
