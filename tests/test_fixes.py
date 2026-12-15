@@ -57,6 +57,27 @@ class Pick(unittest.TestCase):
         self.assertEqual(genres.pick([["rock", 10], ["post-rock", 6]])[0], "Post-Rock")
 
 
+class Overlay(unittest.TestCase):
+    def test_streamed_spelling_shown_as_the_houses(self):  # Qobuz's "rex" beside the house's "Rex", 2026-12-15
+        ss.load_library = lambda force=False: None
+        self.assertTrue(ss.name_overlay({"name": "rex", "as": "Rex"}).get("ok"))
+        albums = [[1, "Waltz", "rex", 1997], [2, "C", "Rex", 1996]]
+        artists = {"rex": {"name": "rex"}}
+        ss.name_overlays(albums, artists)
+        self.assertEqual([a[2] for a in albums], ["Rex", "Rex"])
+        self.assertEqual(artists["rex"]["name"], "Rex")
+        self.assertEqual(ss.copies("rex", "Waltz"), ss.copies("Rex", "Waltz"))  # what's kept under the album stays found
+
+    def test_only_a_spelling(self):
+        self.assertIn("error", ss.name_overlay({"name": "Low", "as": "Ida"}))
+
+    def test_put_back(self):
+        ss.load_library = lambda force=False: None
+        ss.name_overlay({"name": "HELLOWEEN", "as": "Helloween"})
+        ss.name_overlay({"undo": "HELLOWEEN"})
+        self.assertNotIn("HELLOWEEN", ss.kv_get("name-overlays", {}))
+
+
 class AlbumMoves(unittest.TestCase):
     def test_what_is_kept_follows_the_album(self):
         old, new = ss.copies("Pink Floyd", "The Wall - Disc 2"), ss.copies("Pink Floyd", "The Wall")

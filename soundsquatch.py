@@ -1376,6 +1376,26 @@ def file_tag_clear(path, field):
         f.save()
 
 
+def name_overlay(req):
+    """An artist's streamed albums shown under the house's spelling (name_overlays), or put back (undo: the service's
+    spelling). Only a spelling of the same name: anything else is a different artist, not a spelling."""
+    ov = dict(kv_get("name-overlays", {}) or {})
+    if req.get("undo"):
+        ov.pop(str(req["undo"]), None)
+    else:
+        src, to = str(req.get("name") or "").strip()[:200], str(req.get("as") or "").strip()[:200]
+        if not src or not to or match.loose(src) != match.loose(to):
+            return {"error": "only another spelling of the same name"}
+        for k, v in list(ov.items()):
+            if match.loose(k) == match.loose(to):
+                ov.pop(k)  # a new choice for the name replaces the last
+        if src != to:
+            ov[src] = to
+    kv_set("name-overlays", ov)
+    threading.Thread(target=lambda: load_library(force=True), daemon=True).start()
+    return {"ok": True, "overlays": ov}
+
+
 def album_edits_list():
     return [{"at": x["at"], "label": x.get("label") or "", "files": len(x["files"])} for x in reversed(kv_get("album-edits", []) or [])][:30]
 
@@ -1421,8 +1441,7 @@ def fixes():
         spell.setdefault(match.loose(a[2]), {}).setdefault(a[2], []).append(a)
     out["spelled"] = []
     for _, names in spell.items():
-        # only where your own files can be changed: Rex's albums are all Qobuz's (and a record), as Qobuz names them
-        if len(names) > 1 and any(local(a) for xs in names.values() for a in xs):
+        if len(names) > 1:  # your files rewritten; streamed albums shown under the choice in Soundsquatch (name_overlays)
             out["spelled"].append({"names": [{"name": n, "albums": [row(a) for a in xs]} for n, xs in sorted(names.items(), key=lambda x: -len(x[1]))]})
     # albums in pieces: a title that ends with its disc ("The Wall - Disc 2"); the pieces of one, together
     pieces = {}
@@ -1454,6 +1473,8 @@ def fixes():
     out["genres"].pop("diffs", None)
     out["genres"].pop("seen", None)
     out["edits"] = album_edits_list()
+    out["overlays"] = kv_get("name-overlays", {}) or {}
+    out["ready"] = bool(shelves)  # just after a start the shelves aren't in yet: nothing found isn't nothing wrong
     out["writes"] = bool(settings["features"]["write_files"])
     return out
 
@@ -2054,6 +2075,22 @@ def first_dates(artist, copies_of, added, first_added):
     return out
 
 
+def name_overlays(albums, artists):
+    """The house's spelling for an artist whose streamed albums carry another, shown in Soundsquatch only (kv
+    name-overlays: {the service's spelling: the house's}): the service's own names can't be changed in its files, as the
+    house's own files' are (Needs fixing). Only spellings of one name (case, punctuation, a symbol), so the album's key,
+    and all the house keeps under it, stays as it was."""
+    ov = kv_get("name-overlays", {}) or {}
+    if not ov:
+        return
+    for a in albums:
+        if a[2] in ov:
+            a[2] = ov[a[2]]
+    for k, x in artists.items():
+        if x.get("name") in ov:
+            x["name"] = ov[x["name"]]
+
+
 def load_library(force=False):
     """The shelves, as the Music page has them: one album a title (its best copy), newest first, with the house's genres."""
     if backend_ma.ON:
@@ -2146,6 +2183,7 @@ def load_library(force=False):
     rtype = {int(a["id"]): release_kind(a.get("release_type")) for a in found if release_kind(a.get("release_type"))}
     types = {e[0]: rtype[e[0]] for e in albums if e[0] in rtype}
     with lib_lock:
+        name_overlays(albums, artists)
         library.update(albums=albums, artists=artists, scan=scan, genres=genres, rated=rated, joint=joint, appears=appears, types=types)
         if edit_queue.empty() and edit_state["pending"] and scan != edit_state.get("scan"):
             edit_state["pending"].clear()  # Lyrion has looked since: its new albums (and ids) say what's left to fix
@@ -2212,6 +2250,7 @@ def load_library_ma(force=False):
         a = artists.setdefault(key(e[2]), {"name": e[2], "id": e[7], "albums": 0, "rank": e[5]})
         a["albums"] += 1
     with lib_lock:
+        name_overlays(albums, artists)
         library.update(albums=albums, artists=artists, scan=("ma", len(albums)), genres=genres, rated={}, ma_at=time.time())
     restamp()
     gone_at = time.time() - GONE_AFTER - 1  # Music Assistant says so itself: listed at once
@@ -9909,7 +9948,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:
