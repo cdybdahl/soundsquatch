@@ -684,8 +684,8 @@ a.btn { justify-content: center; }
 .stamp-date span { margin-top: 3px; font: 800 12px var(--sans); letter-spacing: .28em; }
 .stamp-record { -webkit-clip-path: polygon(50.0% 0.0%, 60.1% 12.3%, 75.0% 6.7%, 77.6% 22.4%, 93.3% 25.0%, 87.7% 39.9%, 100.0% 50.0%, 87.7% 60.1%, 93.3% 75.0%, 77.6% 77.6%, 75.0% 93.3%, 60.1% 87.7%, 50.0% 100.0%, 39.9% 87.7%, 25.0% 93.3%, 22.4% 77.6%, 6.7% 75.0%, 12.3% 60.1%, 0.0% 50.0%, 12.3% 39.9%, 6.7% 25.0%, 22.4% 22.4%, 25.0% 6.7%, 39.9% 12.3%); clip-path: polygon(50.0% 0.0%, 60.1% 12.3%, 75.0% 6.7%, 77.6% 22.4%, 93.3% 25.0%, 87.7% 39.9%, 100.0% 50.0%, 87.7% 60.1%, 93.3% 75.0%, 77.6% 77.6%, 75.0% 93.3%, 60.1% 87.7%, 50.0% 100.0%, 39.9% 87.7%, 25.0% 93.3%, 22.4% 77.6%, 6.7% 75.0%, 12.3% 60.1%, 0.0% 50.0%, 12.3% 39.9%, 6.7% 25.0%, 22.4% 22.4%, 25.0% 6.7%, 39.9% 12.3%); color: #fff4ea;
   background: linear-gradient(120deg, #8e1d14 0%, #e2563f 24%, #b02c1d 42%, #ff8a6b 54%, #a1261a 68%, #e04b35 86%, #7d160f 100%); background-size: 220% 220%; animation: foil 6s ease-in-out infinite -2s;
-  font: 800 11px/1.15 var(--sans); letter-spacing: .16em; text-transform: uppercase; }
-.stamp-record b { font: italic 700 20px/1.05 var(--display); letter-spacing: 0; text-transform: none; }
+  font: 800 13px/1.35 var(--sans); letter-spacing: .16em; text-transform: uppercase; }
+.stamp-record b { font: inherit; letter-spacing: inherit; text-transform: inherit; } /* the three lines alike: "the" was the biggest word */
 .ticket { width: 230px; padding: 14px 18px 12px; border-radius: 6px; color: #23201c; filter: drop-shadow(0 14px 24px rgba(0, 0, 0, .55));
   background: linear-gradient(120deg, #cfcac2 0%, #f6f3ec 24%, #bdb7ad 42%, #ffffff 54%, #c4beb3 68%, #efebe2 86%, #b5afa4 100%); background-size: 220% 220%; animation: foil 6s ease-in-out infinite -4s;
   -webkit-mask-image: radial-gradient(circle 9px at 0 50%, transparent 98%, #000), radial-gradient(circle 9px at 100% 50%, transparent 98%, #000);
@@ -705,7 +705,7 @@ a.btn { justify-content: center; }
   .slide h1 { font-size: 46px; }
   .stamp-date { width: 104px; height: 104px; top: 18px; } .stamp-date b { font-size: 19px; }
   .ticket { width: 180px; top: 20px; } .ticket b { font-size: 17px; }
-  .stamp-record { width: 104px; height: 104px; top: 18px; } .stamp-record b { font-size: 15px; }
+  .stamp-record { width: 104px; height: 104px; top: 18px; font-size: 10px; }
 }
 
 /* the logo beside the name on the phone, where there is no rail to carry it */
