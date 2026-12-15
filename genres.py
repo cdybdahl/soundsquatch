@@ -80,7 +80,7 @@ def pick(tags, more=None):
     ranked = sorted(score.items(), key=lambda kv: (tier(kv[0]), -kv[1]))
     out = [ranked[0][0]]
     for g, s in ranked[1:]:
-        if g not in BROAD and s >= max(2, ranked[0][1] * 0.4):
+        if g not in BROAD and s >= max(2, ranked[0][1] * 0.4, 0.3 * top):  # a second with real support too: Astronaut's one vote of post-rock (of pop's seven) isn't
             out.append(g)
             break
     return out

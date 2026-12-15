@@ -52,6 +52,11 @@ class Pick(unittest.TestCase):
         lib = [["rock", 19], ["pop rock", 6], ["pop", 4], ["blues rock", 2], ["beat music", 1], ["blues", 1]]
         self.assertEqual(genres.pick(lib)[0], "Rock")
 
+    def test_a_stray_vote_isnt_a_second_genre(self):  # Duran Duran's Astronaut was post-rock, 2026-12-15
+        import genres
+        tags = [["pop", 3], ["electronic", 2], ["new wave", 2], ["pop rock", 2], ["rock", 2], ["alternative", 1], ["post-rock", 1], ["synth-pop", 1]]
+        self.assertNotIn("Post-Rock", genres.pick(tags))
+
     def test_the_particular_with_support_still_leads(self):
         import genres
         self.assertEqual(genres.pick([["rock", 10], ["post-rock", 6]])[0], "Post-Rock")
