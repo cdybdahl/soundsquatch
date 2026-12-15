@@ -2850,15 +2850,16 @@ VIEWS.fixes = function (el) {
           return `<div class="sp-one"><span class="hw"><b>${esc(n.name)}</b><em>${nn(n.albums.length, "album")}${n.albums.every(x => !x.local) ? " &middot; " + T("streamed") : ""}</em></span>${btn("fixSpell", { name: n.name, ids, streamed }, T("Use this one"))}</div>`; }).join("")}</div>`)));
     const ov = Object.keys(r.overlays || {});
     parts.push(sec(T("Shown here only"), T("Streamed names, your spelling"), T("Streamed albums shown in Soundsquatch under your spelling; the service keeps its own."),
-      ov.map(k => `<div class="hrow fix"><span class="hw"><b>${esc(r.overlays[k])}</b><em>${T("the service says “{name}”", { name: esc(k) })}</em></span><span class="gone-acts">${btn("overlayUndo", k, T("Put back"), true)}</span></div>`)));
+      ov.map(k => `<div class="hrow fix"><span class="hw"><b>${esc(r.overlays[k])}</b><em>${T("the service says “{name}”", { name: esc(k) })}</em></span><span class="gone-acts">${btn("overlayUndo", k, T("Put back"), true)}</span></div>`)
+        .concat(Object.keys(r.year_overlays || {}).map(k => `<div class="hrow fix"><span class="hw"><b>${esc(k.split("|").slice(0, 2).join(" — "))}</b><em>${T("shown as {year}; the service's own year differs", { year: r.year_overlays[k] })}</em></span><span class="gone-acts">${btn("yearOverlayUndo", k, T("Put back"), true)}</span></div>`))));
     parts.push(sec(T("One album, a disc each"), T("In pieces"), T("Albums whose discs are filed as albums of their own (the disc in the title). Made one: the title without the disc, and each disc's number in its files."),
       r.pieces.map(p => `<div class="hrow fix"><span class="hw"><b>${esc(p.title)}</b><em>${esc(p.artist)} &middot; ${p.discs.map(d => T("disc {n}", { n: d.disc })).join(", ")}</em></span>
         <span class="gone-acts">${btn("fixPieces", p, T("Make it one album"))}</span></div>`)));
     parts.push(sec(T("When was it"), T("No year"), T("Albums whose files carry no year. MusicBrainz's, or the date in the title, written in when you choose it."),
       r.noyear.map(x => `<div class="hrow fix"><span class="hw">${alb(x)}</span><span class="gone-acts">${x.titled ? btn("fixYear", { id: x.id, year: x.titled }, T("{year}, as the title says", { year: x.titled })) : ""}${x.mb && x.mb !== x.titled ? btn("fixYear", { id: x.id, year: x.mb }, T("{year}, MusicBrainz's", { year: x.mb })) : ""}${btn("albumEdit", String(x.id), T("Edit…"), true)}</span></div>`)));
-    parts.push(sec(T("Two years for one record"), T("Years that disagree"), T("Copies of one record with years far apart (a reissue tagged with its own year). Your files' year can be set to another copy's."),
+    parts.push(sec(T("Two years for one record"), T("Years that disagree"), T("Copies of one record with years far apart (a reissue tagged with its own year). Choose the record's year: your files are changed to it, and streamed copies are shown with it here (the service keeps its own)."),
       r.years.map(g => { const ys = [...new Set(g.copies.map(x => x.year).filter(Boolean))].sort(); return `<div class="hrow fix"><span class="hw">${g.copies.map(alb).join("")}</span>
-        <span class="gone-acts">${ys.map(y => { const ids = g.copies.filter(x => x.local && x.year !== y).map(x => x.id); return ids.length ? btn("fixYears", { ids, year: y }, T("All {year}", { year: y })) : ""; }).join("")}</span></div>`; })));
+        <span class="gone-acts">${ys.map(y => btn("fixYears", { ids: g.copies.filter(x => x.local && x.year !== y).map(x => x.id), keys: g.copies.filter(x => !x.local && x.year !== y).map(x => x.k), year: y }, String(y))).join("")}</span></div>`; })));
     parts.push(sec(T("Names that aren't names"), T("Placeholders"), T("Artists or titles left as a placeholder (Unknown, No Album, music)."),
       r.placeholder.map(x => `<div class="hrow fix"><span class="hw">${alb(x)}</span><span class="gone-acts">${x.local ? btn("albumEdit", String(x.id), T("Edit…"), true) : ""}</span></div>`)));
     parts.push(sec(T("Nothing to look at"), T("No cover"), T("Each can be given one from its own page (its menu, Change the cover)."),
@@ -3966,7 +3967,13 @@ const ACT = {
       .then(v2 => { if (v2) fixNow(t, p.discs.map(d => ({ id: d.id, fields: { album: v2[0], disc: `${d.disc}/${total}` } })), `${p.artist} — ${v2[0]}`); });
   },
   fixYear: (v, t) => { const x = JSON.parse(v), a = A.byId.get(x.id); fixNow(t, [{ id: x.id, fields: { year: String(x.year) } }], `${a ? a[2] + " — " + a[1] : ""}: ${x.year}`); },
-  fixYears: (v, t) => { const x = JSON.parse(v); fixNow(t, x.ids.map(id => ({ id, fields: { year: String(x.year) } })), T("The year {year}", { year: x.year })); },
+  fixYears: (v, t) => {
+    const x = JSON.parse(v);
+    if (x.ids.length) fixNow(t, x.ids.map(id => ({ id, fields: { year: String(x.year) } })), T("The year {year}", { year: x.year }));
+    else { const row = t.closest(".hrow"); if (row) row.remove(); }
+    if (x.keys.length) api("/api/year-overlay", { keys: x.keys, year: x.year }).then(r => { if (r.error) toast(r.error); }).catch(() => toast(T("The server didn't take it")));
+  },
+  yearOverlayUndo: (v, t) => { const row = t.closest(".hrow"); if (row) row.remove(); api("/api/year-overlay", { undo: v }).catch(() => toast(T("The server didn't take it"))); },
   fixUndo: (v, t) => { const row = t && t.closest(".hrow"); if (row) row.remove(); api("/api/album-edit", { undo: +v }).then(r => { if (r.error) return toast(r.error); toast(T("Put back: Lyrion is looking again")); }).catch(() => toast(T("The server didn't take it"))); },
   regenre: v => api("/api/regenre", { what: v }).then(r => {
     if (r.error) return toast(r.error);
