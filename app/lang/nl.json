@@ -1266,5 +1266,9 @@
  "Needs fixing": "Te repareren",
  "Edit details…": "Gegevens bewerken…",
  "Streamed names, your spelling": "Gestreamde namen, jouw spelling",
- "Shown here only": "Alleen hier getoond"
+ "Shown here only": "Alleen hier getoond",
+ "Lost in time": "Verloren in de tijd",
+ "Missing dates": "Ontbrekende jaren",
+ "Use MusicBrainz's dates ({n})": "De jaren van MusicBrainz gebruiken ({n})",
+ "MusicBrainz's dates: {n} albums": "De jaren van MusicBrainz: {n} albums"
 }
