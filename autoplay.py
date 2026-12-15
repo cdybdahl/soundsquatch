@@ -258,7 +258,7 @@ class Rules:
 
     def fresh(self, a):
         """One from beyond the shelves never heard (your scrobbles) nor heard lately here: discovery's bonus."""
-        return not a.get("heard") and not a.get("tie") and not self.nights.get(fold(a["name"])) and not self.today.get(fold(a["name"]))
+        return not a.get("heard") and not self.nights.get(fold(a["name"])) and not self.today.get(fold(a["name"]))
 
     def song_factor(self, artist, title):
         return SKIP_SONG ** self.song_skips.get((fold(title), fold(artist)), 0)
@@ -332,9 +332,9 @@ def why(a, outside):
         return "A seed"
     like = a["why"][:2]
     words = " and ".join(like) if like else ""
-    if outside and a.get("tie"):  # one of the house's own under another name, or in their band: said so, not "new"
-        return "Kin: " + a["tie"]
     head = ("Heard before" if a.get("heard") else "New to you") if outside else "From your library"
+    if outside and a.get("tie"):  # one of the house's own under another name, or their band: worth finding, and said whose
+        return f"{head}: {a['tie']}"
     if a["agree"] > 2:
         return f"{head}: like {words} and {a['agree'] - 2} more of the seeds"
     return f"{head}: like {words}" if words else head

@@ -157,7 +157,7 @@ def report(d, quiet=False):
         new = 0
         for s in n["songs"]:
             a = who(s["artist"])
-            fresh = a not in shelf and a not in heard0 and not (s.get("why") or "").startswith("Kin:")  # one of the house's own under another name isn't a find
+            fresh = a not in shelf and a not in heard0  # an artist's other projects count: the house wants to find them too
             if fresh and a not in found:
                 found[a] = n["night"]; new += 1
             plays.append((n["night"], a, fresh, s))
