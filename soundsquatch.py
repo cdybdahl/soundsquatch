@@ -2237,7 +2237,7 @@ def mb_artist(mbid):
         if r.get("target-type") == "artist" and r.get("artist"):
             rels.append({"type": r.get("type"), "dir": r.get("direction"), "name": r["artist"].get("name"), "mbid": r["artist"].get("id"),
                          "begin": (r.get("begin") or "")[:4], "end": (r.get("end") or "")[:4], "ended": bool(r.get("ended")),
-                         "attrs": [x for x in r.get("attributes", []) if x not in ("original",)][:3]})
+                         "attrs": [x for x in r.get("attributes", []) if x not in ("original",)][:3], "original": "original" in (r.get("attributes") or [])})
         elif r.get("target-type") == "url":
             links.setdefault(r.get("type"), (r.get("url") or {}).get("resource"))
     life = a.get("life-span") or {}
@@ -3781,9 +3781,50 @@ def lifedates_loop():
             time.sleep(300)
 
 
+def member_weight(band, mbid, name, credited=0):
+    """How much a band's member is the band (0.1–1), from what the band's profile already holds: a founding member, one
+    in for much of the band's life, one its story names, or one credited on the house's albums counts fully; one
+    MusicBrainz marks "additional" (Mazzy Star's touring players) hardly. MusicBrainz often leaves the years out (every
+    Steely Dan member's): then the story decides (it names Becker and Fagen, never Royce Jones, a backing singer)."""
+    mb = (band or {}).get("mb") or {}
+    rows = [r for r in mb.get("rels") or [] if r.get("type") == "member of band" and r.get("dir") == "backward" and r.get("mbid") == mbid]
+    if not rows:
+        return 1.0
+    yr = lambda x: int(x) if str(x or "").isdigit() else None
+    b0, b1 = yr(mb.get("begin")), yr(mb.get("end")) or (None if mb.get("ended") else int(time.strftime("%Y")))
+    c, share = 0.2, None  # nothing known
+    if b0 and b1 and b1 >= b0:
+        spans = {(yr(r.get("begin")) or b0, yr(r.get("end")) or b1) for r in rows if yr(r.get("begin")) or yr(r.get("end"))}
+        if spans:
+            share = min(1.0, sum(max(0, min(e, b1) - max(s, b0)) + 1 for s, e in spans) / (b1 - b0 + 1))
+            c = share
+    starts = [yr(r.get("begin")) for r in rows if yr(r.get("begin"))]
+    if any(r.get("original") for r in rows) or (b0 and starts and min(starts) <= b0 + 1):
+        # a founding member (MusicBrainz's mark, or in from the band's first year: Mogwai's 1995 band, its 1996 four);
+        # one gone within a year or two only partly (Brendan O'Hare's 1997 wasn't founding; Low's first bassist left in a year)
+        c = max(c, 1.0 if share is None or share >= 0.25 else 0.6)
+    # the band's story: named in full at its head (the founders, as Steely Dan's opening names Becker and Fagen) or
+    # again and again, they are the band; named once in passing (Fleetwood Mac's names nearly everyone), a little
+    n = match.loose(name or "")
+    if n:
+        for text in ((band.get("qobuz") or {}).get("bio") or "", (band.get("wiki") or {}).get("extract") or ""):
+            told = match.loose(text).count(n)
+            if n in match.loose(text[:400]) or told >= 3:
+                c = max(c, 0.9)
+            elif told:
+                c = max(c, 0.6 if told == 2 else 0.4)
+    if credited >= 2:
+        c = max(c, 0.8)
+    elif credited == 1:
+        c = max(c, 0.4)
+    if any("additional" in (r.get("attrs") or []) for r in rows):
+        c = min(c, 0.2)  # MusicBrainz's word for a supporting member
+    return round(0.1 + 0.9 * c, 3)
+
+
 def people_story(md, today, rng):
     """One of the shelves' people born on this date (living) or who died on it: the artists most played and the round
-    numbers first, a band's member by how much of the house's music credits them. With their Wikipedia portrait and
+    numbers first, a band's member by how much they are the band (member_weight). With their Wikipedia portrait and
     opening; a solo artist without one wears their artist picture, a member without one isn't chosen."""
     people = people_on_shelves()
     with db() as c:
@@ -3812,9 +3853,10 @@ def people_story(md, today, rng):
                 years = int(today[:4]) - int(date[:4])
                 if years > 0:
                     round_ = 25 if years % 10 == 0 else 10 if years % 5 == 0 else 0
-                    # a band's member counts by how much of the house's music is theirs: one credited on a few of its
-                    # albums is the band; a backing singer on none (Steely Dan's Royce Jones, 2026-12-15) hardly leads
-                    weight = (1 + plays[key(artist)]) * (1.0 if not member or credited[m] >= 2 else 0.15) + round_
+                    # a band's member counts by how much they are the band (member_weight): Becker and Fagen fully,
+                    # Steely Dan's backing singer Royce Jones hardly (he led Discover on 2026-12-15)
+                    core = member_weight(profiles.get(key(artist), ({},))[0] or {}, m, n or name, credited[m]) if member else 1.0
+                    weight = (1 + plays[key(artist)]) * core + round_ * core
                     found.append((weight, kind, m, n or name, artist, member, date, years, born, died, wd))
     if not found:
         return None
