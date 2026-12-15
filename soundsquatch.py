@@ -7429,7 +7429,17 @@ def ap_fame_fetch():
 def ap_known():
     """known for autoplay.rank: folded name → (your scrobbles, ListenBrainz listeners or None)."""
     heard, mbids, fame = ap_heard(), ap_mbids(), ap_fame()
-    return lambda k: (heard.get(k, 0), fame.get(mbids.get(k)) or None)
+    def count_listed():
+        with db() as c:
+            return Counter(autoplay.fold(n) for (d,) in c.execute("select data from similar") for n in {x[0] for x in json.loads(d)})
+    listed = ap_cached("listed", 3600, count_listed)
+
+    def known(k):  # named in many of the house's lists: famous, whatever ListenBrainz's count (autoplay.LISTED_FAMOUS)
+        users = fame.get(mbids.get(k)) or None
+        if listed.get(k, 0) >= autoplay.LISTED_FAMOUS:
+            users = max(users or 0, autoplay.FAMOUS)
+        return heard.get(k, 0), users
+    return known
 
 
 def ap_ties():

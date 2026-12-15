@@ -380,6 +380,13 @@ class Sprawl(unittest.TestCase):
             outs += sum(1 for x in got if x["outside"])
         self.assertGreater(outs, 80)  # about half, not shrunk by the artist who has none
 
+    def test_a_seed_whose_lists_disagree_adds_nobody_far(self):  # Phat Phunktion: ListenBrainz said blues rock, Qobuz funk
+        lists2 = lambda name: {"A": {"lb": ["Blues1", "Blues2"], "qobuz": ["Funk1", "Funk2"]}, "B": {"lb": ["X", "Y"], "qobuz": ["X", "Y"]}}[name]
+        got = {x["name"] for x in ap.rank(["A", "B"], lists2, {}, dict(OPTS, agree=2), wide=True)}
+        self.assertNotIn("Blues1", got)
+        self.assertNotIn("Funk1", got)
+        self.assertIn("X", got)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -108,6 +108,8 @@ def hub_weights(lists, strength=2.0):
 
 
 FAMOUS, PASSED_UNDER = 100000, 25  # ListenBrainz listeners (about its top 1,500 artists); your scrobbles
+LISTED_FAMOUS = 8  # named in this many of the house's ListenBrainz lists: famous, whatever its count (ListenBrainz leans indie:
+# Billie Eilish has 29k listeners there, and is in twelve of the house's lists, Black Pumas' to Wet Leg's, 2026-12-15)
 
 
 def familiar(heard, users):
@@ -128,6 +130,8 @@ CLOSEST, FOCUS = 3, 2.0  # an artist's score: its best three seeds' likeness; th
 SEED_REST = 0.5  # a station's seeds other than tonight's opening three: half the best kin's score (Chill's 34 seeds were 60% of every night)
 FATIGUE, FATIGUE_DAYS = 0.85, 14  # each night an artist was heard in the last two weeks makes them less likely (Idaho on 15 nights of 20)
 FRESH = 1.6  # one from beyond the shelves you've never heard, nor heard lately: more likely (discovery dried up by the third week)
+DISAGREE = 0.6  # a seed whose two lists hardly agree (under two of their first thirty in common) counts this much, and adds
+# nobody to the wide ring: Phat Phunktion's ListenBrainz list was blues-rock guitarists, its Qobuz one funk (2026-12-15)
 WIDE, OUT_WINDOW = 0.5, 120  # from beyond, the ones only one seed names come too (at half), and the choice is among 120, not 40:
 # a station's agreed few were used up in a few nights while 236 more stood unasked (a simulated Chill, 2026-12-15)
 
@@ -153,6 +157,9 @@ def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=No
     for s in seeds:
         lists = lists_for(s) or {}
         best = {}
+        heads = [{fold(n) for n in names[:LIST_DEPTH] if n} for src, names in lists.items() if names and opts.get(src, True) and src in SOURCE_WEIGHT and src != "members"]
+        trusted = len(heads) < 2 or len(heads[0] & heads[1]) >= 2  # two lists that hardly agree: neither is trusted far
+        doubt = 1.0 if trusted else DISAGREE
         for src, names in lists.items():
             if not opts.get(src, True) or src not in SOURCE_WEIGHT:
                 continue
@@ -161,9 +168,10 @@ def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=No
                 k = fold(n)
                 if not k or k in seed_keys or k in bans:
                     continue
-                w = SOURCE_WEIGHT[src] * (1 - 0.7 * i / max(len(names), 1)) * hub(src, k)  # the top of a list counts most; the famous, little
-                f = found.setdefault(k, {"name": shelf.get(k, n), "seeds": {}, "sources": set()})
+                w = SOURCE_WEIGHT[src] * (1 - 0.7 * i / max(len(names), 1)) * hub(src, k) * doubt  # the top of a list counts most; the famous, little
+                f = found.setdefault(k, {"name": shelf.get(k, n), "seeds": {}, "sources": set(), "trusted": False})
                 f["sources"].add(src)
+                f["trusted"] = f["trusted"] or trusted
                 best[k] = max(best.get(k, 0), w)
         lean_in = FOCUS if fold(s) in {fold(x) for x in focus} else 1.0
         for k, w in best.items():
@@ -173,7 +181,7 @@ def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=No
     for k, f in found.items():
         mine = k in shelf
         far = not mine and len(f["seeds"]) < need
-        if far and not wide:
+        if far and (not wide or not f["trusted"]):
             continue  # from beyond the shelves: only one the seeds agree on (wide: the rest too, at WIDE, marked)
         # only the closest seeds count: a famous name loosely "like" twenty of a big station's seeds must not outweigh
         # one truly like three of them
