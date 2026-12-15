@@ -39,6 +39,7 @@ import hashlib
 import hmac
 import io
 import json
+import queue
 import math
 import os
 import random
@@ -1259,6 +1260,28 @@ def album_plan(a, fields):
     return want, plan
 
 
+# edits asked for from Needs fixing go into a queue and are written one at a time behind the page (a choice there leaves
+# the page at once): Lyrion looks again once the queue has been quiet a few seconds, not after each. Albums waiting on
+# it (written, Lyrion not yet looked) are left out of Needs fixing, so a reload doesn't offer them again.
+edit_queue = queue.Queue()
+edit_state = {"worker": False, "pending": set()}
+
+
+def edit_worker():
+    while True:
+        job = edit_queue.get()
+        try:
+            out = album_edit(dict(job, later=True, background=False))
+            if out.get("error") or out.get("problems"):
+                note_error(f"album edit {job.get('label') or ''}: {out.get('error') or out.get('problems')}"[:200])
+        except Exception as e:
+            note_error(f"album edit: {type(e).__name__}: {e}"[:200])
+        if edit_queue.empty():
+            time.sleep(4)
+            if edit_queue.empty():
+                rpc("", "rescan")
+
+
 def album_edit(req):
     """Details put right in an album's files, or several albums' at once (edits: [{id, fields}], one log entry: the discs
     of a set made one album). dry: what would change, nothing written. undo: an earlier edit (by its time) put back.
@@ -1268,6 +1291,16 @@ def album_edit(req):
     if req.get("rescan"):  # after several edits made with later (each its own, to put back alone): Lyrion looks once
         rpc("", "rescan")
         return {"ok": True}
+    if req.get("background"):  # queued, the answer at once (edit_worker)
+        if not settings["features"]["write_files"]:
+            return {"error": "Changing music files is switched off (Settings, Features)"}
+        if not edit_state["worker"]:
+            edit_state["worker"] = True
+            threading.Thread(target=edit_worker, name="album-edits", daemon=True).start()
+        edit_state["pending"].update(int(e.get("id") or 0) for e in req.get("edits") or [])
+        edit_state["scan"] = library.get("scan")  # cleared once Lyrion has scanned since
+        edit_queue.put({k: v for k, v in req.items() if k != "background"})
+        return {"ok": True, "queued": edit_queue.qsize()}
     edits = req.get("edits") or [{"id": req.get("id"), "fields": req.get("fields") or {}}]
     out, entry = [], {"at": time.time(), "label": str(req.get("label") or "")[:200], "files": {}, "keys": []}
     if not req.get("dry") and not settings["features"]["write_files"]:
@@ -1368,7 +1401,7 @@ def fixes():
         shelves = list(library["albums"])
     # every copy, its other versions too: each is files with tags of their own (the discs of a set were filed as one
     # album's versions, their titles alike but for the disc, and hid from the list)
-    albums, seen = [], set()
+    albums, seen = [], set(edit_state["pending"])  # written or about to be, Lyrion not yet looked: not offered again
     for a in shelves:
         for r in [a] + [album_row(v[0]) for v in (a[10] if len(a) > 10 and a[10] else [])]:
             if r and r[0] not in seen:
@@ -2102,6 +2135,8 @@ def load_library(force=False):
     types = {e[0]: rtype[e[0]] for e in albums if e[0] in rtype}
     with lib_lock:
         library.update(albums=albums, artists=artists, scan=scan, genres=genres, rated=rated, joint=joint, appears=appears, types=types)
+        if edit_queue.empty() and edit_state["pending"] and scan != edit_state.get("scan"):
+            edit_state["pending"].clear()  # Lyrion has looked since: its new albums (and ids) say what's left to fix
     restamp()
     note_shelves(albums)
     crawl_state["total"] = len(artists)

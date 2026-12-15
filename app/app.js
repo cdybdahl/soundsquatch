@@ -2801,11 +2801,20 @@ function albumEditFlow(edits, label) {
     const files = r.albums.reduce((n, x) => n + x.files, 0);
     if (!files) return toast(T("Nothing to change: the files say so already"));
     return ask({ kicker: T("Your files"), title: esc(label), note: T("{n} files will be changed, and Lyrion will look again. Each change can be put back from Needs fixing.", { n: files }), ok: T("Change them") })
-      .then(ok => ok && api("/api/album-edit", { edits, label }).then(r2 => {
+      .then(ok => ok && api("/api/album-edit", { edits, label, background: true }).then(r2 => { // written behind the page
         if (r2.error) return toast(r2.error);
-        toast(T("{n} files changed: Lyrion is looking again", { n: r2.written }));
-        if (current && current.kind === "fixes") VIEWS.fixes(current.el);
+        toast(T("Changing {n} files: Lyrion looks again when they're done", { n: files }));
       }));
+  }).catch(() => toast(T("The server didn't take it")));
+}
+// a one-tap fix on Needs fixing: its row gone at once (a section left empty with it), the files written behind the page
+// (queued on the server; Lyrion looks again once they're all done), put back from Recent edits
+function fixNow(t, edits, label) {
+  const row = t && t.closest(".hrow"), sec = row && row.closest(".sec");
+  if (row) row.remove();
+  if (sec && !sec.querySelector(".hrow")) sec.remove();
+  api("/api/album-edit", { edits, label, background: true }).then(r => {
+    if (r.error) { toast(r.error); if (current && current.kind === "fixes") VIEWS.fixes(current.el); }
   }).catch(() => toast(T("The server didn't take it")));
 }
 function albumEditSheet(id) {
@@ -3928,15 +3937,15 @@ const ACT = {
   },
   // an artist's best-known song, spun now: a taste of someone new without opening their page
   albumEdit: v => albumEditSheet(v),
-  fixSpell: v => { const x = JSON.parse(v); albumEditFlow(x.ids.map(id => ({ id, fields: { artist: x.name } })), T("Spelled “{name}”", { name: x.name })); },
-  fixPieces: v => {
+  fixSpell: (v, t) => { const x = JSON.parse(v); fixNow(t, x.ids.map(id => ({ id, fields: { artist: x.name } })), T("Spelled “{name}”", { name: x.name })); },
+  fixPieces: (v, t) => {
     const p = JSON.parse(v), total = Math.max(p.discs.length, ...p.discs.map(d => d.disc));
     ask({ kicker: T("Make it one album"), title: esc(p.artist), fields: [{ label: T("Title"), value: p.title, max: 200 }], ok: T("Next") })
-      .then(t => { if (t) albumEditFlow(p.discs.map(d => ({ id: d.id, fields: { album: t[0], disc: `${d.disc}/${total}` } })), `${p.artist} — ${t[0]}`); });
+      .then(v2 => { if (v2) fixNow(t, p.discs.map(d => ({ id: d.id, fields: { album: v2[0], disc: `${d.disc}/${total}` } })), `${p.artist} — ${v2[0]}`); });
   },
-  fixYear: v => { const x = JSON.parse(v), a = A.byId.get(x.id); albumEditFlow([{ id: x.id, fields: { year: String(x.year) } }], `${a ? a[2] + " — " + a[1] : ""}: ${x.year}`); },
-  fixYears: v => { const x = JSON.parse(v); albumEditFlow(x.ids.map(id => ({ id, fields: { year: String(x.year) } })), T("The year {year}", { year: x.year })); },
-  fixUndo: v => api("/api/album-edit", { undo: +v }).then(r => { if (r.error) return toast(r.error); toast(T("Put back: Lyrion is looking again")); if (current && current.kind === "fixes") VIEWS.fixes(current.el); }),
+  fixYear: (v, t) => { const x = JSON.parse(v), a = A.byId.get(x.id); fixNow(t, [{ id: x.id, fields: { year: String(x.year) } }], `${a ? a[2] + " — " + a[1] : ""}: ${x.year}`); },
+  fixYears: (v, t) => { const x = JSON.parse(v); fixNow(t, x.ids.map(id => ({ id, fields: { year: String(x.year) } })), T("The year {year}", { year: x.year })); },
+  fixUndo: (v, t) => { const row = t && t.closest(".hrow"); if (row) row.remove(); api("/api/album-edit", { undo: +v }).then(r => { if (r.error) return toast(r.error); toast(T("Put back: Lyrion is looking again")); }).catch(() => toast(T("The server didn't take it"))); },
   regenre: v => api("/api/regenre", { what: v }).then(r => { if (r.error) return toast(r.error); if (v === "use") toast(T("{n} albums' genres changed", { n: r.used })); if (current && current.kind === "fixes") VIEWS.fixes(current.el); }),
   regenreList: () => api("/api/regenre", { what: "list" }).then(r => {
     const box = $(".regenre-list"); if (!box) return;
