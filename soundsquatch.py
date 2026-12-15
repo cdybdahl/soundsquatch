@@ -1261,9 +1261,13 @@ def album_plan(a, fields):
 
 def album_edit(req):
     """Details put right in an album's files, or several albums' at once (edits: [{id, fields}], one log entry: the discs
-    of a set made one album). dry: what would change, nothing written. undo: an earlier edit (by its time) put back."""
+    of a set made one album). dry: what would change, nothing written. undo: an earlier edit (by its time) put back.
+    later: Lyrion not asked to look again yet (its album ids change when it does; rescan: now)."""
     if req.get("undo"):
         return album_edit_undo(req.get("undo"))
+    if req.get("rescan"):  # after several edits made with later (each its own, to put back alone): Lyrion looks once
+        rpc("", "rescan")
+        return {"ok": True}
     edits = req.get("edits") or [{"id": req.get("id"), "fields": req.get("fields") or {}}]
     out, entry = [], {"at": time.time(), "label": str(req.get("label") or "")[:200], "files": {}, "keys": []}
     if not req.get("dry") and not settings["features"]["write_files"]:
@@ -1301,7 +1305,8 @@ def album_edit(req):
         log = (kv_get("album-edits", []) or [])[-99:]
         log.append(entry)
         kv_set("album-edits", log)
-        rpc("", "rescan")
+        if not req.get("later"):  # later: more edits to come by the ids Lyrion has now; it looks again after the last
+            rpc("", "rescan")
     return {"ok": True, "albums": out, "written": len(entry["files"]), "at": entry["at"] if entry["files"] else None, "problems": (entry.get("problems") or [])[:5]}
 
 
