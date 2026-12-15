@@ -7429,14 +7429,26 @@ def ap_fame_fetch():
 def ap_known():
     """known for autoplay.rank: folded name → (your scrobbles, ListenBrainz listeners or None)."""
     heard, mbids, fame = ap_heard(), ap_mbids(), ap_fame()
-    def count_listed():
+    def count_listed():  # how many lists name each artist, and the seeds of how many stations
+        seed_st = {}
+        for st in station_rows():
+            for x in st["seeds"]:
+                seed_st.setdefault(autoplay.fold(x), set()).add(st["key"])
+        lists, spread = Counter(), {}
         with db() as c:
-            return Counter(autoplay.fold(n) for (d,) in c.execute("select data from similar") for n in {x[0] for x in json.loads(d)})
+            for name, d in c.execute("select name, data from similar"):
+                for n in {x[0] for x in json.loads(d)}:
+                    f = autoplay.fold(n)
+                    lists[f] += 1
+                    spread.setdefault(f, set()).update(seed_st.get(autoplay.fold(name), ()))
+        return {"lists": lists, "spread": {k: len(v) for k, v in spread.items()}, "stations": len(station_rows())}
     listed = ap_cached("listed", 3600, count_listed)
 
-    def known(k):  # named in many of the house's lists: famous, whatever ListenBrainz's count (autoplay.LISTED_FAMOUS)
+    def known(k):  # named across the house's stations: famous, whatever ListenBrainz's count (autoplay.SPREAD_FAMOUS)
         users = fame.get(mbids.get(k)) or None
-        if listed.get(k, 0) >= autoplay.LISTED_FAMOUS:
+        n = listed["stations"]
+        wide_named = listed["spread"].get(k, 0) >= max(4, n * autoplay.SPREAD_FAMOUS) if n >= 4 else listed["lists"].get(k, 0) >= autoplay.LISTED_FAMOUS
+        if wide_named:
             users = max(users or 0, autoplay.FAMOUS)
         return heard.get(k, 0), users
     return known

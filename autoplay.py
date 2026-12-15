@@ -108,8 +108,9 @@ def hub_weights(lists, strength=2.0):
 
 
 FAMOUS, PASSED_UNDER = 100000, 25  # ListenBrainz listeners (about its top 1,500 artists); your scrobbles
-LISTED_FAMOUS = 8  # named in this many of the house's ListenBrainz lists: famous, whatever its count (ListenBrainz leans indie:
-# Billie Eilish has 29k listeners there, and is in twelve of the house's lists, Black Pumas' to Wet Leg's, 2026-12-15)
+LISTED_FAMOUS, SPREAD_FAMOUS = 15, 0.5  # famous, whatever ListenBrainz counts (it leans indie: Billie Eilish has 29k there), when
+# named by the seeds of half the house's stations or more (Billie: seven of twelve, Americana to post-punk); a genre's own
+# classics are named by its own few (Shuggie Otis: four, Bill Withers: two) and stay finds. No stations: fifteen lists
 
 
 def familiar(heard, users):
