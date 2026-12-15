@@ -73,7 +73,10 @@ def pick(tags, more=None):
             score[g] += votes + 1
     if not score:
         return []
-    tier = lambda g: 0 if g not in BROAD else 1 if g == "Indie Rock" else 2  # among the broad, indie rock still says more than rock
+    # the particular before the broad, but only with real support: two votes of "blues rock" made the Beatles' Let It Be
+    # (nineteen of "rock") a blues record (2026-12-15)
+    top = max(score.values())
+    tier = lambda g: 0 if g not in BROAD and score[g] >= 0.3 * top else 1 if g == "Indie Rock" else 2 if g in BROAD else 3  # among the broad, indie rock still says more than rock
     ranked = sorted(score.items(), key=lambda kv: (tier(kv[0]), -kv[1]))
     out = [ranked[0][0]]
     for g, s in ranked[1:]:
