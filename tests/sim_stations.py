@@ -42,6 +42,8 @@ def simulate(station, days, hours, room, seed, seeds_only=None):
     sys.path.insert(0, HERE)
     import soundsquatch as ss
     import autoplay
+    import threading
+    threading.current_thread().name = "autoplay_fetcher"  # MusicBrainz asked as the house's fetcher asks: busy, it waits and asks again
     ss.load_settings(); ss.setup(); ss.reach_lms(); ss.detect()
     ss.load_library(force=True)
     assert ss.library_ready(), "no library"
@@ -59,9 +61,21 @@ def simulate(station, days, hours, room, seed, seeds_only=None):
     heard0 = {fold(k) for k, n in ss.ap_heard().items() if n}  # your scrobbles (the scrobble server's chart) and the house's year
     titles_of = ss.ap_titles
     ss.ap_titles = lambda mbid, wait=False: titles_of(mbid, wait=True)  # as the house's fetcher has them, ahead of need
+    if hasattr(ss, "ap_alias_names"):
+        ss.ap_alias_names(wait=True)  # people's other names, as the fetcher has them
     shelf = {k: a["name"] for k, a in ss.library["artists"].items()}
 
     def choose(seeds, n, upcoming, focus):
+        if "now" in ss.ap_choose.__code__.co_varnames:  # the house's own, on the simulated clock
+            for a in [x for x in ss.ap_resolve_wanted]:  # what the fetcher would have looked up ahead of need
+                try:
+                    ss.ap_resolve(a)
+                except Exception:
+                    pass
+            ss.ap_resolve_wanted.clear()
+            if ss.ap_fame_wanted:
+                ss.ap_fame_fetch(); ss.ap_fame_wanted.clear(); ss.ap_cache.pop("fame", None)
+            return ss.ap_choose(seeds, n, room, upcoming=upcoming, focus=focus, now=now[0])[1]
         o = ss.ap_opts()
         with ss.db() as c:
             bans = {(kd, kk) for kd, kk in c.execute("select kind, k from bans")}
@@ -85,9 +99,8 @@ def simulate(station, days, hours, room, seed, seeds_only=None):
         return autoplay.pick(ranked, n, o, rules, lambda a: ss.best_tracks(a, 8, random.Random(random.random()), full=True), lambda a: ss.ap_service_songs(a, room), weight, random.Random(random.random()))
 
     def opening():
-        out = ss.station_opening(st, ban_keys, plays=ss.ap_plays(60), room=room, now=now[0]) if hasattr(ss, "station_opening") else None
-        if out is not None:
-            return out
+        if hasattr(ss, "station_opening") and not os.environ.get("OLD_OPENING"):  # the house's own opening
+            return ss.station_opening(st, ban_keys, plays=ss.ap_plays(60), room=room, now=now[0], rng=random.Random(random.random()))
         names = [n for n in st["seeds"] if ("artist", ss.ban_key("artist", n)) not in ban_keys]
         random.shuffle(names)
         picked, urls, by = [], [], {}
@@ -100,7 +113,7 @@ def simulate(station, days, hours, room, seed, seeds_only=None):
         return picked, ss.spread_artists(random.sample(urls, min(ss.STATION_TRACKS, len(urls))), lambda u: by.get(u, u)), by
 
     def song_of(u, by):
-        t = ss.rpc("", "songinfo", "0", "100", f"url:{u}", "tags:atld").get("songinfo_loop") or []
+        t = ss.rpc("", "songinfo", "0", "100", f"track_id:{u[6:]}" if u.startswith("track:") else f"url:{u}", "tags:atld").get("songinfo_loop") or []
         d = {k: v for x in t for k, v in x.items()}
         return {"artist": d.get("artist") or by.get(u, ""), "title": d.get("title") or u.rsplit("/", 1)[-1], "album": d.get("album") or "",
                 "duration": float(d.get("duration") or 240), "why": "A seed", "outside": False}
@@ -113,7 +126,15 @@ def simulate(station, days, hours, room, seed, seeds_only=None):
         queue, played = [song_of(u, by) for u in first], []
         while now[0] < t0 + hours * 3600:
             if len(queue) <= ss.AP_LOW + 1:
-                got = choose(st["seeds"], ss.AP_FILL, [{"artist": s["artist"], "title": s["title"]} for s in queue], focus)
+                for attempt in range(4):  # a network hiccup (a timed-out handshake) asked again, as the house's keeper would in twenty seconds
+                    try:
+                        got = choose(st["seeds"], ss.AP_FILL, [{"artist": s["artist"], "title": s["title"]} for s in queue], focus)
+                        break
+                    except Exception as e:
+                        print(f"  (asked again: {type(e).__name__}: {str(e)[:80]})", flush=True)
+                        time.sleep(20)
+                else:
+                    got = []
                 if not got and not queue:
                     break
                 queue += [dict(s, duration=float(s.get("duration") or 240)) for s in got]
@@ -144,7 +165,7 @@ def report(d, quiet=False):
         new = 0
         for s in n["songs"]:
             a = who(s["artist"])
-            fresh = a not in shelf and a not in heard0
+            fresh = a not in shelf and a not in heard0  # an artist's other projects count: the house wants to find them too
             if fresh and a not in found:
                 found[a] = n["night"]; new += 1
             plays.append((n["night"], a, fresh, s))

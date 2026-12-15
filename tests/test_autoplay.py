@@ -337,6 +337,56 @@ class Sprawl(unittest.TestCase):
         self.assertEqual(lean[0], "Y")
         self.assertEqual(set(plain), {"X", "Y"})
 
+    def test_a_big_stations_other_seeds_rest(self):  # Chill's 34 seeds were 60% of every simulated night (2026-12-15)
+        table = {"A": ["X"], "B": ["X"], "C": ["X"]}
+        got = {x["name"]: x["score"] for x in ap.rank(list(table), lists(table), {"a": "A", "b": "B", "c": "C"}, OPTS, focus=["A"])}
+        self.assertAlmostEqual(got["B"], got["A"] * ap.SEED_REST, places=3)
+        plain = {x["name"]: x["score"] for x in ap.rank(list(table), lists(table), {"a": "A", "b": "B", "c": "C"}, OPTS)}
+        self.assertEqual(plain["A"], plain["B"])  # a room's radio (no opening seeds): all alike
+
+    def test_an_artist_tires_with_each_night_heard(self):  # Idaho on 15 of 20 simulated nights
+        now = time.time()
+        plays = [{"player": P, "started": now - d * 86400, "artist": "Idaho", "title": f"song {d}", "outcome": "finished", "played": 200} for d in (1, 2, 3, 4)]
+        r = ap.Rules(OPTS, plays, P, now=now)
+        self.assertAlmostEqual(r.artist_factor("Idaho"), ap.FATIGUE ** 4, places=4)
+        self.assertEqual(r.artist_factor("Low"), 1.0)
+
+    def test_the_unheard_are_fresh(self):
+        now = time.time()
+        r = ap.Rules(OPTS, [{"player": P, "started": now - 86400, "artist": "Spain", "title": "x", "outcome": "finished", "played": 200}], P, now=now)
+        self.assertTrue(r.fresh({"name": "Goldmund", "heard": 0}))
+        self.assertFalse(r.fresh({"name": "Spain", "heard": 0}))  # heard here lately
+        self.assertFalse(r.fresh({"name": "Mazzy Star", "heard": 2}))  # in your scrobbles
+
+    def test_wide_takes_the_ones_one_seed_names_at_half(self):  # 236 of Chill's were never asked (2026-12-15)
+        table = {"A": ["X", "Far"], "B": ["X"]}
+        narrow = {x["name"] for x in ap.rank(list(table), lists(table), {}, dict(OPTS, agree=2))}
+        self.assertNotIn("Far", narrow)
+        got = {x["name"]: x for x in ap.rank(list(table), lists(table), {}, dict(OPTS, agree=2), wide=True)}
+        self.assertTrue(got["Far"].get("wide"))
+        self.assertLess(got["Far"]["score"], got["X"]["score"])
+        self.assertFalse(got["X"].get("wide"))
+
+    def test_an_outside_slot_without_songs_stays_outside(self):
+        ranked = [{"name": "Mine", "score": 1, "mine": True, "why": [], "agree": 1},
+                  {"name": "NoSongs", "score": 5, "mine": False, "why": ["A"], "agree": 1},
+                  {"name": "Out", "score": 1, "mine": False, "why": ["A"], "agree": 1}]
+        rules = ap.Rules(dict(OPTS, spacing=0, day_cap=99), [], P)
+        service = lambda name: [] if name == "NoSongs" else [{"title": f"{name} {i}"} for i in range(9)]
+        shelf_songs = lambda name: [{"title": f"m {i}", "track_id": i} for i in range(30)]
+        outs = 0
+        for k in range(200):
+            got = ap.pick(ranked, 1, dict(OPTS, outside=50, deep=False), ap.Rules(dict(OPTS, spacing=0, day_cap=99), [], P), shelf_songs, service, rng=random.Random(k))
+            outs += sum(1 for x in got if x["outside"])
+        self.assertGreater(outs, 80)  # about half, not shrunk by the artist who has none
+
+    def test_a_seed_whose_lists_disagree_adds_nobody_far(self):  # Phat Phunktion: ListenBrainz said blues rock, Qobuz funk
+        lists2 = lambda name: {"A": {"lb": ["Blues1", "Blues2"], "qobuz": ["Funk1", "Funk2"]}, "B": {"lb": ["X", "Y"], "qobuz": ["X", "Y"]}}[name]
+        got = {x["name"] for x in ap.rank(["A", "B"], lists2, {}, dict(OPTS, agree=2), wide=True)}
+        self.assertNotIn("Blues1", got)
+        self.assertNotIn("Funk1", got)
+        self.assertIn("X", got)
+
 
 if __name__ == "__main__":
     unittest.main()

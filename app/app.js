@@ -762,7 +762,7 @@ const isBanned = name => !!(A.banned && name && A.banned.has(norm(name)));
 // artists, ListenBrainz's and members' other bands, the house's leans and bans), else the service's list as kept
 const sims = p => ((p && (p.kin || (p.qobuz && p.qobuz.similar))) || []).filter(s => !isBanned(s.name));
 // the line under one: whose they are (Wilco's Jeff Tweedy is "Of Wilco", not new), in your library, heard before, new
-const simLine = s => s.tie ? (s.tie.kind === "member" ? T("Of {band}", { band: esc(s.tie.of) }) : s.tie.kind === "band" ? T("{name}'s band", { name: esc(s.tie.of) }) : T("Shares members with {band}", { band: esc(s.tie.of) }))
+const simLine = s => s.tie ? (s.tie.kind === "member" ? T("Of {band}", { band: esc(s.tie.of) }) : s.tie.kind === "band" ? T("{name}'s band", { name: esc(s.tie.of) }) : s.tie.kind === "alias" ? T("{name} under another name", { name: esc(s.tie.of) }) : T("Shares members with {band}", { band: esc(s.tie.of) }))
   : onShelves(s.name) ? T("in your library") : s.heard ? T("heard before") : T("new to you");
 const simNew = s => !s.tie && !s.heard && !onShelves(s.name);
 const simFace = s => face(s.name, s.image, simLine(s), simNew(s) ? "new" : "");

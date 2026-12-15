@@ -6607,6 +6607,38 @@ def spread_artists(items, artist_of, rng=random):
     return out
 
 
+def station_opening(st, ban_keys, plays=None, room="", now=None, rng=None):
+    """A station's opening: three of its seed artists the shelves have (shuffled), three songs from each, chosen as
+    Squatchmix chooses a library artist's (best_tracks: whole songs, never two from one album, the hearted and the
+    finished first), under the house's rules (a song heard through in the last two weeks rests; each opening song counts
+    for the next), then mixed so no artist plays twice running. Before, nine songs drawn from the three seeds' every
+    track at random: the biggest catalogue took six of nine (Low, Tycho), and the songs of last night came again, as the
+    rules weren't asked (a simulated Chill, 2026-12-15). Returns (picked, ["track:ID"], {"track:ID": seed})."""
+    rng = rng or random.Random()
+    rules = autoplay.Rules(ap_opts(), ap_plays(60) if plays is None else plays, room, now=now)
+    names = [n for n in st["seeds"] if ("artist", ban_key("artist", n)) not in ban_keys]
+    rng.shuffle(names)
+    each = max(1, STATION_TRACKS // STATION_SEEDS)
+    picked, first, by = [], [], {}
+    for n in names:
+        with lib_lock:
+            here = key(n) in library["artists"]
+        if not here:
+            continue
+        songs = [x for x in best_tracks(n, each * 4, random.Random(rng.random()), full=True) or [] if x.get("track_id") and rules.song_ok(x["artist"], x.get("title"), x.get("album"))]
+        if not songs:
+            continue
+        for x in songs[:each]:
+            rules.add(x["artist"], x.get("title"))
+            u = f"track:{x['track_id']}"
+            first.append(u)
+            by[u] = n
+        picked.append(n)
+        if len(picked) == STATION_SEEDS:
+            break
+    return picked, spread_artists(first, lambda u: by.get(u, u)), by
+
+
 def start_station(req):
     """A station on in a room. What it starts from: its seed artists (three that the library has, nine of their tracks),
     or, for one made from a dig, songs from the albums the dig finds now (the app works the dig out as it starts it, so
@@ -6629,6 +6661,11 @@ def start_station(req):
         pool = ["album:" + str(i) for i in ids]
         first = shelf_pick(pool, set(), STATION_TRACKS, ban_keys)
         picked = []
+    elif st["beyond"] and AUTOPLAY:  # Squatchmix carries on: the opening by its rules (station_opening)
+        picked, first, by = station_opening(st, ban_keys, room=player)
+        if not first:
+            return {"error": "none of its seed artists are in your library"}
+        pool = first
     else:
         exclude, picked, urls = kv_get("exclude_albums", []), [], []
         for n in names:
@@ -7123,15 +7160,27 @@ def ap_members(d):
     return list(dict.fromkeys(out))
 
 
+def ap_shelf_spellings():
+    """The shelves' artists by a loose key (match.loose: case, accents, punctuation let go): the house's spelling."""
+    def make():
+        with lib_lock:
+            names = [a["name"] for a in library["artists"].values()]
+        return {match.loose(n): n for n in names}
+    return ap_cached("shelf-spellings", 600, make)
+
+
 def ap_lists(name):
-    """An artist's kin by source, most alike first: {lb, qobuz, members: [names]} (autoplay.rank's lists_for)."""
+    """An artist's kin by source, most alike first: {lb, qobuz, members: [names]} (autoplay.rank's lists_for). A name that
+    is one of the house's own but for punctuation is given the house's spelling: ListenBrainz's "Carissa’s Wierd" was
+    taken for someone new beside the shelves' "Carissa's Wierd" (a simulated Chill, 2026-12-15)."""
     d = get_profile(name)[0] or {}
     out = {"qobuz": [x.get("name") or "" for x in (d.get("qobuz") or {}).get("similar") or []], "members": ap_members(d)}
     mbid = (d.get("mb") or {}).get("mbid") or ""
     if mbid:
         house = house_ids()  # an entry named as one of the house's but with another id is a namesake: not them
         out["lb"] = [n for n, m in ap_similar(mbid)[0] or [] if not (m and house.get(autoplay.fold(n), m) != m)]
-    return out
+    spell = ap_shelf_spellings()
+    return {src: [spell.get(match.loose(n), n) for n in names] for src, names in out.items()}
 
 
 def ap_needs(name):
@@ -7173,7 +7222,15 @@ def autoplay_fetcher():
             names = ([n for st in station_rows() for n in st["seeds"]] + [n for ses in list(autoplay_sessions.values()) for n in ses["seeds"]] if AUTOPLAY else []) + list(ap_wanted)
             for n in dict.fromkeys(names):
                 ap_fetch(n)
+            while ap_resolve_wanted:  # names only the service's lists give: their ids
+                try:
+                    ap_resolve(ap_resolve_wanted[0])
+                except Exception as e:
+                    note_error(f"squatchmix: who is {ap_resolve_wanted[0]}: {type(e).__name__}: {e}"[:200])
+                ap_resolve_wanted.popleft()
             ap_fame_fetch()  # and how famous their kin are
+            ap_fame_wanted.clear()
+            ap_alias_names()  # a person's other names (Papa M's Pajo), one a round
         except Exception as e:
             note_error(f"autoplay fetcher: {type(e).__name__}: {e}"[:200])
         if AUTOPLAY and not backend_ma.ON:
@@ -7342,6 +7399,9 @@ def ap_mbids():
                     if m and autoplay.fold(n) not in house:
                         seen.setdefault(autoplay.fold(n), set()).add(m)
         out = {f: next(iter(ms)) for f, ms in seen.items() if len(ms) == 1}  # a name the lists give two ids: which is meant isn't known
+        for f, m in ap_name_ids().items():  # names the service's lists give, looked up (ap_resolve)
+            if m and f not in out and f not in seen:
+                out[f] = m
         out.update(house)  # the house's own id for its names, whatever a list says
         return out
     return ap_cached("mbids", 3600, make)
@@ -7360,6 +7420,7 @@ def ap_fame_fetch():
     with db() as c:
         have = {m: f for m, f in c.execute("select mbid, fetched from fame")}
         want = {m for (d,) in c.execute("select data from similar") for _, m in json.loads(d) if m}
+    want |= {m for m in ap_name_ids().values() if m} | set(ap_fame_wanted)
     want = [m for m in want if time.time() - have.get(m, 0) > 365 * 86400]
     for i in range(0, len(want), 100):
         batch = want[i:i + 100]
@@ -7380,7 +7441,29 @@ def ap_fame_fetch():
 def ap_known():
     """known for autoplay.rank: folded name → (your scrobbles, ListenBrainz listeners or None)."""
     heard, mbids, fame = ap_heard(), ap_mbids(), ap_fame()
-    return lambda k: (heard.get(k, 0), fame.get(mbids.get(k)) or None)
+    def count_listed():  # how many lists name each artist, and the seeds of how many stations
+        seed_st = {}
+        for st in station_rows():
+            for x in st["seeds"]:
+                seed_st.setdefault(autoplay.fold(x), set()).add(st["key"])
+        lists, spread = Counter(), {}
+        with db() as c:
+            for name, d in c.execute("select name, data from similar"):
+                for n in {x[0] for x in json.loads(d)}:
+                    f = autoplay.fold(n)
+                    lists[f] += 1
+                    spread.setdefault(f, set()).update(seed_st.get(autoplay.fold(name), ()))
+        return {"lists": lists, "spread": {k: len(v) for k, v in spread.items()}, "stations": len(station_rows())}
+    listed = ap_cached("listed", 3600, count_listed)
+
+    def known(k):  # named across the house's stations: famous, whatever ListenBrainz's count (autoplay.SPREAD_FAMOUS)
+        users = fame.get(mbids.get(k)) or None
+        n = listed["stations"]
+        wide_named = listed["spread"].get(k, 0) >= max(4, n * autoplay.SPREAD_FAMOUS) if n >= 4 else listed["lists"].get(k, 0) >= autoplay.LISTED_FAMOUS
+        if wide_named:
+            users = max(users or 0, autoplay.FAMOUS)
+        return heard.get(k, 0), users
+    return known
 
 
 def ap_ties():
@@ -7403,8 +7486,32 @@ def ap_ties():
             for n in ap_members(d):
                 if key(n) not in shelf:
                     out.setdefault(autoplay.fold(n), {"kind": "related", "of": shelf[k]})
+            # one person's other names: Papa M is David Pajo, who also records as Pajo (a simulated Post-Rock took Pajo for
+            # a discovery "like Papa M", 2026-12-15). The person's names, asked of MusicBrainz once (ap_alias_names)
+            for r in (d.get("mb") or {}).get("rels") or []:
+                if r.get("type") == "is person" and r.get("mbid"):
+                    for n in [r.get("name") or ""] + (kv_get("aliases:" + r["mbid"]) or []):
+                        if n and key(n) not in shelf:
+                            out.setdefault(autoplay.fold(n), {"kind": "alias", "of": shelf[k]})
         return out
     return ap_cached("ties", 3600, make)
+
+
+def ap_alias_names(wait=False):
+    """For each artist on the shelves that is a person's name for their work (MusicBrainz's "is person"), the person's
+    other names, asked once (kv aliases:<the person's id>). The fetcher asks ahead of need; wait: now, every one."""
+    with lib_lock:
+        shelf = set(library["artists"])
+    todo = []
+    for k, (d, _, _) in list(profiles.items()):
+        if k in shelf and d:
+            todo += [r["mbid"] for r in (d.get("mb") or {}).get("rels") or [] if r.get("type") == "is person" and r.get("mbid") and kv_get("aliases:" + r["mbid"]) is None]
+    for m in dict.fromkeys(todo):
+        a = mb_get(f"artist/{m}", inc="artist-rels")
+        kv_set("aliases:" + m, [r["artist"]["name"] for r in a.get("relations") or [] if r.get("type") == "is person" and r.get("artist", {}).get("name")])
+        ap_cache.pop("ties", None)
+        if not wait:
+            break  # one a round, gently
 
 
 def ap_faces():
@@ -7493,7 +7600,39 @@ def kin(seeds, n=24, agree=None, cap=0, mine=False, familiar=False):
     return out
 
 
-def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=()):
+# names only the streaming service's similar lists give (no MusicBrainz id, so never played): looked up by exact name,
+# the id taken only when exactly one artist has that name (several: nobody's, who is meant isn't known). Kept, an
+# unknown too (kv ap-mbid:<name>), and looked up ahead of need by the fetcher. Before, Qobuz's own similar artists
+# (Townes Van Zandt for Tom Waits) could never play: only ListenBrainz's lists carry ids.
+ap_resolve_wanted, ap_fame_wanted = deque(maxlen=400), set()
+
+
+def ap_resolve_later(name):
+    if kv_get("ap-mbid:" + autoplay.fold(name)) is None and name not in ap_resolve_wanted:
+        ap_resolve_wanted.append(name)
+
+
+def ap_resolve(name):
+    f = autoplay.fold(name)
+    got = kv_get("ap-mbid:" + f)
+    if got is not None:
+        return got
+    found = mb_get("artist", query=f'artist:"{name}"', limit=10).get("artists") or []
+    exact = [a for a in found if autoplay.fold(a.get("name")) == f]
+    m = exact[0]["id"] if len(exact) == 1 else ""
+    kv_set("ap-mbid:" + f, m)
+    ap_cache.pop("mbids", None)
+    if m:
+        ap_fame_wanted.add(m)
+    return m
+
+
+def ap_name_ids():
+    with db() as c:
+        return {k[len("ap-mbid:"):]: json.loads(v) for k, v in c.execute("select k, v from kv where k like 'ap-mbid:%'")}
+
+
+def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=(), now=None):
     """For the seeds: the artists ranked, and n songs for a room's queue by the house's rules (autoplay.rank, pick)."""
     o = ap_opts(over)
     with db() as c:
@@ -7503,15 +7642,23 @@ def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=()):
     with lib_lock:
         shelf = {k: a["name"] for k, a in library["artists"].items()}
     ranked = autoplay.rank(seeds, ap_lists, shelf, o, {kk for kd, kk in bans if kd == "artist"},
-                           {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs(), ap_known(), focus)
-    mbids = ap_mbids()
+                           {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs(), ap_known(), focus, wide=True)
+    mbids, fame, ties = ap_mbids(), ap_fame(), ap_ties()
+    for a in ranked:
+        t = ties.get(autoplay.fold(a["name"])) if not a["mine"] else None
+        if t:  # whose they are, said; and no discovery
+            a["tie"] = {"member": f"of {t['of']}", "band": f"{t['of']}'s band", "alias": f"{t['of']} under another name"}.get(t["kind"], f"shares members with {t['of']}")
     for a in ranked:  # from beyond, only who's known by id (ap_service_songs): the rest can't be played, so aren't offered
         if not a["mine"] and not a.get("left") and autoplay.fold(a["name"]) not in mbids:
             a["left"] = "unknown"
+            ap_resolve_later(a["name"])  # a name only the service's lists give: its id looked up for next time
+        elif not a["mine"] and not a.get("left") and fame.get(mbids[autoplay.fold(a["name"])]) is None:
+            a["left"] = "unknown"  # how famous isn't known yet: the famous you passed on couldn't be told apart (Ed Sheeran)
+            ap_fame_wanted.add(mbids[autoplay.fold(a["name"])])
     if not o["outside"] or not svc():
         ranked = [a for a in ranked if a["mine"]]  # the shelves only
     rng = random.Random()
-    rules = autoplay.Rules(o, ap_plays(60), player, upcoming)
+    rules = autoplay.Rules(o, ap_plays(60), player, upcoming, now=now)
 
     def weight(s):
         if banned(s, bans):
