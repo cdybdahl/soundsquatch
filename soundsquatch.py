@@ -6607,6 +6607,38 @@ def spread_artists(items, artist_of, rng=random):
     return out
 
 
+def station_opening(st, ban_keys, plays=None, room="", now=None, rng=None):
+    """A station's opening: three of its seed artists the shelves have (shuffled), three songs from each, chosen as
+    Squatchmix chooses a library artist's (best_tracks: whole songs, never two from one album, the hearted and the
+    finished first), under the house's rules (a song heard through in the last two weeks rests; each opening song counts
+    for the next), then mixed so no artist plays twice running. Before, nine songs drawn from the three seeds' every
+    track at random: the biggest catalogue took six of nine (Low, Tycho), and the songs of last night came again, as the
+    rules weren't asked (a simulated Chill, 2026-12-15). Returns (picked, ["track:ID"], {"track:ID": seed})."""
+    rng = rng or random.Random()
+    rules = autoplay.Rules(ap_opts(), ap_plays(60) if plays is None else plays, room, now=now)
+    names = [n for n in st["seeds"] if ("artist", ban_key("artist", n)) not in ban_keys]
+    rng.shuffle(names)
+    each = max(1, STATION_TRACKS // STATION_SEEDS)
+    picked, first, by = [], [], {}
+    for n in names:
+        with lib_lock:
+            here = key(n) in library["artists"]
+        if not here:
+            continue
+        songs = [x for x in best_tracks(n, each * 4, random.Random(rng.random()), full=True) or [] if x.get("track_id") and rules.song_ok(x["artist"], x.get("title"), x.get("album"))]
+        if not songs:
+            continue
+        for x in songs[:each]:
+            rules.add(x["artist"], x.get("title"))
+            u = f"track:{x['track_id']}"
+            first.append(u)
+            by[u] = n
+        picked.append(n)
+        if len(picked) == STATION_SEEDS:
+            break
+    return picked, spread_artists(first, lambda u: by.get(u, u)), by
+
+
 def start_station(req):
     """A station on in a room. What it starts from: its seed artists (three that the library has, nine of their tracks),
     or, for one made from a dig, songs from the albums the dig finds now (the app works the dig out as it starts it, so
@@ -6629,6 +6661,11 @@ def start_station(req):
         pool = ["album:" + str(i) for i in ids]
         first = shelf_pick(pool, set(), STATION_TRACKS, ban_keys)
         picked = []
+    elif st["beyond"] and AUTOPLAY:  # Squatchmix carries on: the opening by its rules (station_opening)
+        picked, first, by = station_opening(st, ban_keys, room=player)
+        if not first:
+            return {"error": "none of its seed artists are in your library"}
+        pool = first
     else:
         exclude, picked, urls = kv_get("exclude_albums", []), [], []
         for n in names:

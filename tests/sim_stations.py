@@ -62,6 +62,16 @@ def simulate(station, days, hours, room, seed, seeds_only=None):
     shelf = {k: a["name"] for k, a in ss.library["artists"].items()}
 
     def choose(seeds, n, upcoming, focus):
+        if "now" in ss.ap_choose.__code__.co_varnames:  # the house's own, on the simulated clock
+            for a in [x for x in ss.ap_resolve_wanted]:  # what the fetcher would have looked up ahead of need
+                try:
+                    ss.ap_resolve(a)
+                except Exception:
+                    pass
+            ss.ap_resolve_wanted.clear()
+            if ss.ap_fame_wanted:
+                ss.ap_fame_fetch(); ss.ap_fame_wanted.clear(); ss.ap_cache.pop("fame", None)
+            return ss.ap_choose(seeds, n, room, upcoming=upcoming, focus=focus, now=now[0])[1]
         o = ss.ap_opts()
         with ss.db() as c:
             bans = {(kd, kk) for kd, kk in c.execute("select kind, k from bans")}
@@ -85,9 +95,8 @@ def simulate(station, days, hours, room, seed, seeds_only=None):
         return autoplay.pick(ranked, n, o, rules, lambda a: ss.best_tracks(a, 8, random.Random(random.random()), full=True), lambda a: ss.ap_service_songs(a, room), weight, random.Random(random.random()))
 
     def opening():
-        out = ss.station_opening(st, ban_keys, plays=ss.ap_plays(60), room=room, now=now[0]) if hasattr(ss, "station_opening") else None
-        if out is not None:
-            return out
+        if hasattr(ss, "station_opening") and not os.environ.get("OLD_OPENING"):  # the house's own opening
+            return ss.station_opening(st, ban_keys, plays=ss.ap_plays(60), room=room, now=now[0], rng=random.Random(random.random()))
         names = [n for n in st["seeds"] if ("artist", ss.ban_key("artist", n)) not in ban_keys]
         random.shuffle(names)
         picked, urls, by = [], [], {}
@@ -100,7 +109,7 @@ def simulate(station, days, hours, room, seed, seeds_only=None):
         return picked, ss.spread_artists(random.sample(urls, min(ss.STATION_TRACKS, len(urls))), lambda u: by.get(u, u)), by
 
     def song_of(u, by):
-        t = ss.rpc("", "songinfo", "0", "100", f"url:{u}", "tags:atld").get("songinfo_loop") or []
+        t = ss.rpc("", "songinfo", "0", "100", f"track_id:{u[6:]}" if u.startswith("track:") else f"url:{u}", "tags:atld").get("songinfo_loop") or []
         d = {k: v for x in t for k, v in x.items()}
         return {"artist": d.get("artist") or by.get(u, ""), "title": d.get("title") or u.rsplit("/", 1)[-1], "album": d.get("album") or "",
                 "duration": float(d.get("duration") or 240), "why": "A seed", "outside": False}
