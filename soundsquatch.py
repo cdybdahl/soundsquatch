@@ -1421,7 +1421,8 @@ def fixes():
         spell.setdefault(match.loose(a[2]), {}).setdefault(a[2], []).append(a)
     out["spelled"] = []
     for _, names in spell.items():
-        if len(names) > 1:
+        # only where your own files can be changed: Rex's albums are all Qobuz's (and a record), as Qobuz names them
+        if len(names) > 1 and any(local(a) for xs in names.values() for a in xs):
             out["spelled"].append({"names": [{"name": n, "albums": [row(a) for a in xs]} for n, xs in sorted(names.items(), key=lambda x: -len(x[1]))]})
     # albums in pieces: a title that ends with its disc ("The Wall - Disc 2"); the pieces of one, together
     pieces = {}
@@ -1505,7 +1506,7 @@ def regenre(req):
         threading.Thread(target=run, name="regenre", daemon=True).start()
         return {"ok": True}
     if what == "list":
-        return {"diffs": (st.get("diffs") or [])[:int(req.get("n") or 2000)], "state": {k: v for k, v in st.items() if k not in ("diffs", "seen")}}
+        return {"diffs": (st.get("diffs") or [])[:int(req.get("n") or 2000)], "state": dict({k: v for k, v in st.items() if k not in ("diffs", "seen")}, busy=regenre_state["busy"])}
     if what == "use":
         diffs = st.get("diffs") or []
         if not st.get("looked") or not diffs:
