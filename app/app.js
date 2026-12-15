@@ -2833,7 +2833,7 @@ function albumEditSheet(id) {
     });
 }
 VIEWS.fixes = function (el) {
-  el.innerHTML = `${pageBar(T("Needs fixing"), [T("Shit's broken, and the squatch knows where"), T("fixed in your files, each change can be put back")], "", true)}<div class="fixes">${gathering("small", T("The squatch is going through the shelves"))}</div>`;
+  el.innerHTML = `${pageBar(T("Needs fixing"), ["If you don't have Mojo Nixon, your metadata needs some fixin'", T("fixed in your files, each change can be put back")], "", true)}<div class="fixes">${gathering("small", T("The squatch is going through the shelves"))}</div>`;
   api("/api/fixes").then(r => {
     if (!el.isConnected) return;
     A.fixes = r;
