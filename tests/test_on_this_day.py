@@ -18,7 +18,23 @@ ORIGINAL = {"title": "Yoshimi Battles the Pink Robots", "date": "2002-07-16"}
 REISSUE_RG = {"title": "Yoshimi Battles the Pink Robots", "date": "2022-11-25"}  # a later release group of the very name
 
 
+LUMINEERS = [2, "The Lumineers", "The Lumineers", 2012]
+LUMINEERS_EP = {"title": "The Lumineers", "date": "2009-12-15", "type": "EP"}  # the EP their album was named after
+LUMINEERS_LP = {"title": "The Lumineers", "date": "2012-04-03", "type": "Album"}
+
+
 class OnThisDay(unittest.TestCase):
+    def test_an_album_is_not_the_earlier_ep_of_its_name(self):  # "seventeen years ago today", 2026-12-15
+        self.assertIsNone(ss.released_on(LUMINEERS, [LUMINEERS_EP, LUMINEERS_LP], "12-15"))
+        self.assertEqual(ss.released_on(LUMINEERS, [LUMINEERS_EP, LUMINEERS_LP], "04-03"), "2012-04-03")
+
+    def test_an_ep_on_the_shelves_is_the_ep(self):
+        ss.library["types"] = {3: "ep"}
+        try:
+            self.assertEqual(ss.released_on([3, "The Lumineers", "The Lumineers", 2009], [LUMINEERS_EP, LUMINEERS_LP], "12-15"), "2009-12-15")
+        finally:
+            ss.library["types"] = {}
+
     def test_a_live_album_of_the_same_name_is_not_the_release(self):
         self.assertIsNone(ss.released_on(YOSHIMI, [LIVE], "11-28"))
 

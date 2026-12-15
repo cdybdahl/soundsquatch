@@ -50,6 +50,12 @@ class Rank(unittest.TestCase):
         self.assertNotIn("Lonely", got)  # beyond, one seed only
         self.assertTrue(got["A"].get("seed") and got["B"].get("seed"))  # the seeds play too
 
+    def test_a_long_lists_tail_doesnt_count(self):  # ListenBrainz's 100 for Do Make Say Think ended in The Decemberists (2026-12-15)
+        long = ["Kin %d" % i for i in range(99)] + ["The Decemberists"]
+        got = [a["name"] for a in ap.rank(["Do Make Say Think"], lists({"Do Make Say Think": long}), {}, dict(OPTS, agree=1))]
+        self.assertNotIn("The Decemberists", got)
+        self.assertIn("Kin 0", got)
+
     def test_one_seed_is_enough_alone(self):
         got = [x["name"] for x in ap.rank(["A"], lists({"A": ["Far"]}), {}, OPTS)]
         self.assertIn("Far", got)

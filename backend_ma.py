@@ -1104,7 +1104,7 @@ class Service:
         secs = sum(int(s.get("duration") or 0) for s in songs)
         return {"artist": (a.get("artists") or [{}])[0].get("name", artist), "album": a.get("name") or title, "cover": picture(a), "term": term, "i": best,
                 "details": {"length": f"{secs // 3600}:{secs % 3600 // 60:02d}:{secs % 60:02d}" if secs else ""},
-                "tracks": [{"n": s.get("track_number") or n + 1, "title": s.get("name") or "", "k": n, "url": s.get("uri") or ""} for n, s in enumerate(songs)],
+                "tracks": [{"n": s.get("track_number") or n + 1, "title": s.get("name") or "", "k": n, "url": s.get("uri") or "", "secs": int(s.get("duration") or 0)} for n, s in enumerate(songs)],
                 "year": a.get("year") or "", "kept": a.get("provider") == "library" or any(m.get("in_library") for m in a.get("provider_mappings") or [])}
 
     def play_release(self, term, i, track, how, player, qid=None):

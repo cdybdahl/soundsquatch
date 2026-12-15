@@ -2805,6 +2805,10 @@ def profile_for_app(name, again=False):
     out["rg_picks"] = {lms_qobuz.plain(v["title"]): v["rg"] for v in album_rg_picks().values() if key(v["artist"]) == key(name)}  # the house's "Not this record?"
     if shared_name(d.get("name") or name):  # Discogs's pictures, found by name, may be a namesake's: not shown
         out["photos"] = []
+    try:  # who they're like, by Squatchmix's rules (kin): the shelves' own and the famous too, as a page says who's alike
+        out["kin"] = kin([d.get("name") or name], 24, agree=1, mine=True, familiar=True)
+    except Exception as e:
+        note_error(f"kin of {name}: {type(e).__name__}: {e}"[:200])
     return out
 
 
@@ -3561,6 +3565,19 @@ def plays_by(artist):
     return [(t, o) for t, o, a in rows if key(a) == key(artist) or key(artist) in {key(x) for x in match.credit_parts(a or "")}]
 
 
+def song_artist(credit, album_artist):
+    """Who a song of an artist's own album is by, as a queue says it: its credit when it names them ("Low feat. …") or
+    another artist on the shelves (a guest's song), else the album's artist: a credit that only lists the band's members
+    is the band's (MONO's songs came as "Tamaki-Yasunori Takada-Yoda-Takaakira "Taka" Gore", 2026-12-15)."""
+    credit = (credit or "").strip()
+    if not credit or key(album_artist) in key(credit):
+        return credit or album_artist
+    names = split_artists(credit)  # takes the library's lock itself
+    with lib_lock:
+        known = any(key(x) in library["artists"] for x in names)
+    return credit if known else album_artist
+
+
 def best_tracks(artist, n, rng, not_from=(), full=False):
     """An artist's tracks from the shelves for a radio's start: whole songs (no interludes, live cuts, remixes or demos),
     the hearted, the starred and the often finished first, never two from one album; a little chance in the order."""
@@ -3583,7 +3600,7 @@ def best_tracks(artist, n, rng, not_from=(), full=False):
             h, r = marks.get(copies(t.get("artist") or a[2], a[1]) + "|" + track_word(t["title"]), (0, 0))
             album = album_word(a)
             found.append((6 * h + r + min(heard[track_word(t["title"])], 5) + rng.random() * 3, album, track_word(t["title"]), t["id"],
-                          dict(t, track_id=t["id"], artist=t.get("artist") or a[2], album=a[1]) if full else None))
+                          dict(t, track_id=t["id"], artist=song_artist(t.get("artist"), a[2]), album=a[1]) if full else None))
     found.sort(key=lambda x: -x[0])
     out, albums, songs = [], set(), set()
     for _, album, song, tid, row in found:
@@ -3766,7 +3783,8 @@ def lifedates_loop():
 
 def people_story(md, today, rng):
     """One of the shelves' people born on this date (living) or who died on it: the artists most played and the round
-    numbers first. With their Wikipedia portrait and opening, else their band's (or their own) picture."""
+    numbers first, a band's member by how much of the house's music credits them. With their Wikipedia portrait and
+    opening; a solo artist without one wears their artist picture, a member without one isn't chosen."""
     people = people_on_shelves()
     with db() as c:
         rows = {m: (n, b, d, w) for m, n, b, d, w in c.execute("select mbid, name, born, died, wikidata from life_dates")}
@@ -3779,6 +3797,11 @@ def people_story(md, today, rng):
         lc.close()
     except Exception:
         pass
+    credited = Counter()  # how many of the house's albums credit each person (MusicBrainz's credits, as kept)
+    with db() as c:
+        for (data,) in c.execute("select data from credits"):
+            for m in set(re.findall(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", data or "")):
+                credited[m] += 1
     found = []
     for m, (name, artist, member) in people.items():
         if m not in rows:
@@ -3789,20 +3812,33 @@ def people_story(md, today, rng):
                 years = int(today[:4]) - int(date[:4])
                 if years > 0:
                     round_ = 25 if years % 10 == 0 else 10 if years % 5 == 0 else 0
-                    found.append((1 + plays[key(artist)] + round_, kind, m, n or name, artist, member, date, years, born, died, wd))
+                    # a band's member counts by how much of the house's music is theirs: one credited on a few of its
+                    # albums is the band; a backing singer on none (Steely Dan's Royce Jones, 2026-12-15) hardly leads
+                    weight = (1 + plays[key(artist)]) * (1.0 if not member or credited[m] >= 2 else 0.15) + round_
+                    found.append((weight, kind, m, n or name, artist, member, date, years, born, died, wd))
     if not found:
         return None
-    w, kind, m, name, artist, member, date, years, born, died, wd = rng.choices(found, weights=[f[0] for f in found])[0]
-    wiki = {}
-    try:
-        wiki = part_wiki({"wikidata": wd}) if wd else {}
-    except Exception:
-        pass
-    d = profiles.get(key(artist), ({},))[0] or {}
-    pic = wiki.get("image") if wiki.get("w", 0) >= 400 else ""
-    return {"kind": kind, "name": name, "artist": artist, "member": member, "date": date, "years": years,
-            "born": born[:4], "died": died[:4], "pic": pic or pick_photo(dict(d, name=artist)) or wiki.get("image") or "",
-            "text": (wiki.get("extract") or "")[:600], "others": len(found) - 1}
+    # drawn by weight; a member is shown only with a picture of their own (else the band's photo sat under their name:
+    # Becker and Fagen as Royce Jones), so the draw goes on to the next until one has, or to none
+    pool, tries = list(found), 0
+    while pool and tries < 6:
+        tries += 1
+        pick = rng.choices(pool, weights=[f[0] for f in pool])[0]
+        pool.remove(pick)
+        w, kind, m, name, artist, member, date, years, born, died, wd = pick
+        wiki = {}
+        try:
+            wiki = part_wiki({"wikidata": wd}) if wd else {}
+        except Exception:
+            pass
+        own = wiki.get("image") if wiki.get("w", 0) >= 400 else ""
+        if member and not own:
+            continue
+        d = profiles.get(key(artist), ({},))[0] or {}
+        return {"kind": kind, "name": name, "artist": artist, "member": member, "date": date, "years": years,
+                "born": born[:4], "died": died[:4], "pic": own or pick_photo(dict(d, name=artist)) or wiki.get("image") or "",
+                "text": (wiki.get("extract") or "")[:600], "others": len(found) - 1}
+    return None
 
 
 def released_on(a, rgs, md):
@@ -3819,6 +3855,10 @@ def released_on(a, rgs, md):
     if not own:  # else its title without the shelf copy's own aside ("(Deluxe Edition)")
         own = [g for g in dated if full(g.get("title")) == lms_qobuz.plain(a[1])]
     own = [g for g in own if not g.get("extra")] or own  # the record itself before a demo, live or compilation of its name
+    # the kind it is before an earlier one of its name: an album isn't the EP it was named after (The Lumineers' 2009 EP
+    # made their 2012 album "seventeen years ago today", 2026-12-15); only an EP on the shelves is taken as the EP
+    want = ("EP", "Single") if (library.get("types") or {}).get(a[0]) == "ep" else ("Album",)  # the house's tag (release_kind)
+    own = [g for g in own if (g.get("type") or "Album") in want] or own
     first = min(own, key=lambda g: g["date"], default=None)  # the earliest of its own title: the original
     return first["date"] if first and first["date"][5:] == md else None
 
@@ -4128,23 +4168,19 @@ def home():
             done[pair] = {"a": artists[k]["name"], "b": artists[other]["name"], "type": r.get("type"), "dir": r.get("dir"), "attrs": list(r.get("attrs", []))}
             links.append(done[pair])
     rng.shuffle(links)
-    # beyond the shelves: the artists most often named as similar to the ones in rotation (or to any on the shelves), not on them
+    # beyond the shelves: who the artists in rotation (or, before there's listening, forty on the shelves) are most alike
+    # to, by Squatchmix's own rules (kin): the house's leans and bans, the famous it passed on left out, at most three put
+    # down to any one artist in rotation
     shelved_profs = sorted(k for k in profs if k in artists)
-    base = [key(n) for n in rotation] or rng.sample(shelved_profs, min(40, len(shelved_profs)))
-    tally, faces = Counter(), {}
-    loose = match.loose
-    shelved_loose = {loose(a["name"]) for a in artists.values()}  # "Godspeed You! Black Emperor" is on the shelves as Godspeed You Black Emperor
-    for k in base:
-        for s in ((profs.get(k) or {}).get("qobuz") or {}).get("similar", []):
-            sk = key(s["name"])
-            if sk not in artists and sk not in NOT_ARTISTS and loose(s["name"]) not in shelved_loose:
-                tally[sk] += 1
-                faces.setdefault(sk, s)
-    beyond = []
-    for sk, n in tally.most_common(24):
-        s = faces[sk]
-        why = [profs[k]["name"] if "name" in profs[k] else k for k in base if any(key(x["name"]) == sk for x in ((profs.get(k) or {}).get("qobuz") or {}).get("similar", []))][:3]
-        beyond.append({"name": s["name"], "image": s.get("image", ""), "because": why})
+    base = rotation or [artists[k]["name"] for k in rng.sample(shelved_profs, min(40, len(shelved_profs)))]
+    try:
+        beyond = kin(base, 24, cap=3)
+        if len(beyond) < 16:  # the seeds agree on few: the closest to one of them after
+            had = {b["name"] for b in beyond}
+            beyond += [b for b in kin(base, 40, agree=1, cap=2) if b["name"] not in had][:24 - len(beyond)]
+    except Exception as e:
+        note_error(f"beyond your library: {type(e).__name__}: {e}"[:200])
+        beyond = []
     # round numbers: the shelves' albums turning 10, 20, 25, 30, 40, 50… this month (MusicBrainz's release months), oldest first
     month, rounds = today[:7], {}
     for a in albums:
@@ -4569,8 +4605,15 @@ def sounds_like(album_ids, n=12, exclude=(), per_album=5):
                 a = by.get(k)
                 if a and a not in seeds and a not in exclude and k not in seed_keys:
                     score[a] += 1 / (rank + 3)
+    # by ear and by kind: an album that shares none of the house's genres with the seeds is left out, as Bliss's sound
+    # alone heard Muse's Black Holes and Revelations in Seven Swans (2026-12-15); one without genres is let be
+    with lib_lock:
+        genres_of = {x[0]: set(x[8] or []) for x in library["albums"]}
+    seed_genres = set().union(*[genres_of.get(i, set()) for i in seeds]) if seeds else set()
     out, per_artist = [], Counter()
     for a, _ in score.most_common():
+        if seed_genres and genres_of.get(a) and not genres_of[a] & seed_genres:
+            continue
         if per_artist[artist_of.get(a)] >= 2:
             continue
         per_artist[artist_of.get(a)] += 1
@@ -5151,22 +5194,14 @@ def known_photos(out):
 
 
 def genre_beyond(req):
-    """A genre beyond the shelves: the artists the house's own in it point to most (their similar artists, as the
-    service lists them, kept in their profiles) who aren't on the shelves; the most pointed to first, each with the
-    two of the house's who point to them. Nothing asked of anyone: it is what the profiles already hold."""
+    """A genre beyond the shelves: who the house's own in it (most albums first) are most alike to, by Squatchmix's
+    rules (kin), each with the two of the house's they're most like; two of them must agree, or, in a genre of a few,
+    one. Nothing asked of anyone but the seeds' ListenBrainz lists not yet kept (fetched in the background)."""
     mine = [a for a in (req.get("artists") or [])[:60] if isinstance(a, str)]
-    votes, why, pics = Counter(), {}, {}
-    for a in mine:
-        d = get_profile(a)[0] or {}
-        for x in (d.get("qobuz") or {}).get("similar") or []:
-            n = x.get("name") or ""
-            if not n or key(n) in library["artists"] or key(n) in NOT_ARTISTS:
-                continue
-            votes[key(n)] += 1
-            why.setdefault(key(n), [n, []])[1].append(a)
-            pics.setdefault(key(n), x.get("image") or "")
-    best = [k for k, v in votes.most_common(40) if v >= 2][:12] or [k for k, _ in votes.most_common(8)]
-    return {"artists": [{"name": why[k][0], "image": pics[k], "because": why[k][1][:2], "n": votes[k]} for k in best]}
+    got = kin(mine, 12, agree=2, cap=3)
+    if len(got) < 4:
+        got = kin(mine, 8, agree=1, cap=3)
+    return {"artists": got}
 
 
 def explored(req=None):
@@ -6677,18 +6712,22 @@ def ap_fetch(name):
 
 
 def autoplay_fetcher():
-    """Ahead of need: every station's seeds, the rooms' radios' and what previews asked about get their similar artists
-    from ListenBrainz (a month kept), so nothing is fetched when a queue runs low. Woken when seeds change."""
-    if not AUTOPLAY:
-        return
+    """Ahead of need: every station's seeds, the rooms' radios', what previews asked about and the artists the pages ask
+    kin of (Discover's, an artist's page, a genre's: kin) get their similar artists from ListenBrainz (a month kept), so
+    nothing is fetched when a queue runs low or a page opens. Woken when seeds change. The lists are fetched whatever
+    the music server and with Squatchmix off too, as the pages' kin come from them; only the stations' new artists'
+    records, for Squatchmix to play, wait for it."""
     time.sleep(60)
     while True:
-        if not backend_ma.ON:
+        try:
+            names = ([n for st in station_rows() for n in st["seeds"]] + [n for ses in list(autoplay_sessions.values()) for n in ses["seeds"]] if AUTOPLAY else []) + list(ap_wanted)
+            for n in dict.fromkeys(names):
+                ap_fetch(n)
+            ap_fame_fetch()  # and how famous their kin are
+        except Exception as e:
+            note_error(f"autoplay fetcher: {type(e).__name__}: {e}"[:200])
+        if AUTOPLAY and not backend_ma.ON:
             try:
-                names = [n for st in station_rows() for n in st["seeds"]] + [n for ses in list(autoplay_sessions.values()) for n in ses["seeds"]] + list(ap_wanted)
-                for n in dict.fromkeys(names):
-                    ap_fetch(n)
-                ap_fame_fetch()  # and how famous their kin are
                 for st in station_rows():  # ahead of need: each station's likeliest new artists' records
                     if st["beyond"] and st["seeds"] and not st.get("dig"):
                         ranked, _ = ap_choose(st["seeds"], 0)
@@ -6892,6 +6931,116 @@ def ap_known():
     """known for autoplay.rank: folded name → (your scrobbles, ListenBrainz listeners or None)."""
     heard, mbids, fame = ap_heard(), ap_mbids(), ap_fame()
     return lambda k: (heard.get(k, 0), fame.get(mbids.get(k)) or None)
+
+
+def ap_ties():
+    """Who off the shelves belongs to an artist on them, from the profiles' MusicBrainz ties: {folded name: {"kind",
+    "of"}}: "member" (a band's member: Wilco's Jeff Tweedy), "band" (a band a person on the shelves plays in: Alan
+    Sparhawk's Retribution Gospel Choir) or "related" (a band sharing members with one on the shelves). Such an artist isn't new to the house, and is said to be
+    whose they are rather than "like" someone. Worked out hourly."""
+    def make():
+        with lib_lock:
+            shelf = {k: a["name"] for k, a in library["artists"].items()}
+        out = {}
+        for k, (d, _, _) in list(profiles.items()):
+            if k not in shelf or not d:
+                continue
+            person = ((d.get("mb") or {}).get("type") or "") == "Person"
+            for r in (d.get("mb") or {}).get("rels") or []:
+                n = r.get("name") or ""
+                if r.get("type") == "member of band" and n and key(n) not in shelf:
+                    out.setdefault(autoplay.fold(n), {"kind": "band" if person else "member", "of": shelf[k]})  # Alan Sparhawk's band; Wilco's Jeff Tweedy
+            for n in ap_members(d):
+                if key(n) not in shelf:
+                    out.setdefault(autoplay.fold(n), {"kind": "related", "of": shelf[k]})
+        return out
+    return ap_cached("ties", 3600, make)
+
+
+def ap_faces():
+    """A picture for an artist by folded name: the service's, from the similar lists kept, else a profile's own."""
+    def make():
+        out = {}
+        for k, (d, _, _) in list(profiles.items()):
+            for x in ((d or {}).get("qobuz") or {}).get("similar") or []:
+                if x.get("image") and x.get("name"):
+                    out.setdefault(autoplay.fold(x["name"]), x["image"])
+        for k, (d, _, _) in list(profiles.items()):
+            if d and d.get("name"):
+                ph = pick_photo(d, "thumb")
+                if ph:
+                    out[autoplay.fold(d["name"])] = ph
+        return out
+    return ap_cached("faces", 3600, make)
+
+
+def kin(seeds, n=24, agree=None, cap=0, mine=False, familiar=False):
+    """Artists like these, by the same rules Squatchmix plays by (autoplay.rank): every source the house has on (the
+    service's similar artists, ListenBrainz's, members' other bands), the famous marked down, the house's bans and
+    leans, the closest seeds counting most, and from beyond the shelves only who the seeds agree on (agree: how many
+    must; the house's own setting else, never more than there are seeds). Discover's Beyond your library, a genre's
+    and an artist's own similar artists all come from here, so no page offers someone Squatchmix wouldn't.
+    mine: the shelves' own too (an artist's page lists them after the new). familiar: the famous ones the house
+    passed on or avoided kept (an artist's page says who's alike, known or not); else left out, as Squatchmix does.
+    cap: at most this many put down to the same seed, so one artist in heavy rotation doesn't fill the shelf.
+    Seeds whose ListenBrainz list isn't kept yet are fetched in the background (asked again, they're there).
+    [{name, image, mine, because (the seeds it's like, closest first), sources, heard, tie}]"""
+    seeds = [x for x in dict.fromkeys(seeds) if x]
+    if not seeds:
+        return []
+    want = [x for x in seeds if ap_needs(x)]
+    if want:
+        ap_wanted.extend(want)
+        ap_wake.set()
+    o = ap_opts({"agree": max(1, min(int(agree or settings["autoplay"].get("agree", 2)), len(seeds)))})
+    with db() as c:
+        bans = {kk for kd, kk in c.execute("select kind, k from bans") if kd == "artist"}
+        leans = {kk: (autoplay.MORE if w > 0 else autoplay.LESS) for kd, kk, w in c.execute("select kind, k, way from leans") if kd == "artist"}
+    with lib_lock:
+        shelf = {k: a["name"] for k, a in library["artists"].items()}
+    ranked = autoplay.rank(seeds, ap_lists, shelf, o, bans, leans, ap_history() if o.get("history", True) else {}, ap_hubs(), ap_known())
+    ties, faces, out, per = ap_ties(), ap_faces(), [], Counter()
+    # for one seed (an artist's page), one source alone isn't enough from beyond the shelves: what's truly alike comes in
+    # clusters, so the artist's close kin on the shelves must list them too. ListenBrainz's sessions put Nile Rodgers,
+    # Todd Edwards and Daft Punk first for Panda Bear (one song together), and none of Panda Bear's kin name them.
+    support = None
+    if len(seeds) == 1:
+        support = set()
+        for a in [a for a in ranked if a["mine"] and not a.get("seed")][:15]:
+            for names in (ap_lists(a["name"]) or {}).values():
+                support.update(autoplay.fold(x) for x in names[:autoplay.LIST_DEPTH])
+    tied = 0
+    loose = {match.loose(n): n for n in shelf.values()}  # "Carissa’s Wierd" is the shelves' "Carissa's Wierd"
+    seen = set()
+    for a in ranked:
+        if not a["mine"] and match.loose(a["name"]) in loose:
+            a = dict(a, mine=True, name=loose[match.loose(a["name"])])
+        if a["name"] in seen:
+            continue
+        seen.add(a["name"])
+        if a.get("seed") or (a["mine"] and not mine) or (a.get("left") and not familiar):
+            continue
+        tie = ties.get(autoplay.fold(a["name"]))
+        if support is not None and not a["mine"] and not tie and (a.get("sources") or []) == ["lb"] and autoplay.fold(a["name"]) not in support:
+            continue  # ListenBrainz's alone (its sessions are the noisy source; the service's lists are chosen by hand)
+        if tie and not a["mine"]:
+            tied += 1
+            if tied > 3:
+                continue  # a member's other bands: a few say so; Low's page was half Alan Sparhawk's projects
+        f = autoplay.fold(a["name"])
+        if not familiar and not a["mine"] and leans.get(f) == autoplay.LESS:
+            continue  # Not for me (Beyond your library's): never suggested again; Squatchmix plays them less
+        if f in NOT_ARTISTS or key(a["name"]) in NOT_ARTISTS:
+            continue
+        top = (a.get("why") or [""])[0]
+        if cap and not a["mine"] and per[top] >= cap:
+            continue
+        per[top] += 1
+        out.append({"name": a["name"], "image": faces.get(f, ""), "mine": a["mine"], "because": (a.get("why") or [])[:2],
+                    "sources": a.get("sources") or [], "heard": a.get("heard", 0), "tie": tie})
+        if len(out) >= n:
+            break
+    return out
 
 
 def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=()):

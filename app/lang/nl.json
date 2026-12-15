@@ -1245,5 +1245,21 @@
  "Filed under the wrong artist?": "Bij de verkeerde artiest?",
  "Albums under a name that seem to be someone else's of that name: not in the artist's records on MusicBrainz, and by another of the name there or from years they weren't making records. Their songs aren't played as that artist's. Open one to remove it, or say it's theirs.": "Albums onder een naam die van iemand anders met die naam lijken te zijn: niet bij de platen van de artiest op MusicBrainz, en daar van een ander met die naam of uit jaren dat ze geen platen maakten. Hun nummers worden niet als die van de artiest gedraaid. Open er een om het te verwijderen, of zeg dat het van hen is.",
  "It's theirs": "Het is van hen",
- "Kept as theirs": "Bewaard als van hen"
+ "Kept as theirs": "Bewaard als van hen",
+ "Shares members with {band}": "Deelt leden met {band}",
+ "{name}'s band": "Band van {name}",
+ "heard before": "al eens gehoord",
+ "like {names}": "zoals {names}",
+ "Not for me": "Niets voor mij",
+ "No more {name} in suggestions, and less in Squatchmix: undo it in Settings": "Geen {name} meer in de suggesties, en minder in Squatchmix: ongedaan maken in Instellingen",
+ "{n} new to you": "{n} nieuw voor jou",
+ "{n} in your library": "{n} in je bibliotheek",
+ "#credit": {
+  "one": "vermelding",
+  "other": "vermeldingen"
+ },
+ "Their best-known song": "Hun bekendste nummer",
+ "Photograph": "Foto",
+ "Shelved": "In de kast",
+ "Story {n}": "Verhaal {n}"
 }

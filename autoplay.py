@@ -42,6 +42,8 @@ DEFAULTS = {
     "xmas": "december",  # Christmas music: "never", "december" (only then) or "always"
 }
 SOURCE_WEIGHT = {"lb": 1.0, "qobuz": 0.8, "members": 0.5}
+LIST_DEPTH = 30  # how far down each source's list counts: ListenBrainz gives 100, the service 12–24, so 30 keeps the whole of a
+# service's list and the head of ListenBrainz's (its 100th counted as much as the service's 20th, 2026-12-15)
 LESS, MORE = 0.25, 2.0  # a "less often" artist or song's chance, and a "more often" one's
 EARLY = 45  # seconds: a skip inside this is a judgement on the song
 SKIP_SONG, SKIP_ARTIST = 0.35, 0.85  # a song's chance after one early skip (two: 0.12…), its artist's
@@ -149,7 +151,7 @@ def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=No
         for src, names in lists.items():
             if not opts.get(src, True) or src not in SOURCE_WEIGHT:
                 continue
-            names = [n for n in names if n]
+            names = [n for n in names if n][:LIST_DEPTH]  # a long list's tail is noise: ListenBrainz's 100th for Do Make Say Think was The Decemberists
             for i, n in enumerate(names):
                 k = fold(n)
                 if not k or k in seed_keys or k in bans:
