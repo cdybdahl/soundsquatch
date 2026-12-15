@@ -197,7 +197,7 @@ def run(base, house, port):
                             wrong += [f"{look}, {size}, Now Playing ({tab}): too wide: {x}" for x in b.js(TOO_WIDE % 'document.querySelector("#np")') or []]
                         b.js("document.querySelector('#np .np-tabs button[data-v=next]').click()")
                         time.sleep(2)
-                        sheets = {"Playing through": "document.querySelector('#np .np-q').click()", "each room's volume": "volEachSheet()",
+                        sheets = {"Playing through": "document.querySelector('#np .np-q').click()", "each room's volume (rooms played together only)": "volEachSheet()",
                                   "a song's menu": "document.querySelector('#np .nx-more').click()"}  # only sheets that change nothing by opening
                         for what, opener in sheets.items():
                             b.js(f"try {{ {opener} }} catch (e) {{}}")
