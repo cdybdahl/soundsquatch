@@ -7218,6 +7218,7 @@ def autoplay_fetcher():
                 ap_resolve_wanted.popleft()
             ap_fame_fetch()  # and how famous their kin are
             ap_fame_wanted.clear()
+            ap_alias_names()  # a person's other names (Papa M's Pajo), one a round
         except Exception as e:
             note_error(f"autoplay fetcher: {type(e).__name__}: {e}"[:200])
         if AUTOPLAY and not backend_ma.ON:
@@ -7451,8 +7452,32 @@ def ap_ties():
             for n in ap_members(d):
                 if key(n) not in shelf:
                     out.setdefault(autoplay.fold(n), {"kind": "related", "of": shelf[k]})
+            # one person's other names: Papa M is David Pajo, who also records as Pajo (a simulated Post-Rock took Pajo for
+            # a discovery "like Papa M", 2026-12-15). The person's names, asked of MusicBrainz once (ap_alias_names)
+            for r in (d.get("mb") or {}).get("rels") or []:
+                if r.get("type") == "is person" and r.get("mbid"):
+                    for n in [r.get("name") or ""] + (kv_get("aliases:" + r["mbid"]) or []):
+                        if n and key(n) not in shelf:
+                            out.setdefault(autoplay.fold(n), {"kind": "alias", "of": shelf[k]})
         return out
     return ap_cached("ties", 3600, make)
+
+
+def ap_alias_names(wait=False):
+    """For each artist on the shelves that is a person's name for their work (MusicBrainz's "is person"), the person's
+    other names, asked once (kv aliases:<the person's id>). The fetcher asks ahead of need; wait: now, every one."""
+    with lib_lock:
+        shelf = set(library["artists"])
+    todo = []
+    for k, (d, _, _) in list(profiles.items()):
+        if k in shelf and d:
+            todo += [r["mbid"] for r in (d.get("mb") or {}).get("rels") or [] if r.get("type") == "is person" and r.get("mbid") and kv_get("aliases:" + r["mbid"]) is None]
+    for m in dict.fromkeys(todo):
+        a = mb_get(f"artist/{m}", inc="artist-rels")
+        kv_set("aliases:" + m, [r["artist"]["name"] for r in a.get("relations") or [] if r.get("type") == "is person" and r.get("artist", {}).get("name")])
+        ap_cache.pop("ties", None)
+        if not wait:
+            break  # one a round, gently
 
 
 def ap_faces():
@@ -7584,7 +7609,11 @@ def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=(), now=None):
         shelf = {k: a["name"] for k, a in library["artists"].items()}
     ranked = autoplay.rank(seeds, ap_lists, shelf, o, {kk for kd, kk in bans if kd == "artist"},
                            {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs(), ap_known(), focus, wide=True)
-    mbids, fame = ap_mbids(), ap_fame()
+    mbids, fame, ties = ap_mbids(), ap_fame(), ap_ties()
+    for a in ranked:
+        t = ties.get(autoplay.fold(a["name"])) if not a["mine"] else None
+        if t:  # whose they are, said; and no discovery
+            a["tie"] = {"member": f"of {t['of']}", "band": f"{t['of']}'s band", "alias": f"{t['of']} under another name"}.get(t["kind"], f"shares members with {t['of']}")
     for a in ranked:  # from beyond, only who's known by id (ap_service_songs): the rest can't be played, so aren't offered
         if not a["mine"] and not a.get("left") and autoplay.fold(a["name"]) not in mbids:
             a["left"] = "unknown"

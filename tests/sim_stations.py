@@ -61,6 +61,8 @@ def simulate(station, days, hours, room, seed, seeds_only=None):
     heard0 = {fold(k) for k, n in ss.ap_heard().items() if n}  # your scrobbles (the scrobble server's chart) and the house's year
     titles_of = ss.ap_titles
     ss.ap_titles = lambda mbid, wait=False: titles_of(mbid, wait=True)  # as the house's fetcher has them, ahead of need
+    if hasattr(ss, "ap_alias_names"):
+        ss.ap_alias_names(wait=True)  # people's other names, as the fetcher has them
     shelf = {k: a["name"] for k, a in ss.library["artists"].items()}
 
     def choose(seeds, n, upcoming, focus):
@@ -155,7 +157,7 @@ def report(d, quiet=False):
         new = 0
         for s in n["songs"]:
             a = who(s["artist"])
-            fresh = a not in shelf and a not in heard0
+            fresh = a not in shelf and a not in heard0 and not (s.get("why") or "").startswith("Kin:")  # one of the house's own under another name isn't a find
             if fresh and a not in found:
                 found[a] = n["night"]; new += 1
             plays.append((n["night"], a, fresh, s))

@@ -66,6 +66,17 @@ class Kin(unittest.TestCase):
         ss.lean({"kind": "artist", "artist": "Woodbine", "way": "less"})
         self.assertNotIn("Woodbine", {x["name"] for x in ss.kin(["Low"], 24, agree=1)})
 
+    def test_a_persons_other_name_is_theirs(self):  # Pajo came as a discovery "like Papa M" (David Pajo both), 2026-12-15
+        ss.profiles["papa m"] = ({"name": "Papa M", "mb": {"type": "Person", "rels": [{"type": "is person", "dir": "backward", "name": "David Pajo", "mbid": "pajo-id"}]}}, 0, 1)
+        with ss.lib_lock:
+            ss.library["artists"]["papa m"] = {"name": "Papa M"}
+        ss.kv_set("aliases:pajo-id", ["Papa M", "Pajo", "Aerial M"])
+        ss.ap_cache.pop("ties", None)
+        ties = self.saved["ap_ties"]()
+        self.assertEqual(ties.get("pajo"), {"kind": "alias", "of": "Papa M"})
+        self.assertEqual(ties.get("aerial m"), {"kind": "alias", "of": "Papa M"})
+        self.assertNotIn("papa m", ties)  # on the shelves: themselves
+
 
 if __name__ == "__main__":
     unittest.main()
