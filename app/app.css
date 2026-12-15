@@ -2072,3 +2072,13 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .lean-row > span:first-child { display: inline-flex; align-items: center; gap: 6px; min-width: 118px; font: 500 14px var(--sans); color: var(--dim); }
 .lean-pills { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .lean-pills .pill { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Needs fixing: names in full (they differ by a letter's case or an apostrophe), buttons beside them that wrap below on a phone */
+.fixes > .plan-note { padding: 0 var(--gut); }
+.fixes .hrow.fix { flex-wrap: wrap; align-items: flex-start; }
+.fixes .hrow.fix .hw { flex: 1 1 240px; }
+.fixes .hrow.fix .hw b, .fixes .hrow.fix .hw em { white-space: normal; }
+.fixes .hrow.fix .hw em + b { margin-top: 8px; }
+.fixes .hrow.fix .gone-acts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+.fixes .pill { text-transform: none; letter-spacing: .01em; font-size: 13px; height: auto; min-height: 36px; padding: 6px 14px; white-space: normal; text-align: left; }
+.fixes .hrow.fix .ho { white-space: normal; }

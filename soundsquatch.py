@@ -1194,6 +1194,296 @@ def track_title_edit(req):
     return {"ok": True, "title": new, "written": written, "problems": problems[:5]}
 
 
+# ───────────────────────── an album's details put right in its files ─────────────────────────
+# The house's rule: bad names and years are fixed in the files (the data), never matched around in the app. An album's
+# title, artist, year and disc number are written to every file of it (one copy: its other copies are albums of their
+# own), each file's earlier values kept in the edit's log so it can be put back, and what the house keeps under the
+# album's name (its genres, credits, review, heart and stars, songs' hearts, the squatch's find) moved to the new one.
+# Lyrion looks again. Streamed albums have no files: their names are their service's.
+ALBUM_FIELDS = {"album": "album", "artist": "albumartist", "year": "date", "disc": "discnumber"}
+DISC_MARK = re.compile(r"\s*[-,:]?\s*[(\[]?\s*\b(?:cd|dis[ck])\s*(\d{1,2})\s*[)\]]?\s*$", re.I)  # "The Wall - Disc 2", "White Album] CD2", "(disc 2)"
+
+
+def album_files(album_id):
+    """The music files of this one copy of an album: [(path, its artist tag)], those in the music folders only."""
+    rows = rpc("", "titles", "0", "500", f"album_id:{int(album_id)}", "tags:ua").get("titles_loop") or []
+    out = []
+    for t in rows:
+        f = file_path(t.get("url") or "")
+        if f and placed(f)[0] and os.path.isfile(f):
+            out.append((f, t.get("artist") or ""))
+    return out
+
+
+def album_moves(old, new):
+    """What the house keeps under an album's key, moved to another (where the new one holds something already, as for
+    the discs of one album made one, what's there stays). Returns rows moved."""
+    if old == new:
+        return 0
+    n = 0
+    with db_lock, db() as c:
+        for table in ("album_genres", "credits", "albums", "found"):
+            n += c.execute(f"update or ignore {table} set k = ? where k = ?", (new, old)).rowcount
+        n += c.execute("update or ignore marks set k = ? where kind = 'album' and k = ?", (new, old)).rowcount
+        for (k,) in c.execute("select k from marks where kind = 'track' and k like ?", (old + "|%",)).fetchall():
+            n += c.execute("update or ignore marks set k = ? where kind = 'track' and k = ?", (new + k[len(old):], k)).rowcount
+    return n
+
+
+def album_plan(a, fields):
+    """For one album and the details asked: each file's changes {path: {tag: [now, new]}}, read from the files."""
+    want = {}
+    for k, v in (fields or {}).items():
+        v = re.sub(r"\s+", " ", str(v if v is not None else "")).strip()[:300]
+        if k not in ALBUM_FIELDS or (not v and k in ("album", "artist")):
+            continue
+        if k == "year" and v and not re.fullmatch(r"\d{4}", v):
+            raise ValueError("a year is four digits")
+        if k == "disc" and v and not re.fullmatch(r"\d{1,2}(/\d{1,2})?", v):
+            raise ValueError("a disc is a number, or one of so many (2/3)")
+        want[k] = v
+    plan = {}
+    for f, tagged in album_files(a[0]):
+        ch = {}
+        for k, v in want.items():
+            tag = ALBUM_FIELDS[k]
+            now = file_tag(f, tag)
+            if now != v:
+                ch[tag] = [now, v]
+            if k == "artist":  # the song's own artist too, where it's the album's (a guest's song keeps its own)
+                own = file_tag(f, "artist")
+                if own != v and (not own or match.loose(own) == match.loose(a[2]) or match.loose(own) == match.loose(file_tag(f, "albumartist") or a[2])):
+                    ch["artist"] = [own, v]
+        if ch:
+            plan[f] = ch
+    return want, plan
+
+
+def album_edit(req):
+    """Details put right in an album's files, or several albums' at once (edits: [{id, fields}], one log entry: the discs
+    of a set made one album). dry: what would change, nothing written. undo: an earlier edit (by its time) put back."""
+    if req.get("undo"):
+        return album_edit_undo(req.get("undo"))
+    edits = req.get("edits") or [{"id": req.get("id"), "fields": req.get("fields") or {}}]
+    out, entry = [], {"at": time.time(), "label": str(req.get("label") or "")[:200], "files": {}, "keys": []}
+    if not req.get("dry") and not settings["features"]["write_files"]:
+        return {"error": "Changing music files is switched off (Settings, Features)"}
+    for e in edits[:60]:
+        a = album_row(int(e.get("id") or 0))
+        if not a:
+            return {"error": "no such album"}
+        try:
+            want, plan = album_plan(a, e.get("fields"))
+        except ValueError as x:
+            return {"error": str(x)}
+        if not plan and not album_files(a[0]):
+            return {"error": f"{a[1]} is streamed: its details are its service's"}
+        out.append({"id": a[0], "artist": a[2], "album": a[1], "files": len(plan), "changes": {os.path.basename(f): c for f, c in list(plan.items())[:3]}})
+        if req.get("dry") or not plan:
+            continue
+        for f, ch in plan.items():
+            for tag, (now, new) in ch.items():
+                try:  # a file that won't be written is said, and the rest go on (each written one in the log, to put back)
+                    with db_lock, db() as c:
+                        c.execute("insert or ignore into tag_edits values (?,?,?,?)", (f, tag, json.dumps(now), time.time()))
+                    file_tag(f, tag, new)
+                    entry["files"].setdefault(f, {})[tag] = now
+                except Exception as x:
+                    entry.setdefault("problems", []).append(f"{os.path.basename(f)}: {type(x).__name__}: {x}"[:160])
+        old_key, new_key = copies(a[2], a[1]), copies(want.get("artist") or a[2], want.get("album") or a[1])
+        album_moves(old_key, new_key)
+        entry["keys"].append([old_key, new_key])
+        with db_lock, db() as c:
+            c.execute("delete from tracks where id = ?", (a[0],))
+    if req.get("dry"):
+        return {"dry": True, "albums": out}
+    if entry["files"]:
+        log = (kv_get("album-edits", []) or [])[-99:]
+        log.append(entry)
+        kv_set("album-edits", log)
+        rpc("", "rescan")
+    return {"ok": True, "albums": out, "written": len(entry["files"]), "at": entry["at"] if entry["files"] else None, "problems": (entry.get("problems") or [])[:5]}
+
+
+def album_edit_undo(at):
+    """An edit put back: each file's earlier values written again, the album's keeps moved back."""
+    log = kv_get("album-edits", []) or []
+    entry = next((x for x in log if abs(x["at"] - float(at or 0)) < 0.001), None)
+    if not entry:
+        return {"error": "no such edit"}
+    if not settings["features"]["write_files"]:
+        return {"error": "Changing music files is switched off (Settings, Features)"}
+    problems = []
+    for f, tags in entry["files"].items():
+        for tag, old in tags.items():
+            try:
+                file_tag(f, tag, old) if old else file_tag_clear(f, tag)
+            except Exception as e:
+                problems.append(f"{os.path.basename(f)}: {type(e).__name__}"[:120])
+    for old_key, new_key in entry["keys"]:
+        album_moves(new_key, old_key)
+    kv_set("album-edits", [x for x in log if x is not entry])
+    rpc("", "rescan")
+    return {"ok": True, "problems": problems[:5]}
+
+
+def file_tag_clear(path, field):
+    import mutagen
+    f = mutagen.File(path, easy=True)
+    if f is not None and f.tags is not None and field in f.tags:
+        del f[field]
+        f.save()
+
+
+def album_edits_list():
+    return [{"at": x["at"], "label": x.get("label") or "", "files": len(x["files"])} for x in reversed(kv_get("album-edits", []) or [])][:30]
+
+
+# ───────────────────────── needs fixing: what's wrong in the library's data, for the house to put right ─────────────────────────
+PLACEHOLDER = re.compile(r"^(unknown( album| artist)?( \(.*\))?|no album|untitled|misc|music|various)$", re.I)
+
+
+def title_year(title):
+    """A year a title states as a date ("1998-10-10 Schubas", "05/10/97", "Night 1-2/15/08", "(5/7/2007 …)"), else 0."""
+    m = re.search(r"\b(19[5-9]\d|20[0-4]\d)-\d\d-\d\d\b", title) or re.search(r"\b\d{1,2}/\d{1,2}/((?:19|20)\d\d)\b", title)
+    if m:
+        return int(m.group(1))
+    m = re.search(r"\b\d{1,2}/\d{1,2}/(\d\d)\b", title)
+    if m:
+        y = int(m.group(1))
+        return 2000 + y if y <= int(time.strftime("%y")) else 1900 + y
+    return 0
+
+
+def fixes():
+    """What's wrong in the library's data, each with the fix it needs: artists spelled two ways, albums in pieces (a disc
+    each), albums with no year or copies whose years disagree, no cover, placeholder names. The house picks each fix;
+    the app guesses nothing. Your own files only can be changed; a streamed album's names are its service's."""
+    with lib_lock:
+        shelves = list(library["albums"])
+    # every copy, its other versions too: each is files with tags of their own (the discs of a set were filed as one
+    # album's versions, their titles alike but for the disc, and hid from the list)
+    albums, seen = [], set()
+    for a in shelves:
+        for r in [a] + [album_row(v[0]) for v in (a[10] if len(a) > 10 and a[10] else [])]:
+            if r and r[0] not in seen:
+                seen.add(r[0])
+                albums.append(r)
+    local = lambda a: a[9] in ("local",)
+    row = lambda a: {"id": a[0], "artist": a[2], "album": a[1], "year": a[3], "local": local(a), "source": a[9], "art": a[4]}
+    out = {}
+    # artists spelled two ways: the same name but for case, punctuation or a symbol ("June Of '44", "Spiritualized®")
+    spell = {}
+    for a in albums:
+        if key(a[2]) in NOT_ARTISTS:
+            continue
+        spell.setdefault(match.loose(a[2]), {}).setdefault(a[2], []).append(a)
+    out["spelled"] = []
+    for _, names in spell.items():
+        if len(names) > 1:
+            out["spelled"].append({"names": [{"name": n, "albums": [row(a) for a in xs]} for n, xs in sorted(names.items(), key=lambda x: -len(x[1]))]})
+    # albums in pieces: a title that ends with its disc ("The Wall - Disc 2"); the pieces of one, together
+    pieces = {}
+    for a in albums:
+        m = DISC_MARK.search(a[1] or "")
+        if m and local(a):
+            base = a[1][:m.start()].strip(" -,:([")
+            pieces.setdefault((match.loose(a[2]), match.loose(base)), {"artist": a[2], "title": base, "discs": []})["discs"].append(dict(row(a), disc=int(m.group(1))))
+    out["pieces"] = sorted(([dict(v, discs=sorted(v["discs"], key=lambda d: d["disc"])) for v in pieces.values()]), key=lambda v: (v["artist"].lower(), v["title"].lower()))
+    # no year in the files: MusicBrainz's, or the date the title states, offered
+    def mb_year(a):  # MusicBrainz's year for the record, from the artist's profile (as the library's firsts)
+        try:
+            g, _ = rg_of(a, tags=False)
+        except Exception:
+            return 0
+        return int(g["date"][:4]) if g and str(g.get("date") or "")[:4].isdigit() else 0
+    out["noyear"] = [dict(row(a), mb=mb_year(a), titled=title_year(a[1] or "")) for a in albums if not a[3] and local(a)]
+    # copies of one record whose years disagree (a reissue tagged with its own year beside the original's)
+    same = {}
+    for a in albums:
+        same.setdefault((match.loose(a[2]), match.loose(a[1])), []).append(a)
+    out["years"] = [{"copies": [row(a) for a in xs]} for xs in same.values() if len(xs) > 1 and len({a[3] for a in xs if a[3]}) > 1 and
+                    max(a[3] for a in xs if a[3]) - min(a[3] for a in xs if a[3]) > 1 and any(local(a) for a in xs)]
+    out["nocover"] = [row(a) for a in albums if not a[4]]
+    out["placeholder"] = [row(a) for a in albums if PLACEHOLDER.match((a[2] or "").strip()) or PLACEHOLDER.match((a[1] or "").strip())]
+    with db() as c:
+        imported = c.execute("select count(*) from album_genres where source = 'imported'").fetchone()[0]
+    out["genres"] = dict(kv_get("regenre", {}) or {}, imported=imported, busy=regenre_state["busy"])
+    out["genres"].pop("diffs", None)
+    out["edits"] = album_edits_list()
+    out["writes"] = bool(settings["features"]["write_files"])
+    return out
+
+
+# the genres imported once from the Deepvalley Times' file (2026-11), never looked at again: the Beatles were Classical.
+# Looked again at MusicBrainz (genres_for, as every other album's are), the changes listed for the house, then used;
+# the imported ones kept so they can be put back. Genres set by hand are never touched.
+regenre_state = {"busy": False}
+
+
+def regenre(req):
+    what = req.get("what")
+    st = kv_get("regenre", {}) or {}
+    if what == "look":
+        if regenre_state["busy"]:
+            return {"busy": True}
+        regenre_state["busy"] = True
+
+        def run():
+            try:
+                with db() as c:
+                    old = {k: json.loads(g) for k, g in c.execute("select k, genres from album_genres where source = 'imported'")}
+                with lib_lock:
+                    albums = [a for a in library["albums"] if copies(a[2], a[1]) in old]
+                diffs, done = [], 0
+                kv_set("regenre", {"at": time.time(), "total": len(albums), "done": 0, "changes": 0, "looked": False})
+                for a in sorted(albums, key=lambda a: not rg_of(a)[1]):
+                    try:
+                        g, source = genres_for(a)
+                    except Exception:
+                        g, source = [], "none"
+                    k = copies(a[2], a[1])
+                    if g and sorted(g) != sorted(old[k]):
+                        diffs.append([k, a[2], a[1], old[k], g, source])
+                    done += 1
+                    if done % 25 == 0:
+                        kv_set("regenre", {"at": time.time(), "total": len(albums), "done": done, "changes": len(diffs), "looked": False, "diffs": diffs})
+                kv_set("regenre", {"at": time.time(), "total": len(albums), "done": done, "changes": len(diffs), "looked": True, "diffs": diffs})
+            except Exception as e:
+                note_error(f"genres again: {type(e).__name__}: {e}"[:200])
+            finally:
+                regenre_state["busy"] = False
+        threading.Thread(target=run, name="regenre", daemon=True).start()
+        return {"ok": True}
+    if what == "list":
+        return {"diffs": (st.get("diffs") or [])[:int(req.get("n") or 2000)], "state": {k: v for k, v in st.items() if k != "diffs"}}
+    if what == "use":
+        diffs = st.get("diffs") or []
+        if not st.get("looked") or not diffs:
+            return {"error": "nothing looked at yet"}
+        kept = kv_get("regenre-old", {}) or {}
+        with db_lock, db() as c:
+            for k, artist, title, old, new, source in diffs:
+                if c.execute("select source from album_genres where k = ?", (k,)).fetchone() == ("imported",):
+                    kept.setdefault(k, old)
+                    c.execute("update album_genres set genres = ?, source = ?, fetched = ? where k = ?", (json.dumps(new), source, time.time(), k))
+            c.execute("update album_genres set source = 'album', fetched = ? where source = 'imported'", (time.time(),))  # the rest agreed
+        kv_set("regenre-old", kept)
+        kv_set("regenre", {"at": time.time(), "used": len(diffs), "looked": False})
+        payload["version"] += 1
+        threading.Thread(target=lambda: load_library(force=True), daemon=True).start()
+        return {"ok": True, "used": len(diffs)}
+    if what == "undo":
+        kept = kv_get("regenre-old", {}) or {}
+        with db_lock, db() as c:
+            for k, g in kept.items():
+                c.execute("update album_genres set genres = ?, source = 'imported' where k = ?", (json.dumps(g), k))
+        kv_set("regenre-old", {})
+        threading.Thread(target=lambda: load_library(force=True), daemon=True).start()
+        return {"ok": True, "back": len(kept)}
+    return {"error": "look, list, use or undo"}
+
+
 # ───────────────────────── an album's cover, replaced ─────────────────────────
 def get_json(url, timeout=12):
     with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=timeout) as r:
@@ -2033,7 +2323,7 @@ def library_payload():
 
 
 # ───────────────────────── the profile ─────────────────────────
-MB_WHY = {"refresh_rgs_loop": "release dates refreshed", "live_years": "live albums' years", "crawler": "artist profiles", "credits_loop": "album credits", "lifedates_loop": "life dates", "genres_loop": "genres",
+MB_WHY = {"regenre": "genres looked at again", "refresh_rgs_loop": "release dates refreshed", "live_years": "live albums' years", "crawler": "artist profiles", "credits_loop": "album credits", "lifedates_loop": "life dates", "genres_loop": "genres",
           "vet_kept_similar": "vetting kindred spirits", "trail": "a person's trail", "label_page_of": "label pages", "mb_search": "search",
           "person": "person pages", "build": "artist pages opened", "credits_for": "album credits", "connections": "connections"}
 
@@ -2100,7 +2390,7 @@ def mb_summary(days=7):
 # MetaBrainz (Nicolás, 2026-11-30): their API is overloaded and answers many with a global 503; not a block on us.
 # Asked to keep at it: a background pass asks again every few seconds until it is answered; a page someone has
 # opened asks a few times, then says MusicBrainz isn't answering rather than keep them waiting. One a second, always.
-MB_BACKGROUND = ("crawler", "credits", "vetting", "autoplay_fetcher")
+MB_BACKGROUND = ("crawler", "credits", "vetting", "autoplay_fetcher", "regenre")
 MB_PAGE_TRIES = 4
 
 # The features that lean on MusicBrainz anew (label pages, a person's bands and trail, people and labels in search,
@@ -9508,6 +9798,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(sound_suspects())
             if url.path == "/api/misfiled":
                 return self.reply(misfiled())
+            if url.path == "/api/fixes":
+                return self.reply(fixes())
             if url.path == "/api/autoplay":  # its marks (less often, more often) and why each song the radio added came
                 return self.reply({"leans": leans_list(), "why": kv_get("autoplay_why", {}) or {}, "on": AUTOPLAY and not backend_ma.ON})
             if url.path == "/api/archive/favorites":
@@ -9564,7 +9856,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:

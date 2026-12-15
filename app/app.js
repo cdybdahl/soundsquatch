@@ -2325,7 +2325,7 @@ VIEWS.albums = function (el) {
   const countText = (digCount("albums") ? T("{n} of {all}", { n: list.length.toLocaleString(LOCALE), all: nn(all.length, "album") })
     : nn(own, "album") + (nv || nl ? " + " + [nv ? nv.toLocaleString(LOCALE) + " " + T("vinyl") : "", nl ? nl.toLocaleString(LOCALE) + " " + T("live") : ""].filter(Boolean).join(", ") : ""))
     + (A.view ? " &middot; " + viewChip() : "");
-  el.innerHTML = `${pageBar(T("Albums"), [T("The library"), countText], `<a class="chip-link" href="#/removed">${T("Recently removed")}</a><span class="gone-link">${goneLink()}</span>`)}
+  el.innerHTML = `${pageBar(T("Albums"), [T("The library"), countText], `<a class="chip-link" href="#/removed">${T("Recently removed")}</a><a class="chip-link" href="#/fixes">${T("Needs fixing")}</a><span class="gone-link">${goneLink()}</span>`)}
     ${digBar("albums", sort, "sortAlbums", [list.length, "album"])}
     ${!list.length ? `<p class="dim center">${T("None of the records are all of those.")}</p>` : sort === "artist" ? azShelves(list, a => albumCard(a)) : `<div class="grid">${list.map(a => albumCard(a)).join("")}</div>`}`;
 };
@@ -2790,6 +2790,80 @@ VIEWS.removed = function (el) {
   }).catch(() => { $(".hist", el).innerHTML = `<p class="dim center">${T("The server didn't answer.")}</p>`; });
 };
 
+/* ───────────────────────── needs fixing ─────────────────────────
+   What's wrong in the library's own data, each with the fix it needs, picked by the house and written to the files
+   (the house's rule: fix the data, not the logic; the app guesses nothing): artists spelled two ways, albums in pieces,
+   missing or disagreeing years, no cover, placeholder names, the genres of the old import. Every change to files can
+   be put back from Recent edits. Streamed albums' names are their service's: listed, not changed. */
+function albumEditFlow(edits, label) {
+  return api("/api/album-edit", { edits, dry: true, label }).then(r => {
+    if (r.error) return toast(r.error);
+    const files = r.albums.reduce((n, x) => n + x.files, 0);
+    if (!files) return toast(T("Nothing to change: the files say so already"));
+    return ask({ kicker: T("Your files"), title: esc(label), note: T("{n} files will be changed, and Lyrion will look again. Each change can be put back from Needs fixing.", { n: files }), ok: T("Change them") })
+      .then(ok => ok && api("/api/album-edit", { edits, label }).then(r2 => {
+        if (r2.error) return toast(r2.error);
+        toast(T("{n} files changed: Lyrion is looking again", { n: r2.written }));
+        if (current && current.kind === "fixes") VIEWS.fixes(current.el);
+      }));
+  }).catch(() => toast(T("The server didn't take it")));
+}
+function albumEditSheet(id) {
+  const a = A.byId.get(+id); if (!a) return;
+  ask({ kicker: T("Edit details"), title: esc(a[1]), note: T("Written to this album's files. Disc: its number, or one of so many (1/2)."),
+    fields: [{ label: T("Title"), value: a[1], max: 200 }, { label: T("Artist"), value: a[2], max: 200 }, { label: T("Year"), value: a[3] ? String(a[3]) : "", max: 4 }, { label: T("Disc"), value: "", placeholder: "1/2", max: 5 }], ok: T("Next") })
+    .then(v => {
+      if (!v) return;
+      const f = {};
+      if (v[0] !== a[1]) f.album = v[0];
+      if (v[1] && v[1] !== a[2]) f.artist = v[1];
+      if (v[2] !== (a[3] ? String(a[3]) : "")) f.year = v[2];
+      if (v[3]) f.disc = v[3];
+      if (!Object.keys(f).length) return;
+      albumEditFlow([{ id: a[0], fields: f }], `${a[2]} — ${a[1]}`);
+    });
+}
+VIEWS.fixes = function (el) {
+  el.innerHTML = `${pageBar(T("Needs fixing"), [T("Shit's broken, and the squatch knows where"), T("fixed in your files, each change can be put back")], "", true)}<div class="fixes">${gathering("small", T("The squatch is going through the shelves"))}</div>`;
+  api("/api/fixes").then(r => {
+    if (!el.isConnected) return;
+    A.fixes = r;
+    const box = $(".fixes", el), alb = x => `<a href="${albumHref(x.id)}"><b>${esc(x.album)}</b></a><em>${esc(x.artist)}${x.year ? " &middot; " + x.year : ""}${x.local ? "" : " &middot; " + T("streamed")}</em>`;
+    const btn = (act, v, words, ghost) => `<button class="pill ${ghost ? "ghost" : ""}" data-act="${act}" data-v="${esc(typeof v === "string" ? v : JSON.stringify(v))}">${words}</button>`;
+    const sec = (kicker, title, note, rows, more) => rows.length ? section(kicker, title, `${note ? `<p class="plan-note">${note}</p>` : ""}<div class="hist">${rows.join("")}</div>${more || ""}`) : "";
+    const parts = [];
+    if (!r.writes) parts.push(`<p class="plan-note">${T("Changing music files is switched off (Settings, Features): the fixes below can't be written until it's on.")}</p>`);
+    parts.push(sec(T("One artist, two names"), T("Spelled two ways"), T("The same artist under names that differ by case, punctuation or a symbol. Choose the one to keep: your files with the others are changed to it. A streamed album keeps its service's spelling."),
+      r.spelled.map(g => `<div class="hrow fix"><span class="hw">${g.names.map(n => `<b>${esc(n.name)}</b><em>${nn(n.albums.length, "album")}${n.albums.every(x => !x.local) ? " &middot; " + T("streamed") : ""}</em>`).join("")}</span>
+        <span class="gone-acts">${g.names.map((n, i) => { const others = g.names.filter((_, j) => j !== i).reduce((xs, o) => xs.concat(o.albums.filter(x => x.local)), []); return others.length ? btn("fixSpell", { name: n.name, ids: others.map(x => x.id) }, T("Use “{name}”", { name: esc(n.name) })) : ""; }).join("")}</span></div>`)));
+    parts.push(sec(T("One album, a disc each"), T("In pieces"), T("Albums whose discs are filed as albums of their own (the disc in the title). Made one: the title without the disc, and each disc's number in its files."),
+      r.pieces.map(p => `<div class="hrow fix"><span class="hw"><b>${esc(p.title)}</b><em>${esc(p.artist)} &middot; ${p.discs.map(d => T("disc {n}", { n: d.disc })).join(", ")}</em></span>
+        <span class="gone-acts">${btn("fixPieces", p, T("Make it one album"))}</span></div>`)));
+    parts.push(sec(T("When was it"), T("No year"), T("Albums whose files carry no year. MusicBrainz's, or the date in the title, written in when you choose it."),
+      r.noyear.map(x => `<div class="hrow fix"><span class="hw">${alb(x)}</span><span class="gone-acts">${x.titled ? btn("fixYear", { id: x.id, year: x.titled }, T("{year}, as the title says", { year: x.titled })) : ""}${x.mb && x.mb !== x.titled ? btn("fixYear", { id: x.id, year: x.mb }, T("{year}, MusicBrainz's", { year: x.mb })) : ""}${btn("albumEdit", String(x.id), T("Edit…"), true)}</span></div>`)));
+    parts.push(sec(T("Two years for one record"), T("Years that disagree"), T("Copies of one record with years far apart (a reissue tagged with its own year). Your files' year can be set to another copy's."),
+      r.years.map(g => { const ys = [...new Set(g.copies.map(x => x.year).filter(Boolean))].sort(); return `<div class="hrow fix"><span class="hw">${g.copies.map(alb).join("")}</span>
+        <span class="gone-acts">${ys.map(y => { const ids = g.copies.filter(x => x.local && x.year !== y).map(x => x.id); return ids.length ? btn("fixYears", { ids, year: y }, T("All {year}", { year: y })) : ""; }).join("")}</span></div>`; })));
+    parts.push(sec(T("Names that aren't names"), T("Placeholders"), T("Artists or titles left as a placeholder (Unknown, No Album, music)."),
+      r.placeholder.map(x => `<div class="hrow fix"><span class="hw">${alb(x)}</span><span class="gone-acts">${x.local ? btn("albumEdit", String(x.id), T("Edit…"), true) : ""}</span></div>`)));
+    parts.push(sec(T("Nothing to look at"), T("No cover"), T("Each can be given one from its own page (its menu, Change the cover)."),
+      r.nocover.slice(0, 60).map(x => `<div class="hrow fix"><span class="hw">${alb(x)}</span></div>`), r.nocover.length > 60 ? `<p class="dim">${T("and {n} more", { n: r.nocover.length - 60 })}</p>` : ""));
+    const g = r.genres || {};
+    if (g.imported || g.busy || g.looked || g.used) parts.push(section(T("From the old Deepvalley Times file"), T("Genres to look at again"), `<div class="regenre">${regenreHtml(g)}</div>`));
+    parts.push(sec(T("What you changed"), T("Recent edits"), "", (r.edits || []).map(x => `<div class="hrow fix"><span class="ht">${new Date(x.at * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" })}</span><span class="hw"><b>${esc(x.label)}</b><em>${nn(x.files, "file")}</em></span><span class="gone-acts">${btn("fixUndo", String(x.at), T("Put back"), true)}</span></div>`)));
+    parts.push(`<p class="plan-note">${T("Also: albums that look filed under the wrong artist are in Settings, House; albums the service dropped are on the Gone list.")}</p>`);
+    box.innerHTML = parts.join("") || `<p class="dim center">${T("Nothing's broken. Suspicious.")}</p>`;
+    if (g.busy) setTimeout(() => { if (el.isConnected && current && current.el === el) VIEWS.fixes(el); }, 8000);
+  }).catch(() => { const b = $(".fixes", el); if (b) b.innerHTML = `<p class="dim center">${T("The server didn't answer.")}</p>`; });
+};
+function regenreHtml(g) {
+  if (g.busy) return `<p class="plan-note">${T("Looking at MusicBrainz: {done} of {total}…", { done: g.done || 0, total: g.total || "…" })}</p>`;
+  if (g.looked) return `<p class="plan-note">${T("{n} albums would change; the rest agree.", { n: g.changes || 0 })}</p><div class="regenre-list"></div>
+    <div class="acts"><button class="btn" data-act="regenre" data-v="use">${T("Use MusicBrainz's")}</button><button class="btn ghost" data-act="regenreList">${T("See the changes")}</button></div>`;
+  if (g.used) return `<p class="plan-note">${T("{n} albums' genres changed to MusicBrainz's.", { n: g.used })}</p><div class="acts"><button class="btn ghost" data-act="regenre" data-v="undo">${T("Put the old ones back")}</button></div>`;
+  return `<p class="plan-note">${T("{n} albums' genres came once from the Deepvalley Times' file and were never looked at again (the Beatles were Classical). Genres you set yourself are left alone.", { n: g.imported })}</p>
+    <div class="acts"><button class="btn" data-act="regenre" data-v="look">${T("Look again at MusicBrainz")}</button></div>`;
+}
 /* ───────────────────────── settings ─────────────────────────
    The house's (saved on the server, for every screen): connections, features, Discover's sections. This device's own
    (saved here only): the room it starts in, its text size, its lighter drawing, its motion. */
@@ -3486,7 +3560,8 @@ function moreOfSheet(ctx) {
   const c = ctxOf(ctx), id = c.id, a = A.byId.get(id) || [], row = (act, v, ic, words, cls) => `<button class="btn ghost ${cls || ""}" data-act="${act}" data-v="${esc(String(v))}">${icon(ic)} ${words}</button>`;
   openSheet(`<div><div class="kicker">${esc(c.artist)}</div><h3>${esc(c.title)}</h3><div class="acts col">
     <span class="more-share"></span>${isMA() ? "" : row("lmInfo", "album:" + id, "apps", T("More from Lyrion"))}
-    ${row("genreEdit", id, "tag", (a[8] || []).length ? T("Edit genres") : T("Add genres"))}${on("features", "write_files") ? row("artEdit", id, "edit", T("Change the cover")) : ""}</div></div>`);
+    ${row("genreEdit", id, "tag", (a[8] || []).length ? T("Edit genres") : T("Add genres"))}${on("features", "write_files") ? row("artEdit", id, "edit", T("Change the cover")) : ""}
+    ${on("features", "write_files") && a[9] === "local" ? row("albumEdit", id, "edit", T("Edit details…")) : ""}</div></div>`);
   api("/api/share?album_id=" + id).then(r => { const box = $("#sheet .more-share"); if (r.url && box) box.outerHTML = `<button class="btn ghost" data-act="share" data-v="${esc(JSON.stringify({ title: c.title + " by " + c.artist, url: r.url }))}">${icon("share")} ${T("Share")}</button>`; }).catch(() => {});
 }
 /* ───────────────────────── search ───────────────────────── */
@@ -3852,6 +3927,21 @@ const ACT = {
     }).catch(() => toast(T("The server didn't answer")));
   },
   // an artist's best-known song, spun now: a taste of someone new without opening their page
+  albumEdit: v => albumEditSheet(v),
+  fixSpell: v => { const x = JSON.parse(v); albumEditFlow(x.ids.map(id => ({ id, fields: { artist: x.name } })), T("Spelled “{name}”", { name: x.name })); },
+  fixPieces: v => {
+    const p = JSON.parse(v), total = Math.max(p.discs.length, ...p.discs.map(d => d.disc));
+    ask({ kicker: T("Make it one album"), title: esc(p.artist), fields: [{ label: T("Title"), value: p.title, max: 200 }], ok: T("Next") })
+      .then(t => { if (t) albumEditFlow(p.discs.map(d => ({ id: d.id, fields: { album: t[0], disc: `${d.disc}/${total}` } })), `${p.artist} — ${t[0]}`); });
+  },
+  fixYear: v => { const x = JSON.parse(v), a = A.byId.get(x.id); albumEditFlow([{ id: x.id, fields: { year: String(x.year) } }], `${a ? a[2] + " — " + a[1] : ""}: ${x.year}`); },
+  fixYears: v => { const x = JSON.parse(v); albumEditFlow(x.ids.map(id => ({ id, fields: { year: String(x.year) } })), T("The year {year}", { year: x.year })); },
+  fixUndo: v => api("/api/album-edit", { undo: +v }).then(r => { if (r.error) return toast(r.error); toast(T("Put back: Lyrion is looking again")); if (current && current.kind === "fixes") VIEWS.fixes(current.el); }),
+  regenre: v => api("/api/regenre", { what: v }).then(r => { if (r.error) return toast(r.error); if (v === "use") toast(T("{n} albums' genres changed", { n: r.used })); if (current && current.kind === "fixes") VIEWS.fixes(current.el); }),
+  regenreList: () => api("/api/regenre", { what: "list" }).then(r => {
+    const box = $(".regenre-list"); if (!box) return;
+    box.innerHTML = `<div class="hist">${(r.diffs || []).map(d => `<div class="hrow fix"><span class="hw"><b>${esc(d[2])}</b><em>${esc(d[1])}</em></span><span class="ho">${esc(d[3].join(", ") || "—")} &rarr; ${esc(d[4].join(", "))}</span></div>`).join("")}</div>`;
+  }),
   notForMe: v => { // gone from every Beyond shelf showing, at once; Squatchmix plays them less (undone in Settings)
     api("/api/lean", { kind: "artist", artist: v, way: "less" }).then(r => {
       if (r.error) return toast(r.error);
