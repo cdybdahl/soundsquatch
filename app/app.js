@@ -2810,12 +2810,13 @@ function albumEditFlow(edits, label) {
 // a one-tap fix on Needs fixing: its row gone at once (a section left empty with it), the files written behind the page
 // (queued on the server; Lyrion looks again once they're all done), put back from Recent edits
 function fixNow(t, edits, label) {
-  const row = t && t.closest(".hrow"), sec = row && row.closest(".sec");
+  const row = t && t.closest(".hrow"), list = row && row.parentNode, next = row && row.nextSibling, sec = row && row.closest(".sec"), at = sec && sec.nextSibling, holder = sec && sec.parentNode;
   if (row) row.remove();
-  if (sec && !sec.querySelector(".hrow")) sec.remove();
-  api("/api/album-edit", { edits, label, background: true }).then(r => {
-    if (r.error) { toast(r.error); if (current && current.kind === "fixes") VIEWS.fixes(current.el); }
-  }).catch(() => toast(T("The server didn't take it")));
+  const emptied = sec && !sec.querySelector(".hrow");
+  if (emptied) sec.remove();
+  const back = () => { if (emptied && holder) holder.insertBefore(sec, at); if (list) list.insertBefore(row, next); }; // turned down: the row where it was
+  api("/api/album-edit", { edits, label, background: true }).then(r => { if (r.error) { toast(r.error); back(); } })
+    .catch(() => { toast(T("The server didn't take it")); back(); });
 }
 function albumEditSheet(id) {
   const a = A.byId.get(+id); if (!a) return;
@@ -2862,9 +2863,19 @@ VIEWS.fixes = function (el) {
     parts.push(sec(T("What you changed"), T("Recent edits"), "", (r.edits || []).map(x => `<div class="hrow fix"><span class="ht">${new Date(x.at * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" })}</span><span class="hw"><b>${esc(x.label)}</b><em>${nn(x.files, "file")}</em></span><span class="gone-acts">${btn("fixUndo", String(x.at), T("Put back"), true)}</span></div>`)));
     parts.push(`<p class="plan-note">${T("Also: albums that look filed under the wrong artist are in Settings, House; albums the service dropped are on the Gone list.")}</p>`);
     box.innerHTML = parts.join("") || `<p class="dim center">${T("Nothing's broken. Suspicious.")}</p>`;
-    if (g.busy) setTimeout(() => { if (el.isConnected && current && current.el === el) VIEWS.fixes(el); }, 8000);
+    if (g.busy) regenrePoll(el); // its line kept up to date where it is; the page is never drawn again for it
   }).catch(() => { const b = $(".fixes", el); if (b) b.innerHTML = `<p class="dim center">${T("The server didn't answer.")}</p>`; });
 };
+function regenrePoll(el) {
+  setTimeout(() => {
+    const box = $(".regenre", el); if (!box || !el.isConnected) return;
+    api("/api/regenre", { what: "list", n: 0 }).then(r => {
+      const st = r.state || {}, b = $(".regenre", el); if (!b) return;
+      b.innerHTML = regenreHtml(st);
+      if (st.busy) regenrePoll(el);
+    }).catch(() => regenrePoll(el));
+  }, 8000);
+}
 function regenreHtml(g) {
   if (g.busy) return `<p class="plan-note">${T("Looking at MusicBrainz: {done} of {total}…", { done: g.done || 0, total: g.total || "…" })}</p>`;
   if (g.looked) return `<p class="plan-note">${T("{n} albums would change; the rest agree.", { n: g.changes || 0 })}</p><div class="regenre-list"></div>
@@ -3946,7 +3957,12 @@ const ACT = {
   fixYear: (v, t) => { const x = JSON.parse(v), a = A.byId.get(x.id); fixNow(t, [{ id: x.id, fields: { year: String(x.year) } }], `${a ? a[2] + " — " + a[1] : ""}: ${x.year}`); },
   fixYears: (v, t) => { const x = JSON.parse(v); fixNow(t, x.ids.map(id => ({ id, fields: { year: String(x.year) } })), T("The year {year}", { year: x.year })); },
   fixUndo: (v, t) => { const row = t && t.closest(".hrow"); if (row) row.remove(); api("/api/album-edit", { undo: +v }).then(r => { if (r.error) return toast(r.error); toast(T("Put back: Lyrion is looking again")); }).catch(() => toast(T("The server didn't take it"))); },
-  regenre: v => api("/api/regenre", { what: v }).then(r => { if (r.error) return toast(r.error); if (v === "use") toast(T("{n} albums' genres changed", { n: r.used })); if (current && current.kind === "fixes") VIEWS.fixes(current.el); }),
+  regenre: v => api("/api/regenre", { what: v }).then(r => {
+    if (r.error) return toast(r.error);
+    if (v === "use") toast(T("{n} albums' genres changed", { n: r.used }));
+    const el = current && current.kind === "fixes" ? current.el : null, box = el && $(".regenre", el);
+    if (box) api("/api/regenre", { what: "list", n: 0 }).then(x => { box.innerHTML = regenreHtml(x.state || {}); if ((x.state || {}).busy) regenrePoll(el); });
+  }),
   regenreList: () => api("/api/regenre", { what: "list" }).then(r => {
     const box = $(".regenre-list"); if (!box) return;
     box.innerHTML = `<div class="hist">${(r.diffs || []).map(d => `<div class="hrow fix"><span class="hw"><b>${esc(d[2])}</b><em>${esc(d[1])}</em></span><span class="ho">${esc(d[3].join(", ") || "—")} &rarr; ${esc(d[4].join(", "))}</span></div>`).join("")}</div>`;
