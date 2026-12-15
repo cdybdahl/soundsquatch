@@ -128,9 +128,11 @@ CLOSEST, FOCUS = 3, 2.0  # an artist's score: its best three seeds' likeness; th
 SEED_REST = 0.5  # a station's seeds other than tonight's opening three: half the best kin's score (Chill's 34 seeds were 60% of every night)
 FATIGUE, FATIGUE_DAYS = 0.85, 14  # each night an artist was heard in the last two weeks makes them less likely (Idaho on 15 nights of 20)
 FRESH = 1.6  # one from beyond the shelves you've never heard, nor heard lately: more likely (discovery dried up by the third week)
+WIDE, OUT_WINDOW = 0.5, 120  # from beyond, the ones only one seed names come too (at half), and the choice is among 120, not 40:
+# a station's agreed few were used up in a few nights while 236 more stood unasked (a simulated Chill, 2026-12-15)
 
 
-def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=None, known=None, focus=()):
+def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=None, known=None, focus=(), wide=False):
     """Artists for the seeds, best first: [{name, score, agree, why (seeds), sources, mine (on the shelves)}].
     seeds: names. lists_for(name) → {source: [names, most alike first]}. shelf: {folded name: name} of the shelves'
     artists. bans: folded names never played. leans: {folded name: factor} (less often, more often). plays: {folded
@@ -170,16 +172,19 @@ def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=No
     out = []
     for k, f in found.items():
         mine = k in shelf
-        if not mine and len(f["seeds"]) < need:
-            continue  # from beyond the shelves: only one the seeds agree on
+        far = not mine and len(f["seeds"]) < need
+        if far and not wide:
+            continue  # from beyond the shelves: only one the seeds agree on (wide: the rest too, at WIDE, marked)
         # only the closest seeds count: a famous name loosely "like" twenty of a big station's seeds must not outweigh
         # one truly like three of them
-        score = sum(sorted(f["seeds"].values())[-CLOSEST:]) * (1.0 if per_source else hubs.get(k, 1.0)) * leans.get(k, 1.0)
+        score = sum(sorted(f["seeds"].values())[-CLOSEST:]) * (1.0 if per_source else hubs.get(k, 1.0)) * leans.get(k, 1.0) * (WIDE if far else 1.0)
         if opts.get("history", True) and k in plays:
             fin, _ = plays[k]
             score *= 1 + 0.1 * math.log1p(fin)  # skips weigh in through Rules (fading with time)
         a = {"name": f["name"], "score": round(score, 4), "agree": len(f["seeds"]), "why": sorted(f["seeds"], key=lambda s: -f["seeds"][s]),
              "sources": sorted(f["sources"]), "mine": mine}
+        if far:
+            a["wide"] = True
         if not mine and known:
             heard, users = known(k)
             kind = familiar(heard or 0, users)
@@ -279,18 +284,20 @@ def pick(ranked, n, opts, rules, shelf_songs, service_songs, song_weight=None, r
     beyond = [a for a in ranked if not a["mine"] and not a.get("left")]  # never the famous you passed on
     out, tried = [], set()
     share = max(0, min(100, opts.get("outside", 35))) / 100
-    for _ in range(n * 6):
+    owe = False  # an outside slot whose artist had no song to give stays outside (it went back to the coin: 24% of 35%)
+    for _ in range(n * 8):
         if len(out) >= n:
             break
-        go_out = bool(beyond) and (not mine or rng.random() < share)
+        go_out = bool(beyond) and (owe or not mine or rng.random() < share)
         pool = [a for a in (beyond if go_out else mine) if (a["name"], go_out) not in tried and rules.artist_ok(a["name"])]
         if not pool:
             pool = [a for a in (mine if go_out else beyond) if (a["name"], not go_out) not in tried and rules.artist_ok(a["name"])]
             go_out = not go_out
             if not pool:
                 break
-        a = weighted(pool[:40], rng, (lambda name, by={x["name"]: x for x in pool}: rules.artist_factor(name) * (FRESH if rules.fresh(by[name]) else 1.0)) if go_out else rules.artist_factor)
+        a = weighted(pool[:OUT_WINDOW if go_out else 40], rng, (lambda name, by={x["name"]: x for x in pool}: rules.artist_factor(name) * (FRESH if rules.fresh(by[name]) else 1.0)) if go_out else rules.artist_factor)
         tried.add((a["name"], go_out))
+        owe = go_out
         songs = (service_songs if go_out else shelf_songs)(a["name"]) or []
         if go_out and opts.get("deep", True) and len(songs) > HITS_SKIPPED:
             songs = songs[HITS_SKIPPED:]
@@ -303,6 +310,7 @@ def pick(ranked, n, opts, rules, shelf_songs, service_songs, song_weight=None, r
         songs = [s for _, s, _ in songs]
         s = rng.choices(songs, weights)[0]
         rules.add(s.get("artist") or a["name"], s.get("title"))
+        owe = False
         out.append(dict(s, why=why(a, go_out), outside=go_out))
         tried.discard((a["name"], go_out))  # may come again later in a long fill (the rules space it)
     return out

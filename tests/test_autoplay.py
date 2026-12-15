@@ -358,6 +358,28 @@ class Sprawl(unittest.TestCase):
         self.assertFalse(r.fresh({"name": "Spain", "heard": 0}))  # heard here lately
         self.assertFalse(r.fresh({"name": "Mazzy Star", "heard": 2}))  # in your scrobbles
 
+    def test_wide_takes_the_ones_one_seed_names_at_half(self):  # 236 of Chill's were never asked (2026-12-15)
+        table = {"A": ["X", "Far"], "B": ["X"]}
+        narrow = {x["name"] for x in ap.rank(list(table), lists(table), {}, dict(OPTS, agree=2))}
+        self.assertNotIn("Far", narrow)
+        got = {x["name"]: x for x in ap.rank(list(table), lists(table), {}, dict(OPTS, agree=2), wide=True)}
+        self.assertTrue(got["Far"].get("wide"))
+        self.assertLess(got["Far"]["score"], got["X"]["score"])
+        self.assertFalse(got["X"].get("wide"))
+
+    def test_an_outside_slot_without_songs_stays_outside(self):
+        ranked = [{"name": "Mine", "score": 1, "mine": True, "why": [], "agree": 1},
+                  {"name": "NoSongs", "score": 5, "mine": False, "why": ["A"], "agree": 1},
+                  {"name": "Out", "score": 1, "mine": False, "why": ["A"], "agree": 1}]
+        rules = ap.Rules(dict(OPTS, spacing=0, day_cap=99), [], P)
+        service = lambda name: [] if name == "NoSongs" else [{"title": f"{name} {i}"} for i in range(9)]
+        shelf_songs = lambda name: [{"title": f"m {i}", "track_id": i} for i in range(30)]
+        outs = 0
+        for k in range(200):
+            got = ap.pick(ranked, 1, dict(OPTS, outside=50, deep=False), ap.Rules(dict(OPTS, spacing=0, day_cap=99), [], P), shelf_songs, service, rng=random.Random(k))
+            outs += sum(1 for x in got if x["outside"])
+        self.assertGreater(outs, 80)  # about half, not shrunk by the artist who has none
+
 
 if __name__ == "__main__":
     unittest.main()

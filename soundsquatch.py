@@ -7583,7 +7583,7 @@ def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=(), now=None):
     with lib_lock:
         shelf = {k: a["name"] for k, a in library["artists"].items()}
     ranked = autoplay.rank(seeds, ap_lists, shelf, o, {kk for kd, kk in bans if kd == "artist"},
-                           {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs(), ap_known(), focus)
+                           {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs(), ap_known(), focus, wide=True)
     mbids, fame = ap_mbids(), ap_fame()
     for a in ranked:  # from beyond, only who's known by id (ap_service_songs): the rest can't be played, so aren't offered
         if not a["mine"] and not a.get("left") and autoplay.fold(a["name"]) not in mbids:
