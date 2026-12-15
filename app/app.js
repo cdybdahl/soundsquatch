@@ -693,7 +693,7 @@ function albumCard(a, cls) {
   if (a.vinyl) return vinylCard(a.vinyl, cls);
   const art = a[4] ? `<img loading="lazy" decoding="async" src="${cover(a[4], 300)}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`;
   return `<a class="card ${cls || ""}" href="${albumHref(a[0])}"><div class="art">${art}${capSticker(a)}<button class="chip" data-act="playAlbum" data-v="${a[0]}" aria-label="${T("Spin it")}">${icon("play")}</button></div>
-    <div class="t">${esc(a[1])}</div><div class="s">${esc(a[2])}${a[3] ? " &middot; " + a[3] : ""}</div></a>`;
+    <div class="t">${esc(a[1])}</div><div class="s">${esc(a[2])}${(+a[3] || firstOut(a)) ? " &middot; " + (+a[3] || firstOut(a)) : ""}</div></a>`; // untagged: MusicBrainz's year
 }
 // a big artist photograph cropped around the faces in it (found by the server, once per picture), the faces about 40%
 // down the frame so heads and a little air above them stay in; without a face, the stylesheet's crop from near the top

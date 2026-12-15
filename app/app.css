@@ -392,8 +392,10 @@ input[type=range].vol::-webkit-slider-thumb { -webkit-appearance: none; width: 2
   .mast-acts .pill { width: auto; height: 36px; padding: 0 13px; border-radius: 18px; }
   .mast-acts.grow { flex: 1 1 100%; max-width: none; }
   .v-discover .mast-acts { margin-left: 0; width: 100%; }
-  .v-discover .mast-acts .pill { flex: 1; justify-content: center; padding: 0 8px; letter-spacing: .04em; } /* Random artist on one line (it wrapped in two, 2026-12-15) */
+  .v-discover .mast-acts .pill { flex: 1; min-width: 0; justify-content: center; padding: 0 6px; font-size: 11px; letter-spacing: .02em; } /* both on one line: the row is 296px beside the search (they wrapped, 2026-12-15) */
+  .v-discover .mast-acts .pill .pl { overflow: hidden; text-overflow: ellipsis; }
   .v-discover .mast-acts .pill.gear { flex: none; width: 40px; padding: 0; }
+  .v-discover .mast-acts .pill:not(.gear) .ic { display: none; } /* the words alone fit both on one line */
   .mast-acts.segs { width: 100%; margin-left: 0; }
   .mast .seg { width: 100%; }
   .mast .seg button { flex: 1; padding: 0 6px; }
@@ -633,9 +635,11 @@ a.btn { justify-content: center; }
 .v-album.scrolled .mast-name, .v-album.scrolled .mast-line, .v-away.scrolled .mast-name, .v-away.scrolled .mast-line, .v-artist.scrolled .mast-name, .v-artist.scrolled .mast-line { opacity: 1; }
 .v-artist .hero.tall { margin-top: calc(-1 * (env(safe-area-inset-top, 0px) + 22px + 52px + 16px)); } /* the picture runs up under the bar */
 .v-artist .hero.tall .hero-text { padding-top: 110px; }
+.v-artist .hero.tall .pic-edit { top: calc(env(safe-area-inset-top, 0px) + 22px + 52px + 16px + 14px); } /* under the bar the picture runs up beneath */
 @media (max-width: 760px) {
   .v-album .mast, .v-away .mast, .v-artist .mast { position: relative; } /* the phone's page scrolls as one */
   .v-artist .hero.tall { margin-top: 0; }
+  .v-artist .hero.tall .pic-edit { top: 16px; } /* the phone's picture starts below the bar */
 }
 
 /* the player bar: three parts, the transport always dead centre; the cover and the rest centred in the bar's height */
@@ -1060,7 +1064,7 @@ a.inlink:hover { color: var(--accent); }
 .mag-src { font: italic 14px var(--serif); color: rgba(236, 228, 214, .5); }
 .mag-credits { margin-top: 18px; }
 @media (max-width: 900px) { .mag-album { grid-template-columns: minmax(0, 1fr); } }
-.mag-run .mast-search { margin-left: 12px; width: 34px; height: 34px; }
+.mag-run .mast-search { position: static; margin-left: 12px; width: 34px; height: 34px; } /* in the line, also on a phone (where the bar's own is pinned at the corner) */
 .mag-run .mast-search .ic { width: 16px; height: 16px; }
 html.mag .mast { border-top: 3px double rgba(236, 228, 214, .5); border-bottom: 1px solid rgba(236, 228, 214, .3); }
 html.mag .mast-name { font-style: italic; }
