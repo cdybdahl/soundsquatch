@@ -2841,7 +2841,7 @@ VIEWS.fixes = function (el) {
     if (!r.ready) { setTimeout(() => { if (el.isConnected) VIEWS.fixes(el); }, 5000); return; } // just started: the shelves not in yet (the placeholder stays)
     const box = $(".fixes", el), alb = x => `<a href="${albumHref(x.id)}"><b>${esc(x.album)}</b></a><em>${esc(x.artist)}${x.year ? " &middot; " + x.year : ""}${x.local ? "" : " &middot; " + T("streamed")}</em>`;
     const btn = (act, v, words, ghost) => `<button class="pill ${ghost ? "ghost" : ""}" data-act="${act}" data-v="${esc(typeof v === "string" ? v : JSON.stringify(v))}">${words}</button>`;
-    const sec = (kicker, title, note, rows, more) => rows.length ? section(kicker, title, `${note ? `<p class="plan-note">${note}</p>` : ""}<div class="hist">${rows.join("")}</div>${more || ""}`) : "";
+    const sec = (kicker, title, note, rows, more, head) => rows.length ? section(kicker, title, `${note ? `<p class="plan-note">${note}</p>` : ""}<div class="hist">${rows.join("")}</div>${more || ""}`, head || "") : "";
     const parts = [];
     if (!r.writes) parts.push(`<p class="plan-note">${T("Changing music files is switched off (Settings, Features): the fixes below can't be written until it's on.")}</p>`);
     parts.push(sec(T("One artist, two names"), T("Spelled two ways"), T("The same artist under names that differ by case, punctuation or a symbol. Choose the one to keep: your files with the others are changed to it, and streamed albums with the others are shown under it here (the service keeps its own)."),
@@ -2855,8 +2855,10 @@ VIEWS.fixes = function (el) {
     parts.push(sec(T("One album, a disc each"), T("In pieces"), T("Albums whose discs are filed as albums of their own (the disc in the title). Made one: the title without the disc, and each disc's number in its files."),
       r.pieces.map(p => `<div class="hrow fix"><span class="hw"><b>${esc(p.title)}</b><em>${esc(p.artist)} &middot; ${p.discs.map(d => T("disc {n}", { n: d.disc })).join(", ")}</em></span>
         <span class="gone-acts">${btn("fixPieces", p, T("Make it one album"))}</span></div>`)));
-    parts.push(sec(T("When was it"), T("No year"), T("Albums whose files carry no year. MusicBrainz's, or the date in the title, written in when you choose it."),
-      r.noyear.map(x => `<div class="hrow fix"><span class="hw">${alb(x)}</span><span class="gone-acts">${x.titled ? btn("fixYear", { id: x.id, year: x.titled }, T("{year}, as the title says", { year: x.titled })) : ""}${x.mb && x.mb !== x.titled ? btn("fixYear", { id: x.id, year: x.mb }, T("{year}, MusicBrainz's", { year: x.mb })) : ""}${btn("albumEdit", String(x.id), T("Edit…"), true)}</span></div>`)));
+    const withMb = r.noyear.filter(x => x.mb && x.local);
+    parts.push(sec(T("Lost in time"), T("Missing dates"), T("Albums whose files carry no year. MusicBrainz's, or the date in the title, written in when you choose it."),
+      r.noyear.map(x => `<div class="hrow fix" data-id="${x.id}"><span class="hw">${alb(x)}</span><span class="gone-acts">${x.titled ? btn("fixYear", { id: x.id, year: x.titled }, T("{year}, as the title says", { year: x.titled })) : ""}${x.mb && x.mb !== x.titled ? btn("fixYear", { id: x.id, year: x.mb }, T("{year}, MusicBrainz's", { year: x.mb })) : ""}${btn("albumEdit", String(x.id), T("Edit…"), true)}</span></div>`),
+      "", withMb.length ? btn("fixYearsMb", withMb.map(x => [x.id, x.mb]), T("Use MusicBrainz's dates ({n})", { n: withMb.length })) : ""));
     parts.push(sec(T("Two years for one record"), T("Years that disagree"), T("Copies of one record with years far apart (a reissue tagged with its own year). Choose the record's year: your files are changed to it, and streamed copies are shown with it here (the service keeps its own)."),
       r.years.map(g => { const ys = [...new Set(g.copies.map(x => x.year).filter(Boolean))].sort(); return `<div class="hrow fix"><span class="hw">${g.copies.map(alb).join("")}</span>
         <span class="gone-acts">${ys.map(y => btn("fixYears", { ids: g.copies.filter(x => x.local && x.year !== y).map(x => x.id), keys: g.copies.filter(x => !x.local && x.year !== y).map(x => x.k), year: y }, String(y))).join("")}</span></div>`; })));
@@ -3972,6 +3974,14 @@ const ACT = {
     if (x.ids.length) fixNow(t, x.ids.map(id => ({ id, fields: { year: String(x.year) } })), T("The year {year}", { year: x.year }));
     else { const row = t.closest(".hrow"); if (row) row.remove(); }
     if (x.keys.length) api("/api/year-overlay", { keys: x.keys, year: x.year }).then(r => { if (r.error) toast(r.error); }).catch(() => toast(T("The server didn't take it")));
+  },
+  fixYearsMb: (v, t) => { // every album MusicBrainz dates: its year in the files, their rows gone at once, one edit to put back
+    const xs = JSON.parse(v), sec = t.closest(".sec");
+    xs.forEach(([id]) => { const row = sec && sec.querySelector(`.hrow[data-id="${id}"]`); if (row) row.remove(); });
+    t.remove();
+    if (sec && !sec.querySelector(".hrow")) sec.remove();
+    api("/api/album-edit", { edits: xs.map(([id, y]) => ({ id, fields: { year: String(y) } })), label: T("MusicBrainz's dates: {n} albums", { n: xs.length }), background: true })
+      .then(r => { if (r.error) toast(r.error); }).catch(() => toast(T("The server didn't take it")));
   },
   yearOverlayUndo: (v, t) => { const row = t.closest(".hrow"); if (row) row.remove(); api("/api/year-overlay", { undo: v }).catch(() => toast(T("The server didn't take it"))); },
   fixUndo: (v, t) => { const row = t && t.closest(".hrow"); if (row) row.remove(); api("/api/album-edit", { undo: +v }).then(r => { if (r.error) return toast(r.error); toast(T("Put back: Lyrion is looking again")); }).catch(() => toast(T("The server didn't take it"))); },

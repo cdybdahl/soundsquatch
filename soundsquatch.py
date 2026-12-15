@@ -1305,7 +1305,7 @@ def album_edit(req):
     out, entry = [], {"at": time.time(), "label": str(req.get("label") or "")[:200], "files": {}, "keys": []}
     if not req.get("dry") and not settings["features"]["write_files"]:
         return {"error": "Changing music files is switched off (Settings, Features)"}
-    for e in edits[:60]:
+    for e in edits[:400]:  # the button for all of MusicBrainz's dates sends eighty-odd
         a = album_row(int(e.get("id") or 0))
         if not a:
             return {"error": "no such album"}
