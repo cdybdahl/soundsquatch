@@ -73,6 +73,15 @@ class Overlay(unittest.TestCase):
         self.assertEqual(artists["rex"]["name"], "Rex")
         self.assertEqual(ss.copies("rex", "Waltz"), ss.copies("Rex", "Waltz"))  # what's kept under the album stays found
 
+    def test_a_reissues_streamed_year_shown_as_the_records(self):  # Karate's Some Boots: Qobuz's 2021 reissue, the files' 2002
+        ss.load_library = lambda force=False: None
+        k = ss.copies("Karate", "Some Boots") + "|qobuz"
+        self.assertTrue(ss.year_overlay({"keys": [k], "year": 2002}).get("ok"))
+        albums = [[1, "Some Boots", "Karate", 2021, "", 0, "", 0, [], "qobuz"], [2, "Some Boots", "Karate", 2002, "", 0, "", 0, [], "local"]]
+        ss.name_overlays(albums, {})
+        self.assertEqual([a[3] for a in albums], [2002, 2002])
+        ss.year_overlay({"undo": k})
+
     def test_only_a_spelling(self):
         self.assertIn("error", ss.name_overlay({"name": "Low", "as": "Ida"}))
 

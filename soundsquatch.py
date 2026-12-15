@@ -1396,6 +1396,23 @@ def name_overlay(req):
     return {"ok": True, "overlays": ov}
 
 
+def year_overlay(req):
+    """Streamed copies of a record shown with the house's year (name_overlays): {keys: [copies key|source], year}, or
+    undo: a key put back to the service's year."""
+    yov = dict(kv_get("year-overlays", {}) or {})
+    if req.get("undo"):
+        yov.pop(str(req["undo"]), None)
+    else:
+        y = int(req.get("year") or 0)
+        if not 1900 <= y <= 2100:
+            return {"error": "a year"}
+        for k in (req.get("keys") or [])[:20]:
+            yov[str(k)[:400]] = y
+    kv_set("year-overlays", yov)
+    threading.Thread(target=lambda: load_library(force=True), daemon=True).start()
+    return {"ok": True}
+
+
 def album_edits_list():
     return [{"at": x["at"], "label": x.get("label") or "", "files": len(x["files"])} for x in reversed(kv_get("album-edits", []) or [])][:30]
 
@@ -1431,7 +1448,7 @@ def fixes():
                 seen.add(r[0])
                 albums.append(r)
     local = lambda a: a[9] in ("local",)
-    row = lambda a: {"id": a[0], "artist": a[2], "album": a[1], "year": a[3], "local": local(a), "source": a[9], "art": a[4]}
+    row = lambda a: {"id": a[0], "artist": a[2], "album": a[1], "year": a[3], "local": local(a), "source": a[9], "art": a[4], "k": copies(a[2], a[1]) + "|" + str(a[9])}
     out = {}
     # artists spelled two ways: the same name but for case, punctuation or a symbol ("June Of '44", "Spiritualized®")
     spell = {}
@@ -1474,6 +1491,7 @@ def fixes():
     out["genres"].pop("seen", None)
     out["edits"] = album_edits_list()
     out["overlays"] = kv_get("name-overlays", {}) or {}
+    out["year_overlays"] = kv_get("year-overlays", {}) or {}
     out["ready"] = bool(shelves)  # just after a start the shelves aren't in yet: nothing found isn't nothing wrong
     out["writes"] = bool(settings["features"]["write_files"])
     return out
@@ -2087,12 +2105,13 @@ def name_overlays(albums, artists):
     name-overlays: {the service's spelling: the house's}): the service's own names can't be changed in its files, as the
     house's own files' are (Needs fixing). Only spellings of one name (case, punctuation, a symbol), so the album's key,
     and all the house keeps under it, stays as it was."""
-    ov = kv_get("name-overlays", {}) or {}
-    if not ov:
-        return
+    ov, yov = kv_get("name-overlays", {}) or {}, kv_get("year-overlays", {}) or {}
     for a in albums:
         if a[2] in ov:
             a[2] = ov[a[2]]
+        y = yov and len(a) > 9 and yov.get(copies(a[2], a[1]) + "|" + str(a[9]))  # a streamed copy's year, as the house has it (a reissue's own year on the service)
+        if y:
+            a[3] = y
     for k, x in artists.items():
         if x.get("name") in ov:
             x["name"] = ov[x["name"]]
@@ -9955,7 +9974,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:
