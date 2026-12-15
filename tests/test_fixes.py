@@ -1,0 +1,66 @@
+"""Needs fixing: the library's own data put right (the house's rule: fix the data, not the logic). What the page offers
+is read from the titles as they are; an album's edit moves what the house keeps under its name.
+
+Run: python3 tests/test_fixes.py (check.py runs it too)."""
+import os
+import sys
+import tempfile
+import unittest
+
+os.environ.setdefault("SOUNDSQUATCH_DATA", tempfile.mkdtemp())
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import soundsquatch as ss  # noqa: E402
+
+ss.setup()
+
+
+class TitleYear(unittest.TestCase):
+    def test_dates_titles_state(self):  # the house's undated live tapes, 2026-12-15
+        self.assertEqual(ss.title_year("1998-10-10 Schubas Tavern, Chicago, IL"), 1998)
+        self.assertEqual(ss.title_year("05/10/97"), 1997)
+        self.assertEqual(ss.title_year("Winter Residency Night 1-2/15/08"), 2008)
+        self.assertEqual(ss.title_year("Unknown Album (5/7/2007 12:27:36 PM)"), 2007)
+        self.assertEqual(ss.title_year("02/23/2005"), 2005)
+
+    def test_no_date_no_year(self):
+        self.assertEqual(ss.title_year("Emergency & I"), 0)
+        self.assertEqual(ss.title_year("Symphony No. 5"), 0)
+
+
+class DiscMark(unittest.TestCase):
+    def check(self, title, base, n):
+        m = ss.DISC_MARK.search(title)
+        self.assertTrue(m, title)
+        self.assertEqual((title[:m.start()].strip(" -,:(["), int(m.group(1))), (base, n))
+
+    def test_the_houses_disc_titles(self):
+        self.check("The Wall - Disc 2", "The Wall", 2)
+        self.check("The Beatles [White Album] CD2", "The Beatles [White Album]", 2)
+        self.check("Symphony No. 5 (disc 2)", "Symphony No. 5", 2)
+        self.check("Secret World Live  (CD 2)", "Secret World Live", 2)
+        self.check("And Their Refinement of the Decline [CD2]", "And Their Refinement of the Decline", 2)
+        self.check("The Columbia Years (1962-1968) Disk 3", "The Columbia Years (1962-1968)", 3)
+
+    def test_not_a_disc(self):
+        for t in ("CD:DISCO!", "Discovery", "Music in twelve parts", "Disco 2000"):
+            self.assertIsNone(ss.DISC_MARK.search(t), t)
+
+
+class AlbumMoves(unittest.TestCase):
+    def test_what_is_kept_follows_the_album(self):
+        old, new = ss.copies("Pink Floyd", "The Wall - Disc 2"), ss.copies("Pink Floyd", "The Wall")
+        self.assertNotEqual(old, new)
+        with ss.db_lock, ss.db() as c:
+            c.execute("insert or replace into album_genres values (?,?,?,?)", (old, '["Art Rock & Prog"]', "album", 0))
+            c.execute("insert or replace into marks values (?,?,?,?,?,?)", ("album", old, 1, 5, "", 0))
+            c.execute("insert or replace into marks values (?,?,?,?,?,?)", ("track", old + "|comfortably numb", 1, 0, "", 0))
+        ss.album_moves(old, new)
+        with ss.db() as c:
+            self.assertEqual(c.execute("select genres from album_genres where k = ?", (new,)).fetchone(), ('["Art Rock & Prog"]',))
+            self.assertEqual(c.execute("select heart from marks where kind = 'album' and k = ?", (new,)).fetchone(), (1,))
+            self.assertEqual(c.execute("select heart from marks where kind = 'track' and k = ?", (new + "|comfortably numb",)).fetchone(), (1,))
+            self.assertIsNone(c.execute("select 1 from marks where k = ?", (old,)).fetchone())
+
+
+if __name__ == "__main__":
+    unittest.main()
