@@ -137,7 +137,10 @@ WIDE, OUT_WINDOW = 0.5, 120  # from beyond, the ones only one seed names come to
 # a station's agreed few were used up in a few nights while 236 more stood unasked (a simulated Chill, 2026-12-15)
 
 
-def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=None, known=None, focus=(), wide=False):
+KEPT = 0.6  # an artist the house kept after this station brought them in: a light seed of the station's (their kin join it)
+
+
+def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=None, known=None, focus=(), wide=False, kept=()):
     """Artists for the seeds, best first: [{name, score, agree, why (seeds), sources, mine (on the shelves)}].
     seeds: names. lists_for(name) → {source: [names, most alike first]}. shelf: {folded name: name} of the shelves'
     artists. bans: folded names never played. leans: {folded name: factor} (less often, more often). plays: {folded
@@ -155,7 +158,9 @@ def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=No
     seeds = [s for s in dict.fromkeys(seeds) if s and fold(s) not in bans]
     seed_keys = {fold(s) for s in seeds}
     found = {}  # folded → {name, per seed best weight, sources}
-    for s in seeds:
+    light = [x for x in dict.fromkeys(kept) if x and fold(x) not in seed_keys and fold(x) not in bans]  # kept: kin of a keep come in, at KEPT
+    for s in seeds + light:
+        soft = KEPT if s in light else 1.0
         lists = lists_for(s) or {}
         best = {}
         heads = [{fold(n) for n in names[:LIST_DEPTH] if n} for src, names in lists.items() if names and opts.get(src, True) and src in SOURCE_WEIGHT and src != "members"]
@@ -169,7 +174,7 @@ def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=No
                 k = fold(n)
                 if not k or k in seed_keys or k in bans:
                     continue
-                w = SOURCE_WEIGHT[src] * (1 - 0.7 * i / max(len(names), 1)) * hub(src, k) * doubt  # the top of a list counts most; the famous, little
+                w = SOURCE_WEIGHT[src] * (1 - 0.7 * i / max(len(names), 1)) * hub(src, k) * doubt * soft  # the top of a list counts most; the famous, little
                 f = found.setdefault(k, {"name": shelf.get(k, n), "seeds": {}, "sources": set(), "trusted": False})
                 f["sources"].add(src)
                 f["trusted"] = f["trusted"] or trusted
@@ -320,7 +325,7 @@ def pick(ranked, n, opts, rules, shelf_songs, service_songs, song_weight=None, r
         s = rng.choices(songs, weights)[0]
         rules.add(s.get("artist") or a["name"], s.get("title"))
         owe = False
-        out.append(dict(s, why=why(a, go_out), outside=go_out))
+        out.append(dict(s, why=why(a, go_out), outside=go_out, like=a.get("why", [])[:3], sources=a.get("sources", []), fresh=go_out and not a.get("heard")))
         tried.discard((a["name"], go_out))  # may come again later in a long fill (the rules space it)
     return out
 

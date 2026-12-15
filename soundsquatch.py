@@ -914,6 +914,8 @@ def setup():
         c.execute("create table if not exists persons (mbid text primary key, data text, fetched real)")
         c.execute("create table if not exists similar (mbid text primary key, name text, data text, fetched real)")  # ListenBrainz's artists like one: [[name, mbid]]
         c.execute("create table if not exists ap_why (url text, at real, why text)")
+        c.execute("create table if not exists ap_picks (at real, k text, artist text, station text, like text, sources text, fresh integer)")  # what Squatchmix brought from beyond, for keeps
+        c.execute("create table if not exists ap_keeps (k text, album text, artist text, at real, station text, like text, sources text, primary key (k, album))")  # albums kept after Squatchmix brought their artist in
         c.execute("create table if not exists fame (mbid text primary key, users integer, fetched real)")  # ListenBrainz's listener count for an artist, for Squatchmix's "you passed on them"
         c.execute("create table if not exists sound (path text primary key, size integer, mtime real, data text)")  # each file's audio as sound.py read it
         c.execute("create table if not exists sound_album (id integer primary key, data text, at real)")  # each album's (version's) verdict and DR, for Suspect copies  # why autoplay put each song in a queue, for History (a year)
@@ -3434,6 +3436,8 @@ def library_loop():
     while True:
         try:
             load_library()
+            if library_ready(0):
+                keeps_backfill()
             if move_keys():
                 load_library(force=True)  # the moved genres on the shelves
             vet_kept_releases()
@@ -4659,7 +4663,8 @@ def home():
 
 # where an add came from that counts as the squatch's find (the app's foundVia): a search, Lyrion's own menus or
 # Settings are the house's own finds, never noted
-FOUND_VIA = {"discover", "artist", "album", "genre", "label", "person", "show", "log", "playing", "record", "explored", "away", "past"}
+FOUND_VIA = {"discover", "artist", "album", "genre", "label", "person", "show", "log", "playing", "record", "explored", "away", "past", "squatchmix"}
+KEEP_DAYS = 14  # an album added within this of Squatchmix bringing its artist in is Squatchmix's find
 
 
 def record_link(req):
@@ -4697,9 +4702,80 @@ def vinyl_link(req):
     return {"ok": True}
 
 
+def squatch_keep(artist, album):
+    """An album added whose artist Squatchmix brought in from beyond the library in the last KEEP_DAYS: a keep, noted
+    with what led there (the station, the seeds it was like, the lists), however the album was added. The station's
+    name, or None. (Dakota Suite came on Chill, "like Early Day Miners", and was kept two minutes later; the find
+    said Discover, 2026-12-15.)"""
+    if not artist or not album:
+        return None
+    with db() as c:
+        row = c.execute("select station, like, sources from ap_picks where k = ? and at > ? order by at desc limit 1",
+                        (key(split_artists(artist)[0] if split_artists(artist) else artist), time.time() - KEEP_DAYS * 86400)).fetchone()
+    if not row:
+        return None
+    with db_lock, db() as c:
+        c.execute("insert or ignore into ap_keeps values (?,?,?,?,?,?,?)", (key(split_artists(artist)[0]), album, artist, time.time(), row[0], row[1], row[2]))
+    ap_cache.pop("kept", None)
+    st = next((x for x in station_rows() if x["key"] == row[0]), None)
+    return st["name"] if st else ""
+
+
+def keeps_backfill():
+    """Once: albums added before Squatchmix noted what it brought (ap_picks), matched to its reasons as History keeps
+    them (ap_why, the log's song at that address) within KEEP_DAYS before the add: keeps, the station the one whose
+    seeds the reason names most. The find is said to be Squatchmix's."""
+    if kv_get("keeps-backfilled"):
+        return
+    try:
+        lc = sqlite3.connect(f"file:{LOG_DB}?mode=ro", uri=True, timeout=5)
+        by_url = {u: a for u, a in lc.execute("select url, artist from plays where url like '%://%'")}
+        lc.close()
+    except Exception:
+        return
+    with db() as c:
+        whys = c.execute("select url, at, why from ap_why").fetchall()
+        finds = c.execute("select k, artist, album, at from found").fetchall()
+    stations = station_rows()
+    n = 0
+    for k, artist, album, at in finds:
+        a = key((split_artists(artist) or [artist])[0])
+        hit = [(t, w) for u, t, w in whys if at - KEEP_DAYS * 86400 < t < at and (w.startswith("New to you") or w.startswith("Heard before"))
+               and key((split_artists(by_url.get(u) or "") or [""])[0]) == a]
+        if not hit:
+            continue
+        t, w = max(hit)
+        tail = w.split(": like ", 1)[1] if ": like " in w else ""
+        like = [x.strip() for x in tail.split(" and ") if x.strip() and not re.match(r"\d+ more", x.strip())]
+        best = max(stations, key=lambda st: sum(1 for x in like if key(x) in {key(y) for y in st["seeds"]}), default=None)
+        st = best["key"] if best and any(key(x) in {key(y) for y in best["seeds"]} for x in like) else ""
+        with db_lock, db() as c:
+            c.execute("insert or ignore into ap_keeps values (?,?,?,?,?,?,?)", (a, album, artist, at, st, json.dumps(like), "[]"))
+            c.execute("update found set via = 'squatchmix', place = ? where k = ?", (best["name"] if st else "", k))
+        n += 1
+    kv_set("keeps-backfilled", {"at": time.time(), "keeps": n})
+    ap_cache.pop("kept", None)
+
+
+def ap_kept(station):
+    """The artists the house kept after this station brought them in (ap_keeps): its light seeds (autoplay.KEPT)."""
+    def make():
+        out = {}
+        with db() as c:
+            for k, artist, st in c.execute("select k, artist, station from ap_keeps where at > ?", (time.time() - 365 * 86400,)):
+                out.setdefault(st or "", []).append(split_artists(artist)[0] if split_artists(artist) else artist)
+        return out
+    return list(dict.fromkeys(ap_cached("kept", 600, make).get(station or "", [])))
+
+
 def note_found(artist, album, req):
-    """An album just added from something the squatch showed: noted once (the first find stands), with where."""
+    """An album just added from something the squatch showed: noted once (the first find stands), with where. One whose
+    artist Squatchmix brought in lately is Squatchmix's find (squatch_keep), whichever page it was added from."""
     via = str(req.get("via") or "")
+    kept = squatch_keep(artist, album)
+    if kept is not None:
+        req = dict(req, via="squatchmix", place=kept)
+        via = "squatchmix"
     if via not in FOUND_VIA or not album:
         return
     with db_lock, db() as c:
@@ -7635,7 +7711,7 @@ def ap_name_ids():
         return {k[len("ap-mbid:"):]: json.loads(v) for k, v in c.execute("select k, v from kv where k like 'ap-mbid:%'")}
 
 
-def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=(), now=None):
+def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=(), now=None, station=None):
     """For the seeds: the artists ranked, and n songs for a room's queue by the house's rules (autoplay.rank, pick)."""
     o = ap_opts(over)
     with db() as c:
@@ -7645,7 +7721,8 @@ def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=(), now=None):
     with lib_lock:
         shelf = {k: a["name"] for k, a in library["artists"].items()}
     ranked = autoplay.rank(seeds, ap_lists, shelf, o, {kk for kd, kk in bans if kd == "artist"},
-                           {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs(), ap_known(), focus, wide=True)
+                           {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs(), ap_known(), focus, wide=True,
+                           kept=ap_kept(station if station is not None else (autoplay_sessions.get(player) or {}).get("station")) if player or station else ())
     mbids, fame, ties = ap_mbids(), ap_fame(), ap_ties()
     for a in ranked:
         t = ties.get(autoplay.fold(a["name"])) if not a["mine"] else None
@@ -7736,6 +7813,11 @@ def ap_add(player, picks):
     radio_keep()
     kv_set("autoplay_why", dict(list(why.items())[-500:]))
     now = time.time()
+    station = (autoplay_sessions.get(player) or {}).get("station") or ""
+    with db_lock, db() as c:  # what came from beyond, for keeps (squatch_keep)
+        c.executemany("insert into ap_picks values (?,?,?,?,?,?,?)", [(now, key((split_artists(s.get("artist") or "") or [""])[0]), s.get("artist") or "", station,
+                       json.dumps(s.get("like") or [], ensure_ascii=False), json.dumps(s.get("sources") or []), 1 if s.get("fresh") else 0) for s in picks if s.get("outside")])
+        c.execute("delete from ap_picks where at < ?", (now - 366 * 86400,))
     with db_lock, db() as c:  # History's copy: matched to the play by its address and the time it was added
         c.executemany("insert into ap_why values (?, ?, ?)", [(t["url"], now, s["why"]) for t, s in zip(got, picks) if t.get("url")])
         c.execute("delete from ap_why where at < ?", (now - 366 * 86400,))
