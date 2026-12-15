@@ -59,7 +59,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; margin: 0; letter-sp
 .btn.ghost { background: rgba(255, 255, 255, .1); color: var(--ink); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 .acts.col { flex-direction: column; align-items: stretch; }
-.pill { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border: 1px solid var(--rule); border-radius: 17px; font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.pill { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; white-space: nowrap; border: 1px solid var(--rule); border-radius: 17px; font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
 .pill .ic { width: 17px; height: 17px; }
 .mast .backbtn { flex: none; width: 44px; height: 44px; margin: 0 -10px 0 -12px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: var(--dim); }
 .mast .backbtn:active { background: rgba(255, 255, 255, .08); }
@@ -67,7 +67,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; margin: 0; letter-sp
 /* ── the masthead ── */
 .mast { display: flex; align-items: center; gap: 10px 26px; height: calc(env(safe-area-inset-top, 0px) + 22px + 52px + 16px); padding: calc(env(safe-area-inset-top, 0px) + 22px) var(--gut) 16px; border-bottom: 1px solid var(--rule); } /* level with the rail's 52px logo */
 .mast { position: relative; z-index: 2; margin-bottom: 26px; }
-.v-discover .mast, .v-artist .mast, .v-album .mast { margin-bottom: 0; }
+.v-discover .mast, .v-artist .mast, .v-album .mast, .v-away .mast { margin-bottom: 0; }
 .mast-name { flex: 0 0 auto; min-width: 0; max-width: 46%; overflow: hidden; text-overflow: ellipsis; font: 700 34px/52px var(--display); letter-spacing: -.03em; white-space: nowrap; }
 .mast-stat { font: 15px var(--serif); color: var(--dim); white-space: nowrap; }
 .mast-stat b { font: 700 20px var(--display); color: var(--ink); }
@@ -217,7 +217,7 @@ h4.sub { margin: 1.4em 0 .5em; font: 600 12px var(--sans); letter-spacing: .18em
 .faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 30px 18px; padding: 0 var(--gut) 0 var(--gut); margin-right: 40px; }
 .faces .face { margin: 0 auto; }
 .letters { position: fixed; right: 6px; top: 120px; bottom: calc(var(--barh) + var(--safe-b) + 20px); display: flex; flex-direction: column; justify-content: space-between; z-index: 3; }
-.letters button { font: 700 11px var(--sans); color: var(--faint); padding: 1px 8px; }
+.letters button { font: 700 11px var(--sans); color: var(--faint); padding: 1px 10px; }
 .letters button.on { color: var(--accent); transform: scale(1.25); } /* the letter being looked at */
 .v-artists:not([hidden]) .letters { display: flex; }
 .view:not(.v-artists):not(.v-albums):not(.v-vinyl):not(.v-genre) .letters { display: none; }
@@ -392,14 +392,15 @@ input[type=range].vol::-webkit-slider-thumb { -webkit-appearance: none; width: 2
   .mast-acts .pill { width: auto; height: 36px; padding: 0 13px; border-radius: 18px; }
   .mast-acts.grow { flex: 1 1 100%; max-width: none; }
   .v-discover .mast-acts { margin-left: 0; width: 100%; }
-  .v-discover .mast-acts .pill { flex: 1; justify-content: center; }
+  .v-discover .mast-acts .pill { flex: 1; justify-content: center; padding: 0 8px; letter-spacing: .04em; } /* Random artist on one line (it wrapped in two, 2026-12-15) */
+  .v-discover .mast-acts .pill.gear { flex: none; width: 40px; padding: 0; }
   .mast-acts.segs { width: 100%; margin-left: 0; }
   .mast .seg { width: 100%; }
   .mast .seg button { flex: 1; padding: 0 6px; }
   #rail .rail-mark { display: none; }
   /* an album's or an artist's own page carries its name large just below: the bar keeps the way back and the page's buttons */
-  .v-album .mast-name, .v-artist .mast-name { display: none; }
-  .v-album .mast, .v-artist .mast { flex-wrap: nowrap; }
+  .v-album .mast-name, .v-away .mast-name, .v-artist .mast-name { display: none; }
+  .v-album .mast, .v-away .mast, .v-artist .mast { flex-wrap: nowrap; }
   .hero h1 .heart { width: 42px; height: 42px; }
   .hero h1 .heart .ic { width: 22px; height: 22px; }
   .mast .backbtn { margin: 0 -8px 0 -10px; }
@@ -626,14 +627,14 @@ a.btn { justify-content: center; }
 .album-head .acts .btn[aria-label] { width: 46px; padding: 0; justify-content: center; flex: none; }
 
 /* an album's or an artist's page: the bar stays at the top; its small title and lines only once the big title has gone under it */
-.v-album .mast, .v-artist .mast { position: -webkit-sticky; position: sticky; top: 0; z-index: 6; transition: background .25s, border-color .25s; border-bottom-color: transparent; }
-.v-album.scrolled .mast, .v-artist.scrolled .mast { background: rgba(13, 12, 11, .82); -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3); border-bottom-color: var(--rule); }
-.v-album .mast-name, .v-album .mast-line, .v-artist .mast-name, .v-artist .mast-line { opacity: 0; transition: opacity .25s; }
-.v-album.scrolled .mast-name, .v-album.scrolled .mast-line, .v-artist.scrolled .mast-name, .v-artist.scrolled .mast-line { opacity: 1; }
+.v-album .mast, .v-away .mast, .v-artist .mast { position: -webkit-sticky; position: sticky; top: 0; z-index: 6; transition: background .25s, border-color .25s; border-bottom-color: transparent; }
+.v-album.scrolled .mast, .v-away.scrolled .mast, .v-artist.scrolled .mast { background: rgba(13, 12, 11, .82); -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3); border-bottom-color: var(--rule); }
+.v-album .mast-name, .v-album .mast-line, .v-away .mast-name, .v-away .mast-line, .v-artist .mast-name, .v-artist .mast-line { opacity: 0; transition: opacity .25s; }
+.v-album.scrolled .mast-name, .v-album.scrolled .mast-line, .v-away.scrolled .mast-name, .v-away.scrolled .mast-line, .v-artist.scrolled .mast-name, .v-artist.scrolled .mast-line { opacity: 1; }
 .v-artist .hero.tall { margin-top: calc(-1 * (env(safe-area-inset-top, 0px) + 22px + 52px + 16px)); } /* the picture runs up under the bar */
 .v-artist .hero.tall .hero-text { padding-top: 110px; }
 @media (max-width: 760px) {
-  .v-album .mast, .v-artist .mast { position: relative; } /* the phone's page scrolls as one */
+  .v-album .mast, .v-away .mast, .v-artist .mast { position: relative; } /* the phone's page scrolls as one */
   .v-artist .hero.tall { margin-top: 0; }
 }
 
@@ -693,6 +694,7 @@ a.btn { justify-content: center; }
 .dots { position: absolute; z-index: 2; left: 0; right: 0; bottom: 22px; display: flex; justify-content: center; gap: 10px; }
 .dots button { width: 9px; height: 9px; border-radius: 5px; background: rgba(242, 236, 226, .35); transition: width .3s, background .3s; }
 .dots button.on { width: 28px; background: var(--ink); }
+.dots button { position: relative; } .dots button::before { content: ""; position: absolute; inset: -14px -5px; } /* a finger's reach around a 9px dot */
 @media (max-width: 760px) {
   .cover { height: 620px; }
   .slide { padding: 24px var(--gut) 58px; }
@@ -767,7 +769,7 @@ html.lite * { -webkit-backdrop-filter: none !important; backdrop-filter: none !i
 html.lite #bar { background: #161412; }
 html.lite .btn.ghost { background: #2a2622; }
 html.lite .backbtn, html.lite .chip, html.lite .hero h1 .heart { background: rgba(13, 12, 11, .8); }
-html.lite .v-album.scrolled .mast, html.lite .v-artist.scrolled .mast { background: #0f0e0d; }
+html.lite .v-album.scrolled .mast, html.lite .v-away.scrolled .mast, html.lite .v-artist.scrolled .mast { background: #0f0e0d; }
 html.lite .album-bg img, html.lite .np-bg img, html.lite .hero-img.blur { display: none; }
 html.lite .album-bg { background: radial-gradient(ellipse at 30% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%); }
 html.lite .np-bg { background: radial-gradient(ellipse at 30% 30%, color-mix(in srgb, var(--accent) 26%, #0d0c0b), #0d0c0b 75%); }
@@ -931,10 +933,10 @@ html.still .eq i, html.still .hero.skeleton, html.still .trk.ph, html.still .vie
 html.osk-up .view { padding-bottom: 420px; }
 
 /* the pencil on an artist's picture */
-.hero .pic-edit { position: absolute; right: var(--gut); bottom: 40px; z-index: 2; width: 40px; height: 40px; border-radius: 20px; border: 0; display: flex; align-items: center; justify-content: center;
+.hero .pic-edit { position: absolute; right: var(--gut); top: 16px; /* top right at every size: at the foot it sat on the last of a wrapped row of buttons (iPad, 2026-12-15) */ z-index: 2; width: 40px; height: 40px; border-radius: 20px; border: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(13, 12, 11, .55); color: var(--ink); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); cursor: pointer; }
 .hero .pic-edit .ic { width: 18px; height: 18px; }
-@media (max-width: 760px) { .hero .pic-edit { top: 16px; bottom: auto; right: 16px; } }
+@media (max-width: 760px) { .hero .pic-edit { right: 16px; } }
 
 /* the shelves' people on the cover: a birthday's silver foil sticker; a quiet card for the day one of them died */
 .stamp-born, .stamp-memory { position: absolute; z-index: 1; top: 30px; right: var(--gut); transform: rotate(7deg); }
@@ -994,8 +996,8 @@ a.inlink:hover { color: var(--accent); }
 /* the magazine mock-up (#/mag/NAME): print's rules, columns and margins, still in the dark */
 .mag { max-width: 1060px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 18px) var(--gut) 60px; color: #ece4d6; }
 .mag-run { display: flex; align-items: center; gap: 18px; padding: 10px 0; border-top: 3px double rgba(236, 228, 214, .5); border-bottom: 1px solid rgba(236, 228, 214, .3); font: 700 11px var(--sans); letter-spacing: .24em; text-transform: uppercase; color: rgba(236, 228, 214, .7); }
-.mag-run span:nth-child(2) { font: italic 700 18px var(--display); letter-spacing: 0; text-transform: none; color: #ece4d6; }
-.mag-run span:nth-of-type(3) { margin-left: auto; }
+.mag-run .mr-name { font: italic 700 18px var(--display); letter-spacing: 0; text-transform: none; color: #ece4d6; }
+.mag-run .mr-date { margin-left: auto; } /* by class: counting children broke when the way back came first (2026-12-15) */
 .mag-run .backbtn { position: static; width: 32px; height: 32px; }
 .mag-dept { margin-top: 34px; font: 800 12px var(--sans); letter-spacing: .3em; text-transform: uppercase; color: var(--accent); }
 .mag-head { margin: 8px 0 0; font: 700 clamp(64px, 11vw, 132px)/.9 var(--display); letter-spacing: -.03em; }
@@ -1029,7 +1031,7 @@ a.inlink:hover { color: var(--accent); }
 .mag-guide em { font: italic 13px var(--serif); color: rgba(236, 228, 214, .6); }
 .mag-foot { margin-top: 40px; padding-top: 12px; border-top: 1px solid rgba(236, 228, 214, .3); font: italic 18px var(--serif); color: rgba(236, 228, 214, .75); }
 .mag-foot a { color: #ece4d6; }
-@media (max-width: 900px) { .mag-cols { grid-template-columns: minmax(0, 1fr); } .mag-body { column-count: 1; } .mag-run span:nth-child(3) { display: none; } }
+@media (max-width: 900px) { .mag-cols { grid-template-columns: minmax(0, 1fr); } .mag-body { column-count: 1; } .mag-run .mr-date { display: none; } .mag-run .mr-sec { margin-left: auto; } }
 
 /* the magazine's tabs: a section index under the headline */
 .mag-tabs { display: flex; gap: 28px; margin-top: 26px; border-bottom: 1px solid rgba(236, 228, 214, .25); }
@@ -1220,6 +1222,7 @@ html.mag .mast-line span { letter-spacing: .24em; }
 .ff-edit { width: 26px; height: 26px; margin-left: 6px; vertical-align: middle; display: inline-flex; }
 .ff-edit .ic { width: 13px; height: 13px; }
 .mag-tabs .mag-actbar { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
+@media (pointer: coarse) { .mag-tabs .mag-actbar button { min-height: 40px; } .mag-tabs .mag-actbar { row-gap: 0; } } /* a finger's reach: they were 16px tall on the iPad (2026-12-15) */
 @media (max-width: 640px) { .mag-tabs { flex-wrap: wrap; gap: 14px 20px; } } /* a record's six tabs ran 184px off a phone */
 .mag-actbar .seed-btn.on .ic, .mag-acts .seed-btn.on .ic { color: var(--accent); }
 .ff-edit { align-items: center; justify-content: center; padding: 0; border-radius: 13px; border: 1px dashed rgba(236, 228, 214, .35); background: none; color: rgba(236, 228, 214, .7); cursor: pointer; }
@@ -1327,6 +1330,7 @@ html.mag .mast-line span { letter-spacing: .24em; }
 .vpull-art img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .vpull-art .noart { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font: 90px var(--display); color: var(--faint); }
 .vpull-text .kicker { display: flex; align-items: center; gap: 6px; }
+.v-vinyl .vpull { margin-right: calc(var(--gut) + 18px); } /* clear of the letters, as the grid below it */
 .vpull-text h2 { font: 700 clamp(30px, 4vw, 48px)/1 var(--display); margin: 10px 0 6px; }
 .vpull-text h2 a, .vpull-by { color: inherit; text-decoration: none; }
 .vpull-by { font: 600 18px var(--sans); }
@@ -1822,9 +1826,12 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .face .ph { position: relative; }
 .face-play { position: absolute; right: 6px; bottom: 6px; width: 38px; height: 38px; border-radius: 19px; border: 0; background: rgba(236, 228, 214, .92); color: #14110f; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0, 0, 0, .45); cursor: pointer; }
 .face-play .ic { width: 17px; height: 17px; }
+.face-no { position: absolute; right: 2px; top: 2px; width: 32px; height: 32px; border-radius: 16px; border: 0; background: rgba(20, 17, 15, .72); color: var(--ink); display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: .8; }
+.face-no .ic { width: 14px; height: 14px; }
+@media (hover: hover) { .face-no { opacity: 0; } .face:hover .face-no, .face-no:focus-visible { opacity: .9; } }
 .rel-play { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-right: 8px; vertical-align: -6px; border-radius: 13px; border: 1px solid var(--rule); background: none; color: var(--ink); cursor: pointer; }
 .rel-play .ic { width: 12px; height: 12px; }
-.person-acts { margin: 8px 0 4px; }
+.person-acts { margin: 22px 0 4px; padding: 0 var(--gut); } /* inside the page's gutter, as every page's own content (it sat on the rail, 2026-12-15) */
 
 /* MusicBrainz use, day by day */
 .mb-days { width: 100%; border-collapse: collapse; margin: 6px 0 14px; font: 14px var(--sans); }

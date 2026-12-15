@@ -301,7 +301,7 @@ class Tidal:
         facts = dict((y.get("text") or "").split(": ", 1) for y in info if y.get("type") == "text" and ": " in (y.get("text") or ""))
         return {"artist": a or artist, "album": t, "cover": self._cover(x), "term": term, "i": best,
                 "details": {k2: facts[k1] for k1, k2 in (("Duration", "length"), ("Year", "released")) if facts.get(k1)},
-                "tracks": [{"n": n + 1, "title": (s.get("name") or "").split("\n")[0], "k": n, "url": s.get("url") or ""} for n, s in enumerate(y for y in songs if y.get("isaudio") or y.get("type") == "audio")],
+                "tracks": [{"n": n + 1, "title": (s.get("name") or "").split("\n")[0], "k": n, "url": s.get("url") or "", "secs": int(float(s.get("duration") or 0))} for n, s in enumerate(y for y in songs if y.get("isaudio") or y.get("type") == "audio")],
                 "year": facts.get("Year", ""), "kept": any("Remove from TIDAL favorites" in (y.get("text") or "") for y in info)}
 
     def play_release(self, term, i, track, how, player, qid=None):

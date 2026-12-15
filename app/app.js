@@ -221,6 +221,13 @@ const on = (group, k) => !(group === "features" && A.cfg && A.cfg.backend === "m
 const device = { get: (k, d) => store.get("sq-dev-" + k, d), set: (k, v) => store.set("sq-dev-" + k, v) };
 const A = { cfg: null, marks: { album: {}, track: {}, artist: {} }, npTab: "next", albums: [], byId: new Map(), artists: [], byArtist: new Map(), artistInfo: new Map(), genres: [], rooms: [], room: store.get("sq-room", ""),
   st: null, stAt: 0, curKey: "\u0000", profiles: new Map(), views: new Map(), home: null, homeAt: 0 };
+// the room this screen plays in, once begin() has chosen it, and the first word of what it's playing: a page drawn
+// sooner waits for them (the plugins' Discover shelves are asked as that room; Kindred spirits needs what's playing),
+// never more than a few seconds
+A.roomKnown = new Promise(r => { A.roomIs = r; });
+A.stKnown = new Promise(r => { A.stIs = r; });
+const roomSoon = () => Promise.race([A.roomKnown, new Promise(r => setTimeout(r, 10000))]);
+const stSoon = () => Promise.race([A.stKnown, new Promise(r => setTimeout(r, 10000))]);
 
 /* What the first page was drawn from, kept on this device: the next time it opens, the page is drawn at once from it,
    and the house's answers (asked for by index.html at the same moment) put it right when they come, redrawn only when
@@ -751,7 +758,19 @@ function recLink(body, said) {
 // releases, Beyond your library, the service's search results); their own page and the library's albums stay theirs
 function loadBans() { return api("/api/bans").then(r => { A.banned = new Set((r.bans || []).filter(b => b.kind === "artist").map(b => b.key)); }).catch(() => { A.banned = A.banned || new Set(); }); }
 const isBanned = name => !!(A.banned && name && A.banned.has(norm(name)));
-const sims = p => ((p && p.qobuz && p.qobuz.similar) || []).filter(s => !isBanned(s.name));
+// who's alike, as every page lists them: the profile's kin (the server's, by Squatchmix's rules: the service's similar
+// artists, ListenBrainz's and members' other bands, the house's leans and bans), else the service's list as kept
+const sims = p => ((p && (p.kin || (p.qobuz && p.qobuz.similar))) || []).filter(s => !isBanned(s.name));
+// the line under one: whose they are (Wilco's Jeff Tweedy is "Of Wilco", not new), in your library, heard before, new
+const simLine = s => s.tie ? (s.tie.kind === "member" ? T("Of {band}", { band: esc(s.tie.of) }) : s.tie.kind === "band" ? T("{name}'s band", { name: esc(s.tie.of) }) : T("Shares members with {band}", { band: esc(s.tie.of) }))
+  : onShelves(s.name) ? T("in your library") : s.heard ? T("heard before") : T("new to you");
+const simNew = s => !s.tie && !s.heard && !onShelves(s.name);
+const simFace = s => face(s.name, s.image, simLine(s), simNew(s) ? "new" : "");
+const simOrder = list => list.filter(x => !onShelves(x.name)).concat(list.filter(x => onShelves(x.name))); // the new first: finding them is the point
+// Beyond your library's line: whose they are, else the house's artists they're like
+// a card in Beyond your library: with Not for me (less often in Squatchmix, and gone from the suggestions)
+const beyondFace = b => face(b.name, b.image, beyondLine(b), b.tie ? "" : "new").replace('<div class="ph">', `<div class="ph"><button class="face-no" data-act="notForMe" data-v="${esc(b.name)}" aria-label="${T("Not for me")}" title="${T("Not for me")}">${icon("close")}</button>`);
+const beyondLine = b => b.tie ? simLine(b) : (b.because || []).length ? T("like {names}", { names: esc(b.because.slice(0, 2).join(", ")) }) : "";
 function loadLinks() { return api("/api/record-links").then(r => { A.links = r.links || []; }).catch(() => { A.links = A.links || []; }); }
 const linkOf = (names, title) => (A.links || []).find(l => names.some(n => n && l.who === norm(n) && l.svc === recordKey(title, n)));
 function loadFound() { return api("/api/found").then(r => { A.found = new Map((r.found || []).map(x => [x[0], x])); }).catch(() => { A.found = A.found || new Map(); }); }
@@ -851,7 +870,7 @@ function watchHead() {
   if (headT) return;
   headT = requestAnimationFrame(() => {
     headT = 0;
-    if (!current || ["album", "artist", "show"].indexOf(current.kind) < 0) return;
+    if (!current || ["album", "away", "artist", "show"].indexOf(current.kind) < 0) return; // an album off the shelves (away) as one on them
     const big = $(".al-title, .hero h1", current.el), bar = $(".mast", current.el);
     if (!big || !bar) return;
     current.el.classList.toggle("scrolled", big.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom);
@@ -935,7 +954,6 @@ function drawDiscover(el) {
   const h = A.home || { rotation: [], back: [], rediscover: [], connections: [], beyond: [], decade_albums: [] };
   // the lead: an artist picked at random when asked for (until "Back to what's playing"), else what is playing, else the artist of the day
   // the top: the day's cover stories, turning; a random artist in their place when one is asked for
-  const playing = nowArtist();
   if (A.cover) A.cover.stories = A.cover.stories.filter(st => st.kind !== "night" || on("features", "archive"));
   if (A.heroAlbum) drawAlbumHero($("#d-hero", el), A.heroAlbum);
   else if (A.heroPick) drawHero($("#d-hero", el), A.heroPick, T("Picked at random from your library"));
@@ -944,7 +962,7 @@ function drawDiscover(el) {
   const parts = {}, put = (k, html) => { parts[k] = html; }; // set in the house's order below
   if (on("discover", "stations") && A.stations && A.stations.stations.length) put("stations", section(T("The radio"), T("Stations"), shelf(A.stations.stations.map(stationCard).concat([newStationCard()]))));
   else if (on("discover", "stations") && on("features", "stations") && A.stations && A.settling && !A.settling.settled) put("stations", section(T("The radio"), T("Stations"), `<p class="dim squatch-note">${T("Stations come once the squatch has sniffed out your biggest genres.")}</p>`));
-  if (on("discover", "because") && playing) put("because", `<div id="d-because"></div>`);
+  if (on("discover", "because")) put("because", `<div id="d-because"></div>`); // filled once what's playing is known (becauseFill)
   if (on("discover", "rotation") && h.rotation.length) put("rotation", section(T("From the listening log"), T("On rotation"), shelf(h.rotation.map(n => face(n, "", nn(albumsBy(n).length, "album") + " " + T("in your library"))))));
   if (on("discover", "back") && h.back.length) put("back", section(T("Not finished"), T("Pick up where you left off"), shelf(h.back.map(id => albumCard(A.byId.get(id))))));
   if (on("discover", "new") && (h.new || []).length) put("new", section(T("Recent releases"), T("New from your artists"), shelf(h["new"].map(newCard))));
@@ -960,7 +978,7 @@ function drawDiscover(el) {
   if (on("discover", "sounds") && sounds.length) put("sounds", section(T("By ear"), T("Sounds like what you've been playing"), shelf(sounds.map(a => albumCard(a))), "", "sounds"));
   if (on("discover", "kexp") && (h.kexp || []).length) put("kexp", section(T("Live on KEXP"), T("Your artists in the studio"), shelf(h.kexp.map(kexpCard)), "", "kexp"));
   if (on("discover", "explored") && (A.explored || []).length) put("explored", section(T("Where you've been"), T("Recently explored"), shelf(A.explored.map(exploredCard))));
-  if (on("discover", "beyond") && h.beyond.length) put("beyond", section(T("Not in your library yet"), T("Beyond your library"), shelf(h.beyond.filter(b => !isBanned(b.name)).map(b => face(b.name, b.image, b.because.length ? "like " + esc(b.because.slice(0, 2).join(", ")) : "", "new"))), "", "beyond"));
+  if (on("discover", "beyond") && h.beyond.length) put("beyond", section(T("Not in your library yet"), T("Beyond your library"), shelf(h.beyond.filter(b => !isBanned(b.name)).map(beyondFace)), "", "beyond"));
   if (on("discover", "archive") && A.archive.length) put("archive", section(T("From the Internet Archive"), T("Live in your library"), shelf(A.archive.map(x => archCard(x))), `<a class="more" href="#/albums" data-act="tagFilter" data-v="@archive">${T("All of them")}</a>`));
   const loved = shuffled(A.albums.filter(a => albumRating(a) >= 5), seeded(h.date || ""));
   if (on("discover", "loved") && loved.length) put("loved", section(T("Rated the highest"), squatches() ? T("Five squatches") : T("Five stars"), shelf(loved.slice(0, 20).map(a => albumCard(a))), `<a class="more" href="#/albums" data-act="tagFilter" data-v="@top">${T("All of them")}</a>`));
@@ -975,7 +993,7 @@ function drawDiscover(el) {
     if (g.length) put("genre", section(T("Genre of the day"), esc(h.genre), shelf(g.map(a => albumCard(a))), `<a class="more" href="#/genre/${encodeURIComponent(h.genre)}">${T("The whole bin")}</a>`));
   }
   $("#d-body", el).innerHTML = discOrder(false).filter(k => parts[k]).map(k => parts[k]).join("");
-  if (playing) profile(playing).then(p => { const box = $("#d-because", el); if (box) box.outerHTML = becauseHtml(p); }).catch(() => {});
+  becauseFill(el, "#d-because", html => html);
   PLUG_SHELVES.forEach(p => { if ($("#d-" + p.k, el)) plugShelf(p).then(html => { const box = $("#d-" + p.k, el); if (box) box.outerHTML = plugMark(p, html); }); });
   if ($("#d-spot", el)) profile(h.spotlight).then(p => { const box = $("#d-spot", el); if (box) box.outerHTML = spotlightHtml(p); }).catch(() => {});
 }
@@ -990,7 +1008,9 @@ A.plug = {}; // each shelf's items as last read (five minutes)
 function plugItems(p) {
   const hit = A.plug[p.tag];
   if (hit && Date.now() - hit.at < 300000) return Promise.resolve(hit.items);
-  return lms(A.room || "", [p.tag, "items", 0, 30]).then(r => {
+  // asked as this screen's room, once it's chosen: a first page drawn sooner asked as no player, and Lyrion turned that
+  // away (502), leaving the Magazine's front without Listen later and Highly rated (2026-12-15)
+  return roomSoon().then(() => A.room ? lms(A.room, [p.tag, "items", 0, 30]) : { loop_loop: [] }).then(r => {
     const items = (r.loop_loop || []).filter(it => it.id != null && (+it.isaudio || it.type === "playlist" || it.type === "audio"));
     A.plug[p.tag] = { at: Date.now(), items: items };
     return items;
@@ -1100,7 +1120,7 @@ const coverStories = () => ((A.cover && A.cover.stories) || []).concat(shelfStor
 function drawCover(box) {
   const stories = coverStories();
   box.className = "cover";
-  box.innerHTML = `<div class="slides">${stories.map(coverSlide).join("")}</div>${stories.length > 1 ? `<div class="dots">${stories.map((s, i) => `<button class="${i === 0 ? "on" : ""}" data-act="coverGo" data-v="${i}" aria-label="Story ${i + 1}"></button>`).join("")}</div>` : ""}`;
+  box.innerHTML = `<div class="slides">${stories.map(coverSlide).join("")}</div>${stories.length > 1 ? `<div class="dots">${stories.map((s, i) => `<button class="${i === 0 ? "on" : ""}" data-act="coverGo" data-v="${i}" aria-label="${T("Story {n}", { n: i + 1 })}"></button>`).join("")}</div>` : ""}`;
   box.querySelectorAll(".sl-bg img").forEach(img => tint(img, img.closest(".slide")));
   A.coverAt = 0; clearInterval(A.coverT);
   const first = +((/[?&]slide=(\d)/.exec(location.search) || [])[1] || 0); // ?slide=N opens on that story (for looking at each)
@@ -1161,12 +1181,22 @@ function drawAlbumHero(box, id) {
   paint("");
   albumData(id).then(d => { if (d.review) paint(d.review); }).catch(() => {});
 }
+// Kindred spirits on Discover, once the first word of what's playing is in (a page drawn before it came had none, and
+// went without); nothing playing, the place is let go
+function becauseFill(el, sel, wrap) {
+  stSoon().then(() => {
+    const who = nowArtist(), box = $(sel, el);
+    if (!box) return;
+    if (!who) return box.remove();
+    return profile(who).then(p => { const b = $(sel, el); if (!b) return; const html = becauseHtml(p); if (html) b.outerHTML = wrap(html); else b.remove(); });
+  }).catch(() => {});
+}
 function becauseHtml(p) {
   const sim = sims(p).slice();
   if (!sim.length) return "";
   sim.sort((a, b) => (onShelves(b.name) ? 1 : 0) - (onShelves(a.name) ? 1 : 0));
   const name = (p.qobuz && p.qobuz.name) || p.name;
-  return section(T("Because you're listening to {name}", { name: esc(name) }), T("Kindred spirits"), shelf(sim.map(s => face(s.name, s.image, onShelves(s.name) ? T("in your library") : T("new to you")))));
+  return section(T("Because you're listening to {name}", { name: esc(name) }), T("Kindred spirits"), shelf(sim.map(simFace)));
 }
 function spotlightHtml(p) {
   const name = (p.qobuz && p.qobuz.name) || p.name, text = (p.wiki && p.wiki.extract) || (p.qobuz && p.qobuz.bio) || "";
@@ -1254,7 +1284,7 @@ VIEWS.away = function (el, arg) {
       if (t) t.outerHTML = `<p class="dim">${r.error === "no Qobuz" ? (isMA() ? `Not in your library, and Music Assistant has no streaming service to find it on.` : `Not in your library, and Lyrion has no ${SVC()} plugin to find it on.`) : r.error === "failed" ? `${SVC()} didn't answer. The squatch knocked twice.` : `${SVC()} doesn't have this one.`} <a href="#/search" data-act="findWork" data-v="${esc(artist + " " + title)}">${T("Search for it")}</a></p>`;
       $(".aw-acts", el).hidden = true;
     } else {
-      t.outerHTML = `<div class="tracks${mag ? " mag-tracks" : ""}">${r.tracks.map((s, i) => `<div class="trk" data-act="awayTrack" data-v="${s.k}"><span class="n">${s.n}</span><span class="tt">${esc(s.title)}</span><button class="trk-more" data-act="awayTrackMenu" data-v="${i}" aria-label="${T("More")}">${icon("more")}</button></div>`).join("")}</div>`;
+      t.outerHTML = `<div class="tracks${mag ? " mag-tracks" : ""}">${r.tracks.map((s, i) => `<div class="trk" data-act="awayTrack" data-v="${s.k}"><span class="n">${s.n}</span><span class="tt">${esc(s.title)}</span>${s.secs ? `<span class="d">${mmss(s.secs)}</span>` : ""}<button class="trk-more" data-act="awayTrackMenu" data-v="${i}" aria-label="${T("More")}">${icon("more")}</button></div>`).join("")}</div>`;
       const d = r.details, facts = [d.type && d.type !== "Album" ? d.type : "", r.year, d.label, d.genre, d.length ? d.length.replace(/^0:/, "") : ""].filter(Boolean);
       const fact = v => v === d.label ? labelLinks(v) : esc(v); // its label, a way in to what else the label put out
       const f = $(".aw-facts", el); if (f) f.innerHTML = mag ? facts.filter(v => v !== r.year).map(fact).join(" &middot; ") + ` &middot; On ${SVC()}` : [esc(T("Not in your library"))].concat(facts.map(fact)).join(" &middot; ");
@@ -1291,7 +1321,7 @@ VIEWS.artist = function (el, name) {
     const log = heard.plays ? `<span class="mast-stat"><b>${heard.plays}</b> ${heard.plays === 1 ? "play" : "plays"}${heard.last ? " &middot; " + T("last {date}", { date: new Date(heard.last * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }) }) : ""}</span>` : "";
     el.innerHTML = `${pageBar(esc(realName), [T("Artist"), mine.length ? `${nn(mine.length, "album")} in your library` : "Not in your library yet"], log, true)}<div class="hero tall">${bg}<div class="hero-shade"></div><button class="pic-edit" data-act="artistPic" aria-label="${T("Change their picture")}">${icon("edit")}</button><div class="hero-text"><div class="kicker">${heroMeta(p) || T("Artist")}</div>
         <h1>${hearted(realName, mk("artist", norm(realName), "heart"))}</h1>${allTags.length ? `<div class="genres">${genres.map(g => `<span>${esc(g)}</span>`).join("")}<button class="g-edit" data-act="artistTags" aria-label="${T("Choose their tags")}">${icon("edit")}</button></div>` : ""}
-        <div class="acts">${mine.length ? `<button class="btn" data-act="shuffleArtist" data-v="${esc(name)}">${icon("shuffle")} ${T("Shuffle")}</button>` : ""}
+        <div class="acts">${mine.length ? `<button class="btn" data-act="shuffleArtist" data-v="${esc(name)}">${icon("shuffle")} ${T("Shuffle")}</button>` : `<button class="btn" data-act="spinBest" data-v="${esc(realName)}">${icon("play")} ${T("Their best-known song")}</button>`}
         ${mine.length ? `<button class="btn ghost" data-act="artistRadio" data-v="${esc(name)}">${icon("radio")} ${T("Artist radio")}</button>` : ""}
         ${mine.length ? `<button class="btn ghost" data-act="playAlbum" data-v="${mine[mine.length - 1][0]}">${icon("play")} ${T("Latest in your library")}</button>` : ""}
         ${banBtn({ k: "artist", artist: realName }, true)}
@@ -1307,7 +1337,7 @@ VIEWS.artist = function (el, name) {
       ${appearsOn(realName).length ? section(T("On other people's records"), T("Appears on"), shelf(appearsOn(realName).map(a => albumCard(a)))) : ""}
       <div id="ar-arch">${archShelf(archArtistCache.get(norm(realName)) && archArtistCache.get(norm(realName)).done)}</div>
       ${(p.kexp || []).length ? section(T("Live on KEXP"), T("In the studio"), shelf(p.kexp.map(kexpCard))) : ""}
-      ${sims(p).length ? section(T("If you like {name}", { name: esc(realName) }), T("Similar artists"), shelf(sims(p).filter(s => !onShelves(s.name)).map(s => face(s.name, s.image, T("new to you"), "new")).concat(sims(p).filter(s => onShelves(s.name)).map(s => face(s.name, s.image, T("in your library")))))) : ""}
+      ${sims(p).length ? section(T("If you like {name}", { name: esc(realName) }), T("Similar artists"), shelf(simOrder(sims(p)).map(simFace))) : ""}
       ${p.photos && p.photos.length > 1 ? section("", T("Photos"), `<div class="photos">${p.photos.map(x => `<img loading="lazy" decoding="async" src="${esc(pic(x.url, 640))}" alt="">`).join("")}</div>`) : ""}
       ${p.partial ? `<p class="dim center">${T("More is on its way from MusicBrainz and Wikipedia&hellip;")}</p>` : ""}`;
     el.dataset.artist = realName;
@@ -1393,7 +1423,7 @@ const MAG = {};
 function magRun(section) {
   const issue = Math.floor((Date.now() - new Date("2026-01-01").getTime()) / 86400000) + 1;
   const when = new Date().toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" });
-  return `<header class="mag-run"><button class="backbtn" data-act="back" aria-label="${T("Back")}">${icon("back")}</button><span>Soundsquatch</span><span>${section}</span><span>No. ${issue} &middot; ${edition()} &middot; ${esc(when)}</span><button class="mast-search" data-act="searchOpen" aria-label="${T("Search")}">${icon("search")}</button></header>`;
+  return `<header class="mag-run"><button class="backbtn" data-act="back" aria-label="${T("Back")}">${icon("back")}</button><span class="mr-name">Soundsquatch</span><span class="mr-sec">${section}</span><span class="mr-date">No. ${issue} &middot; ${edition()} &middot; ${esc(when)}</span><button class="mast-search" data-act="searchOpen" aria-label="${T("Search")}">${icon("search")}</button></header>`;
 }
 VIEWS.mag = function (el, name) {
   el.innerHTML = `<div class="mag">${gathering()}</div>`;
@@ -1414,7 +1444,7 @@ VIEWS.mag = function (el, name) {
     const tags = ((mb.genres || []).filter(g => (p.hidden_tags || []).indexOf(g) < 0)).slice(0, 4);
     // kindred artists, Qobuz's: the ones new to the house first (the point is finding them), then the ones already here
     const vinylOnly = (A.vinylOnly || []).filter(r => norm(r[2]) === norm(realName) || norm(r[2]) === norm(name)).sort((x, y) => (x[3] || 9999) - (y[3] || 9999));
-    const sim = sims(p), like = sim.filter(x => !onShelves(x.name)).concat(sim.filter(x => onShelves(x.name)));
+    const sim = sims(p), like = simOrder(sim);
     const shows = A.archive.filter(x => norm(x.artist) === norm(realName) || norm(x.artist) === norm(name));
     const tab = (/[?&]tab=(\w+)/.exec(location.search) || [])[1] || (mine.length || shows.length ? store.get("sq-mag-tab", "story") : (el.magTab || "records")); // ?tab= for a screenshot // nothing on the shelves: their records elsewhere first
     // the records by kind, each kind by date: the studio ones on The records, every live one (theirs, and the tapes) on Live
@@ -1442,10 +1472,10 @@ VIEWS.mag = function (el, name) {
       <div class="mag-dept">${T("Profile")}</div>
       <h1 class="mag-head">${esc(realName)}</h1>
       ${deck ? `<p class="mag-deck">${esc(deck)}</p>` : ""}
-      <div class="mag-by">${T("Words")} <b>${writer ? esc(writer) + "</b> for <b>AllMusic" : p.qobuz && p.qobuz.bio ? "Qobuz" : "Wikipedia"}</b>${credit ? ` &middot; Photograph <b>${credit}</b>` : ""} &middot; Shelved <b>${nn(mine.length, "record")}</b>${mbx() ? ` &middot; <button class="who-edit" data-act="artistWho">${p.lock ? T("Chosen by you") : T("Not them?")}</button>` : ""}</div>
+      <div class="mag-by">${T("Words")} <b>${writer ? esc(writer) + "</b> for <b>AllMusic" : p.qobuz && p.qobuz.bio ? "Qobuz" : "Wikipedia"}</b>${credit ? ` &middot; ${T("Photograph")} <b>${credit}</b>` : ""} &middot; ${mine.length ? `${T("Shelved")} <b>${nn(mine.length, "record")}</b>` : T("Not in your library yet")}${mbx() ? ` &middot; <button class="who-edit" data-act="artistWho">${p.lock ? T("Chosen by you") : T("Not them?")}</button>` : ""}</div>
       <nav class="mag-tabs">${[["story", T("The story"), ""], ["records", T("The records"), studioCount], ["live", "Live", liveCount]].filter(t => t[0] !== "live" || t[2]).map(t =>
         `<button class="${t[0] === tab ? "on" : ""}" data-act="magTab" data-v="${t[0]}">${t[1]}${t[2] ? ` <span>${t[2]}</span>` : ""}</button>`).join("")}
-        <div class="mag-actbar">${mine.length ? `<button data-act="shuffleArtist" data-v="${esc(name)}">${icon("play")} ${T("Spin a record")}</button><button data-act="artistRadio" data-v="${esc(name)}">${icon("radio")} ${T("Their radio")}</button>` : ""}
+        <div class="mag-actbar">${mine.length ? `<button data-act="shuffleArtist" data-v="${esc(name)}">${icon("play")} ${T("Spin a record")}</button><button data-act="artistRadio" data-v="${esc(name)}">${icon("radio")} ${T("Their radio")}</button>` : `<button data-act="spinBest" data-v="${esc(realName)}">${icon("play")} ${T("Their best-known song")}</button>`}
           ${on("features", "stations") ? `<button class="seed-btn ${isSeed(realName) ? "on" : ""}" data-act="seedSheet" data-v="${esc(realName)}">${icon("radio_plus")} ${T("Add to a station")}</button>` : ""}<button data-act="banMenu" data-v="${ctxAttr({ k: "artist", artist: realName })}">${icon("ban")} ${T("Ban")}</button>
           ${p.hero ? "" : `<button data-act="artistPic">${icon("person")} ${T("Choose a picture")}</button>`}</div></nav>
       <div class="mag-page" data-tab="story" ${tab === "story" || (tab === "live" && !liveCount) ? "" : "hidden"}>
@@ -1471,8 +1501,8 @@ VIEWS.mag = function (el, name) {
         ${items.live.length ? `<div class="disc" data-f="${f}">${items.live.some(x => x.q) ? bar : ""}${guideK("live", T("Live records"))}</div>` : ""}
         ${shows.length ? `<h2>${T("From the Internet Archive")} <span>${shows.length}</span></h2><div class="grid">${shows.map(x => archCard(x)).join("")}</div>` : ""}
         ${kx.length ? `<h2>Live on KEXP <span>${kx.length}</span></h2><div class="grid">${kx.map(kexpCard).join("")}</div>` : ""}</section></div>` : ""}
-      ${like.length ? `<section class="mag-like"><div class="mag-dept">${T("If you like {name}", { name: esc(realName) })}</div><h2>${T("Kindred spirits")} <span>${like.filter(x => !onShelves(x.name)).length} new to you</span></h2>
-        <div class="faces">${like.map(x => `<div>${onShelves(x.name) ? face(x.name, x.image, T("in your library")) : face(x.name, x.image, T("new to you"), "new")}</div>`).join("")}</div></section>` : ""}
+      ${like.length ? `<section class="mag-like"><div class="mag-dept">${T("If you like {name}", { name: esc(realName) })}</div><h2>${T("Kindred spirits")} <span>${T("{n} new to you", { n: like.filter(simNew).length })}</span></h2>
+        <div class="faces">${like.map(x => `<div>${simFace(x)}</div>`).join("")}</div></section>` : ""}
     </article>`;
     if (p.partial && tries++ < 40) setTimeout(load, tries < 10 ? 1200 : 4000);
   }).catch(() => { el.innerHTML = `<div class="mag"><p class="dim">${T("The presses jammed.")}</p></div>`; });
@@ -1608,6 +1638,7 @@ VIEWS.front = function (el) {
     if (D("because")) P.because = `<div id="fp-because"></div>`;
     if (D("archive") && A.archive.length && on("features", "archive")) P.archive = sec(T("From the Internet Archive"), T("Live in your library"), shelf(A.archive.map(x => archCard(x))));
     if (D("rediscover") && (h.rediscover || []).length) P.rediscover = sec(T("Not heard lately"), T("Rediscover"), `<div class="mosaic">${cards(h.rediscover.slice(0, 5)).map((a, i) => albumCard(a, i === 0 ? "big" : "")).join("")}</div>`);
+    if (D("beyond") && (h.beyond || []).length) P.beyond = sec(T("Not in your library yet"), T("Beyond your library"), shelf(h.beyond.filter(b => !isBanned(b.name)).map(beyondFace)));
     if (D("connections") && (h.connections || []).length) P.connections = sec(T("Who played with whom"), T("Connections"), `<div class="links">${h.connections.slice(0, 6).map(linkCard).join("")}</div>`);
     if (D("decade") && (h.decade_albums || []).length) P.decade = sec(T("A decade, drawn at random"), `The ${h.decade}s`, shelf(cards(h.decade_albums).map(a => albumCard(a))));
     if (D("genre") && h.genre) P.genre = sec(T("Genre of the day"), `<a href="#/genre/${encodeURIComponent(h.genre)}">${esc(h.genre)}</a>`, shelf(shuffled(A.albums.filter(a => a[4] && (a[8] || []).indexOf(h.genre) >= 0), seeded(h.date || "")).slice(0, 16).map(a => albumCard(a))));
@@ -1632,8 +1663,7 @@ VIEWS.front = function (el) {
     if (lead && lead.kind === "pickArtist") profile(lead.name).then(p => { // the artist picked: their picture over the lead
       const a = $(".fp-story.lead > a", el), img = p.hero || p.thumb; if (a && img && !a.querySelector("img")) a.innerHTML = `<figure><img src="${esc(pic(img, 1600))}" alt=""></figure>`;
     }).catch(() => {});
-    const playing = nowArtist();
-    if (playing) profile(playing).then(p => { const box = $("#fp-because", el); if (!box) return; const html = becauseHtml(p); if (html) box.outerHTML = html.replace('<section class="sec', '<section class="sec fp-sec'); }).catch(() => {});
+    becauseFill(el, "#fp-because", html => html.replace('<section class="sec', '<section class="sec fp-sec'));
     if (h.spotlight) profile(h.spotlight).then(p => {
       const box = $("#fp-artist", el); if (!box) return;
       const text = (p.qobuz && p.qobuz.bio) || (p.wiki && p.wiki.extract) || "";
@@ -1738,10 +1768,10 @@ MAG.album = function (el, id) {
   profile(artist).then(p => {
     const k = $(".mag-kind", el); if (k && title) { const kd = kindOf(a, p.rgs); k.textContent = isTagKind(kd) ? "The " + kindWord(kd, true) : { album: T("The LP"), ep: T("The EP"), live: "Live", comp: T("The compilation") }[kd]; }
     // at the foot, as on the artist's page: those like them, in circles, the ones new to the house first
-    const sim = sims(p), like = sim.filter(x => !onShelves(x.name)).concat(sim.filter(x => onShelves(x.name)));
+    const sim = sims(p), like = simOrder(sim);
     const box = $(".al-like", el);
-    if (box && like.length) box.outerHTML = `<section class="mag-like"><div class="mag-dept">${T("If you like {name}", { name: esc(artist) })}</div><h2>${T("Kindred spirits")} <span>${like.filter(x => !onShelves(x.name)).length} new to you</span></h2>
-      <div class="faces">${like.map(x => `<div>${onShelves(x.name) ? face(x.name, x.image, T("in your library")) : face(x.name, x.image, T("new to you"), "new")}</div>`).join("")}</div></section>`;
+    if (box && like.length) box.outerHTML = `<section class="mag-like"><div class="mag-dept">${T("If you like {name}", { name: esc(artist) })}</div><h2>${T("Kindred spirits")} <span>${T("{n} new to you", { n: like.filter(simNew).length })}</span></h2>
+      <div class="faces">${like.map(x => `<div>${simFace(x)}</div>`).join("")}</div></section>`;
   }).catch(() => {});
   albumData(id).then(d => {
     if (!el.isConnected) return;
@@ -1815,7 +1845,7 @@ VIEWS.album = function (el, id) {
     else api("/api/review?id=" + encodeURIComponent(id)).then(r => { if (el.isConnected) showReview(r); }).catch(() => showReview({ review: "", why: "failed" }));
     profile(by).then(p => {
       const box = $("#al-sim", el), sim = sims(p);
-      if (box && sim.length) box.outerHTML = section(T("If you like this"), T("Kindred spirits"), shelf(sim.map(s => face(s.name, s.image, onShelves(s.name) ? T("in your library") : ""))));
+      if (box && sim.length) box.outerHTML = section(T("If you like this"), T("Kindred spirits"), shelf(sim.map(simFace)));
     }).catch(() => {});
   }).catch(() => { const t = $(".tracks", el); if (t) t.outerHTML = `<p class="dim">${T("Couldn't load the tracks.")}</p>`; });
 };
@@ -2503,7 +2533,7 @@ VIEWS.genre = function (el, g) {
   api("/api/genre-beyond", { artists: Object.keys(counts).filter(n => onShelves(n)).sort((a, b) => counts[b] - counts[a]).slice(0, 60) }).then(r => {
     const box = $(".g-beyond", el); if (!box || !el.isConnected) return;
     const xs = (r.artists || []).filter(x => !isBanned(x.name));
-    box.innerHTML = xs.length ? section(T("Beyond your library"), T("More in {genre}", { genre: esc(g) }), shelf(xs.map(x => face(x.name, x.image, "like " + esc(x.because.join(", ")), "new")))) : "";
+    box.innerHTML = xs.length ? section(T("Beyond your library"), T("More in {genre}", { genre: esc(g) }), shelf(xs.map(beyondFace))) : "";
   }).catch(() => { const box = $(".g-beyond", el); if (box) box.innerHTML = ""; });
 };
 
@@ -2583,7 +2613,7 @@ VIEWS.person = function (el, arg) {
     albumsBy(p.name).concat(appearsOn(p.name)).forEach(a => { if (!mine.some(x => x[0][0] === a[0])) mine.push([a, [norm(a[2]) === norm(p.name) ? T("their record") : T("appears on")]]); });
     const bands = mbx() ? p.bands || [] : [];
     const rest = p.work.filter(w => !w.owned);
-    el.innerHTML = `${pageBar(esc(p.name), [meta || T("Credits"), `${mine.length} in your library &middot; ${p.work.length} credits`],
+    el.innerHTML = `${pageBar(esc(p.name), [meta || T("Credits"), T("{n} in your library", { n: mine.length }) + " &middot; " + nn(p.work.length, "credit")],
         (p.artist ? `<a class="pill" href="${artistHref(p.artist)}">${icon("person")}<span class="pl">${T("Their own records")}</span></a>` : ""), true)}
       ${bands.some(b => b.band) ? `<div class="acts person-acts"><button class="btn" data-act="playTrail" data-v="${esc(JSON.stringify({ mbid: p.mbid, name: p.name }))}">${icon("play")} ${T("Spin their work")}</button>
         ${on("features", "stations") ? `<button class="btn ghost" data-act="trailStation" data-v="${esc(JSON.stringify({ name: p.name, bands: bands.filter(b => b.band).map(b => b.name) }))}">${icon("radio_plus")} ${T("Make it a station")}</button>` : ""}</div>` : ""}
@@ -3822,6 +3852,14 @@ const ACT = {
     }).catch(() => toast(T("The server didn't answer")));
   },
   // an artist's best-known song, spun now: a taste of someone new without opening their page
+  notForMe: v => { // gone from every Beyond shelf showing, at once; Squatchmix plays them less (undone in Settings)
+    api("/api/lean", { kind: "artist", artist: v, way: "less" }).then(r => {
+      if (r.error) return toast(r.error);
+      document.querySelectorAll(".face-no").forEach(b => { if (b.dataset.v === v) { const f = b.closest(".face"); if (f) f.remove(); } });
+      if (A.home && A.home.beyond) A.home.beyond = A.home.beyond.filter(b => b.name !== v);
+      toast(T("No more {name} in suggestions, and less in Squatchmix: undo it in Settings", { name: v }));
+    }).catch(() => toast(T("The server didn't take it")));
+  },
   spinBest: (v, t, e) => {
     if (e && e.preventDefault) { e.preventDefault(); e.stopPropagation(); }
     toast(T("Finding {name}'s best-known song…", { name: v }));
@@ -5041,6 +5079,7 @@ function poll() {
   lms(room, room ? ["status", "-", 12, "tags:aAlKcdjJNtyeuoIrTsq"] : ["serverstatus", 0, 0], 6000).then(st => {
     if (seq !== A.pollSeq || room !== A.room) return;
     A.st = room ? st : {}; A.stAt = Date.now(); if (hereOn()) hereTrack(); paintPlayer();
+    if (A.stIs) { A.stIs(); A.stIs = null; }
     if (A.viewFor !== room) { A.viewFor = room; const had = !!A.view; loadView().then(() => { if ((had || A.view) && current && /^(albums|artists)$/.test(current.kind)) redraw(); }); } // the room's library view, once the room is known
     if (/[?&]np\b/.test(location.search) && !A.npOnce) { A.npOnce = true; openNp(); } // ?np opens straight onto Now Playing
     if (/[?&]rooms\b/.test(location.search) && !A.roomsOnce) { A.roomsOnce = true; openRooms(); } // ?rooms, onto the rooms
@@ -5858,7 +5897,7 @@ function begin(house) {
     A.rooms = (r[0].players_loop || []).filter(p => p.connected);
     const home = (A.cfg || {}).home_room;
     if (!A.rooms.some(p => p.playerid === A.room) && A.rooms.length) A.room = (A.rooms.find(p => p.playerid === home) || A.rooms.find(p => p.modelname !== "Group") || A.rooms[0]).playerid;
-  }).catch(() => {}).then(() => { poll(); ttPoll(); });
+  }).catch(() => {}).then(() => { A.roomIs(); poll(); ttPoll(); });
   $("#main").addEventListener("scroll", watchHead, { passive: true });
   $("#main").addEventListener("scroll", letterSpy, { passive: true });
   ["touchstart", "touchmove"].forEach(ev => document.addEventListener(ev, letterTouch, { passive: false }));
