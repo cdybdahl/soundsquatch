@@ -1532,19 +1532,26 @@ def regenre(req):
         diffs = st.get("diffs") or []
         if not st.get("looked") or not diffs:
             return {"error": "nothing looked at yet"}
+        # only: "album" takes MusicBrainz's word only where it has tags for the record itself; where it hasn't, the
+        # artist's general ones would replace the record's own (Help! made psychedelic), and the old stay
+        only = req.get("only")
+        used = [x for x in diffs if not only or x[5] == only]
         kept = kv_get("regenre-old", {}) or {}
         with db_lock, db() as c:
-            for k, artist, title, old, new, source in diffs:
+            for k, artist, title, old, new, source in used:
                 was = c.execute("select source from album_genres where k = ?", (k,)).fetchone()
                 if was and was[0] != "edited":  # never what the house set by hand
                     kept.setdefault(k, [old, was[0]])
                     c.execute("update album_genres set genres = ?, source = ?, fetched = ? where k = ?", (json.dumps(new), source, time.time(), k))
-            c.execute("update album_genres set source = 'album', fetched = ? where source = 'imported'", (time.time(),))  # the rest agreed
+            left = {x[0] for x in diffs} - {x[0] for x in used}
+            for (k,) in c.execute("select k from album_genres where source = 'imported'").fetchall():
+                if k not in left:  # the rest agreed with MusicBrainz: theirs now
+                    c.execute("update album_genres set source = 'album', fetched = ? where k = ?", (time.time(), k))
         kv_set("regenre-old", kept)
-        kv_set("regenre", {"at": time.time(), "used": len(diffs), "looked": False})
+        kv_set("regenre", {"at": time.time(), "used": len(used), "left": len(diffs) - len(used), "looked": False})
         payload["version"] += 1
         threading.Thread(target=lambda: load_library(force=True), daemon=True).start()
-        return {"ok": True, "used": len(diffs)}
+        return {"ok": True, "used": len(used)}
     if what == "undo":
         kept = kv_get("regenre-old", {}) or {}
         with db_lock, db() as c:
