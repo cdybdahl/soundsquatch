@@ -1491,7 +1491,10 @@ def fixes():
     out["genres"].pop("seen", None)
     out["edits"] = album_edits_list()
     out["overlays"] = kv_get("name-overlays", {}) or {}
-    out["year_overlays"] = kv_get("year-overlays", {}) or {}
+    # each streamed copy shown with the house's year, by its name (its key, "karate|someboots|qobuz", isn't one)
+    names = {copies(a[2], a[1]) + "|" + str(a[9]): (a[2], a[1]) for a in albums}
+    out["year_overlays"] = [{"k": k, "year": y, "artist": names.get(k, ("", ""))[0], "album": names.get(k, ("", ""))[1]}
+                            for k, y in (kv_get("year-overlays", {}) or {}).items()]
     out["ready"] = bool(shelves)  # just after a start the shelves aren't in yet: nothing found isn't nothing wrong
     out["writes"] = bool(settings["features"]["write_files"])
     return out
