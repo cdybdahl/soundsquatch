@@ -1302,7 +1302,7 @@ VIEWS.away = function (el, arg) {
 };
 /* ───────────────────────── an artist ───────────────────────── */
 VIEWS.artist = function (el, name) {
-  let drawn = "";
+  let drawn = "", tries = 0; // tries: before anything draws (drawn at once from a profile still being gathered, it was read before it was set: an empty page, 2026-12-15)
   const draw = p => {
     const sig = JSON.stringify([p.hero, p.qobuz, p.mb, p.wiki, p.photos, p.heard, p.partial && tries < 40, p.rgs, p.kexp]);
     if (sig === drawn) return; // nothing new: the page stays as it is, its pictures and scroll untouched
@@ -1349,7 +1349,6 @@ VIEWS.artist = function (el, name) {
   const known = A.profiles.get(norm(name)), info = A.artistInfo.get(ak(name));
   if (known && known.name) draw(known);
   else el.innerHTML = `${pageBar(esc(name), [T("Artist")], "", true)}${gathering()}`;
-  let tries = 0;
   el.redraw = () => { const p = A.profiles.get(norm(name)); if (p && p.name && drawn) { drawn = ""; draw(p); } }; // the house's word on its records changed: drawn again where it stands
   const load = () => profile(name).then(p => {
     if (!el.isConnected) return;
