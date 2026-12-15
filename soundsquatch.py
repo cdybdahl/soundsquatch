@@ -1329,6 +1329,9 @@ def album_edit(req):
                     entry.setdefault("problems", []).append(f"{os.path.basename(f)}: {type(x).__name__}: {x}"[:160])
         old_key, new_key = copies(a[2], a[1]), copies(want.get("artist") or a[2], want.get("album") or a[1])
         album_moves(old_key, new_key)
+        if not edit_state["pending"]:
+            edit_state["scan"] = library.get("scan")
+        edit_state["pending"].add(a[0])  # however it was asked (queued or not): not offered again until Lyrion has looked
         entry["keys"].append([old_key, new_key])
         with db_lock, db() as c:
             c.execute("delete from tracks where id = ?", (a[0],))
