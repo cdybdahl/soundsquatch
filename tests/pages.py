@@ -110,6 +110,32 @@ PAGE_STATE = r"""(function () {
 })()"""
 
 
+# anything that runs past the screen's edge (0.20's Now Playing queue on an iPhone): the page scrolling sideways, or a
+# box sticking out of it. A rail made to scroll sideways (overflow-x auto) or a box that clips its content is fine:
+# what's inside it is measured against it, not the screen. Only the outermost box sticking out is named.
+TOO_WIDE = r"""(function (root) {
+  const vw = document.documentElement.clientWidth, out = [];
+  if (document.documentElement.scrollWidth > vw + 1) out.push("the page scrolls sideways (" + document.documentElement.scrollWidth + "px on a " + vw + "px screen)");
+  const name = e => e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + (typeof e.className === "string" && e.className.trim() ? "." + e.className.trim().split(/\s+/).slice(0, 3).join(".") : "");
+  const walk = (e, l, r, inside) => {  // art cropped by its box (a blurred backdrop, a hero) is meant: only content is counted
+    for (const c of e.children) {
+      const s = getComputedStyle(c);
+      if (s.display === "none" || s.visibility === "hidden" || s.position === "fixed" || c.closest("[hidden]")) continue;
+      const b = c.getBoundingClientRect();
+      if (b.width > 1 && b.height > 1 && (b.right > r + 1 || b.left < l - 1) && !(inside && /^(IMG|CANVAS|VIDEO|PICTURE)$/.test(c.tagName))) {
+        out.push(name(c) + " runs " + Math.round(Math.max(b.right - r, l - b.left)) + "px past " + (inside || "the screen") + " (" + (c.innerText || "").trim().slice(0, 40).replace(/\s+/g, " ") + ")");
+        continue;
+      }
+      if (s.overflowX === "auto" || s.overflowX === "scroll") continue;  // a rail made to scroll sideways
+      if (s.overflowX === "hidden" || s.overflowX === "clip") walk(c, Math.max(l, b.left), Math.min(r, b.right), "the edge of " + name(c) + ", which cuts it off");
+      else walk(c, l, r, inside);
+    }
+  };
+  walk(root, 0, vw);
+  return out.slice(0, 8);
+})(%s)"""
+
+
 def kind_of(h):
     parts = h[2:].split("/")
     return parts[0] or "discover"
@@ -149,6 +175,8 @@ def run(base, house, port):
                     bad = sorted({x for x in st.get("links") or [] if EMPTY_LINK.match(x) or "undefined" in x or "/null" in x})
                     if bad:
                         probs.append("links to nothing: " + ", ".join(bad[:6]))
+                    if mobile:
+                        probs += ["too wide: " + x for x in b.js(TOO_WIDE % 'document.querySelector("#main > .view:not([hidden])") || document.body') or []]
                     wrong += [f"{where}: {p}" for p in probs]
                     reached.add(k)
                     off = set(st.get("offShelf") or [])
@@ -159,6 +187,30 @@ def run(base, house, port):
                         if house and (kx == "away" or x in off):
                             continue  # these note what was explored: not at the house
                         todo.append(x)
+                if mobile:  # Now Playing, each of its tabs (it is drawn over the page, so it isn't one of the pages above)
+                    if b.js("typeof curTrack === 'function' && !!curTrack()"):
+                        b.js("openNp()")
+                        time.sleep(2)
+                        for tab in b.js("[...document.querySelectorAll('#np .np-tabs button[data-v]')].map(x => x.dataset.v)") or []:
+                            b.js(f"document.querySelector('#np .np-tabs button[data-v={tab}]').click()")
+                            time.sleep(3)
+                            wrong += [f"{look}, {size}, Now Playing ({tab}): too wide: {x}" for x in b.js(TOO_WIDE % 'document.querySelector("#np")') or []]
+                        b.js("document.querySelector('#np .np-tabs button[data-v=next]').click()")
+                        time.sleep(2)
+                        sheets = {"Playing through": "document.querySelector('#np .np-q').click()", "each room's volume": "volEachSheet()",
+                                  "a song's menu": "document.querySelector('#np .nx-more').click()"}  # only sheets that change nothing by opening
+                        for what, opener in sheets.items():
+                            b.js(f"try {{ {opener} }} catch (e) {{}}")
+                            time.sleep(2.5)
+                            if b.js("!document.querySelector('#sheet').hidden"):
+                                wrong += [f"{look}, {size}, the {what} sheet: too wide: {x}" for x in b.js(TOO_WIDE % 'document.querySelector("#sheet")') or []]
+                            else:
+                                print(f"{look}, {size}: the {what} sheet didn't open")
+                            b.js("closeSheet()")
+                            time.sleep(0.5)
+                        b.js("closeNp()")
+                    else:
+                        print(f"{look}, {size}: nothing playing, so Now Playing wasn't looked at")
     finally:
         b.close()
     return wrong, [k for k in KINDS if k not in reached]
@@ -168,6 +220,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--url", default="http://sasquatch:8098", help="the Soundsquatch to check (default: the test rig)")
     ap.add_argument("--house", action="store_true", help="the house's own: leave out pages that note what was explored")
+    ap.add_argument("--phone", action="store_true", help="only the phone's size")
     ap.add_argument("--port", type=int, default=9340, help="Chrome's debugging port")
     a = ap.parse_args()
     if not os.path.exists(CHROME):
@@ -181,6 +234,8 @@ def main():
         SPOKEN = (have.get("podcasts") or 0) > 0 or (have.get("audiobooks") or 0) > 0
     except Exception as e:
         sys.exit(f"{base} isn't answering: {e}")
+    if a.phone:
+        SIZES[:] = [x for x in SIZES if x[0] == "phone"]
     wrong, missed = run(base, a.house, a.port)
     for w in wrong:
         print("WRONG", w)
