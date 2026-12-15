@@ -2833,7 +2833,7 @@ function albumEditSheet(id) {
     });
 }
 VIEWS.fixes = function (el) {
-  el.innerHTML = `${pageBar(T("Needs fixing"), ["If you don't have Mojo Nixon, your metadata needs some fixin'", T("fixed in your files, each change can be put back")], "", true)}<div class="fixes">${gathering("small", T("The squatch is going through the shelves"))}</div>`;
+  el.innerHTML = `${pageBar(T("Needs fixing"), [T("fixed in your files, each change can be put back")], "", true)}<div class="fixes">${gathering("small", T("The squatch is going through the shelves"))}</div>`;
   api("/api/fixes").then(r => {
     if (!el.isConnected) return;
     A.fixes = r;
@@ -2842,15 +2842,16 @@ VIEWS.fixes = function (el) {
     const btn = (act, v, words, ghost) => `<button class="pill ${ghost ? "ghost" : ""}" data-act="${act}" data-v="${esc(typeof v === "string" ? v : JSON.stringify(v))}">${words}</button>`;
     const sec = (kicker, title, note, rows, more, head) => rows.length ? section(kicker, title, `${note ? `<p class="plan-note">${note}</p>` : ""}<div class="hist">${rows.join("")}</div>${more || ""}`, head || "") : "";
     const parts = [];
+    parts.push(`<p class="plan-note fix-motto">If you don't have Mojo Nixon, your metadata needs some fixin'</p>`); // the house's line, never translated; on the page, as the bar's lines hide on narrow screens
     if (!r.writes) parts.push(`<p class="plan-note">${T("Changing music files is switched off (Settings, Features): the fixes below can't be written until it's on.")}</p>`);
     parts.push(sec(T("One artist, two names"), T("Spelled two ways"), T("The same artist under names that differ by case, punctuation or a symbol. Choose the one to keep: your files with the others are changed to it, and streamed albums with the others are shown under it here (the service keeps its own)."),
       r.spelled.map(g => `<div class="hrow fix spell">${g.names.map((n, i) => { const others = g.names.filter((_, j) => j !== i);
           const ids = others.reduce((xs, o) => xs.concat(o.albums.filter(x => x.local).map(x => x.id)), []), streamed = others.filter(o => o.albums.some(x => !x.local)).map(o => o.name);
           return `<div class="sp-one"><span class="hw"><b>${esc(n.name)}</b><em>${nn(n.albums.length, "album")}${n.albums.every(x => !x.local) ? " &middot; " + T("streamed") : ""}</em></span>${btn("fixSpell", { name: n.name, ids, streamed }, T("Use this one"))}</div>`; }).join("")}</div>`)));
-    const ov = Object.keys(r.overlays || {});
+    const ov = Object.keys(r.overlays || {}); // (year_overlays: a list, each with its album's name)
     parts.push(sec(T("Shown here only"), T("Streamed names, your spelling"), T("Streamed albums shown in Soundsquatch under your spelling; the service keeps its own."),
       ov.map(k => `<div class="hrow fix"><span class="hw"><b>${esc(r.overlays[k])}</b><em>${T("the service says “{name}”", { name: esc(k) })}</em></span><span class="gone-acts">${btn("overlayUndo", k, T("Put back"), true)}</span></div>`)
-        .concat(Object.keys(r.year_overlays || {}).map(k => `<div class="hrow fix"><span class="hw"><b>${esc(k.split("|").slice(0, 2).join(" — "))}</b><em>${T("shown as {year}; the service's own year differs", { year: r.year_overlays[k] })}</em></span><span class="gone-acts">${btn("yearOverlayUndo", k, T("Put back"), true)}</span></div>`))));
+        .concat((r.year_overlays || []).map(x => `<div class="hrow fix"><span class="hw"><b>${esc(x.album || x.k.split("|")[1])}</b><em>${esc(x.artist)}${x.artist ? " &middot; " : ""}${T("shown as {year}; the service's own year differs", { year: x.year })}</em></span><span class="gone-acts">${btn("yearOverlayUndo", x.k, T("Put back"), true)}</span></div>`))));
     parts.push(sec(T("One album, a disc each"), T("In pieces"), T("Albums whose discs are filed as albums of their own (the disc in the title). Made one: the title without the disc, and each disc's number in its files."),
       r.pieces.map(p => `<div class="hrow fix"><span class="hw"><b>${esc(p.title)}</b><em>${esc(p.artist)} &middot; ${p.discs.map(d => T("disc {n}", { n: d.disc })).join(", ")}</em></span>
         <span class="gone-acts">${btn("fixPieces", p, T("Make it one album"))}</span></div>`)));
@@ -2869,7 +2870,7 @@ VIEWS.fixes = function (el) {
     if (g.imported || g.busy || g.looked || g.used) parts.push(section(T("From the old Deepvalley Times file"), T("Genres to look at again"), `<div class="regenre">${regenreHtml(g)}</div>`));
     parts.push(sec(T("What you changed"), T("Recent edits"), "", (r.edits || []).map(x => `<div class="hrow fix"><span class="ht">${new Date(x.at * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" })}</span><span class="hw"><b>${esc(x.label)}</b><em>${nn(x.files, "file")}</em></span><span class="gone-acts">${btn("fixUndo", String(x.at), T("Put back"), true)}</span></div>`)));
     parts.push(`<p class="plan-note">${T("Also: albums that look filed under the wrong artist are in Settings, House; albums the service dropped are on the Gone list.")}</p>`);
-    box.innerHTML = parts.join("") || `<p class="dim center">${T("Nothing's broken. Suspicious.")}</p>`;
+    box.innerHTML = parts.join("") + (parts.some(x => x.indexOf('class="sec') >= 0) ? "" : `<p class="dim center">${T("Nothing's broken. Suspicious.")}</p>`);
     if (g.busy) regenrePoll(el); // its line kept up to date where it is; the page is never drawn again for it
   }).catch(() => { const b = $(".fixes", el); if (b) b.innerHTML = `<p class="dim center">${T("The server didn't answer.")}</p>`; });
 };
