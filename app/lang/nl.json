@@ -1273,5 +1273,8 @@
  "MusicBrainz's dates: {n} albums": "De jaren van MusicBrainz: {n} albums",
  "Keep it listed": "Laten staan",
  "{svc} doesn't have it in any edition now. Keep it listed in case it comes back, search for it under another name, or dismiss it.": "{svc} heeft het nu in geen enkele uitgave. Laat het staan voor als het terugkomt, zoek het onder een andere naam, of laat het los.",
- "{name} under another name": "{name} onder een andere naam"
+ "{name} under another name": "{name} onder een andere naam",
+ "from Squatchmix on {station}": "via Squatchmix op {station}",
+ "from Squatchmix": "via Squatchmix",
+ "new artists kept": "nieuwe artiesten bewaard"
 }

@@ -786,7 +786,8 @@ const VIA_WORDS = {
   label: p => p ? T("on the page for the label {label}", { label: p }) : "",
   person: p => p ? T("on {name}'s credits page", { name: p }) : "",
   log: () => T("in the listening log"),
-  playing: () => T("in Now Playing")
+  playing: () => T("in Now Playing"),
+  squatchmix: p => p ? T("from Squatchmix on {station}", { station: p }) : T("from Squatchmix")
 };
 function foundWords(f) {
   const when = new Date(f[3] * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }), via = (VIA_WORDS[f[4]] || (() => ""))(f[5]);
@@ -3213,8 +3214,11 @@ function histStats(plays) {
   const arts = {}; plays.forEach(x => { if (x.artist) arts[x.artist] = (arts[x.artist] || 0) + (x.played || 0); });
   const best = Object.keys(arts).sort((a, b) => arts[b] - arts[a]).slice(0, 8);
   const tile = (n, w) => `<div class="hs-tile"><b>${n}</b><span>${w}</span></div>`;
+  // discovery that stuck: of the artists Squatchmix brought in as new in the span, how many you kept an album of
+  const fresh = {}; plays.forEach(x => { if (/^New to you/.test(x.why || "") && x.artist) fresh[norm(splitArtist(x.artist))] = 1; });
+  const freshN = Object.keys(fresh).length, keptN = A.found ? Array.from(A.found.values()).filter(f => f[4] === "squatchmix" && fresh[norm(splitArtist(f[1]))]).map(f => norm(splitArtist(f[1]))).filter((v, i, a) => a.indexOf(v) === i).length : 0;
   return `<section class="sec hstats"><div class="hs-tiles">${tile(hm(secs), "listened")}${tile(plays.length.toLocaleString(), "plays")}${tile(uniq(x => norm(x.artist)).toLocaleString(), "artists")}
-    ${tile(uniq(x => norm(x.artist + "|" + x.title)).toLocaleString(), "tracks")}${tile(uniq(x => norm(x.artist + "|" + x.album)).toLocaleString(), "albums")}${tile(Math.round(beyond / plays.length * 100) + "%", T("beyond your library"))}</div>
+    ${tile(uniq(x => norm(x.artist + "|" + x.title)).toLocaleString(), "tracks")}${tile(uniq(x => norm(x.artist + "|" + x.album)).toLocaleString(), "albums")}${tile(Math.round(beyond / plays.length * 100) + "%", T("beyond your library"))}${freshN ? tile(`${keptN} / ${freshN}`, T("new artists kept")) : ""}</div>
     <div class="hs-cols"><div><div class="kicker">${T("By room")}</div>${roomList.map(r => `<div class="hs-bar"><span class="hs-name">${esc(r)}</span><span class="hs-track"><i style="width:${Math.max(2, rooms[r] / top * 100)}%"></i></span><span class="hs-val">${hm(rooms[r])}</span></div>`).join("")}</div>
     <div><div class="kicker">${T("Most heard")}</div>${best.map(a => `<a class="hs-bar" href="${artistHref(splitArtist(a))}"><span class="hs-name">${esc(a)}</span><span class="hs-track"><i style="width:${Math.max(2, arts[a] / arts[best[0]] * 100)}%"></i></span><span class="hs-val">${hm(arts[a])}</span></a>`).join("")}</div></div></section>`;
 }
