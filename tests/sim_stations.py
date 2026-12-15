@@ -42,6 +42,8 @@ def simulate(station, days, hours, room, seed, seeds_only=None):
     sys.path.insert(0, HERE)
     import soundsquatch as ss
     import autoplay
+    import threading
+    threading.current_thread().name = "autoplay_fetcher"  # MusicBrainz asked as the house's fetcher asks: busy, it waits and asks again
     ss.load_settings(); ss.setup(); ss.reach_lms(); ss.detect()
     ss.load_library(force=True)
     assert ss.library_ready(), "no library"
