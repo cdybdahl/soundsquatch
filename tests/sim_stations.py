@@ -126,7 +126,15 @@ def simulate(station, days, hours, room, seed, seeds_only=None):
         queue, played = [song_of(u, by) for u in first], []
         while now[0] < t0 + hours * 3600:
             if len(queue) <= ss.AP_LOW + 1:
-                got = choose(st["seeds"], ss.AP_FILL, [{"artist": s["artist"], "title": s["title"]} for s in queue], focus)
+                for attempt in range(4):  # a network hiccup (a timed-out handshake) asked again, as the house's keeper would in twenty seconds
+                    try:
+                        got = choose(st["seeds"], ss.AP_FILL, [{"artist": s["artist"], "title": s["title"]} for s in queue], focus)
+                        break
+                    except Exception as e:
+                        print(f"  (asked again: {type(e).__name__}: {str(e)[:80]})", flush=True)
+                        time.sleep(20)
+                else:
+                    got = []
                 if not got and not queue:
                     break
                 queue += [dict(s, duration=float(s.get("duration") or 240)) for s in got]
