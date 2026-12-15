@@ -4425,12 +4425,12 @@ const ACT = {
   repairFind: v => {
     const x = (A.missing || []).find(m => m.k === v); if (!x) return;
     openSheet(`<div data-k="${esc(v)}"><div class="kicker">Gone from ${esc(SVC())}</div><h3>${esc(x.title)}</h3><div class="dim">${esc(x.artist)}</div><div class="repair-list">${gathering("small")}</div>
-      <div class="acts col"><button class="btn ghost" data-act="repairDrop" data-v="${esc(v)}">${T("Dismiss")}</button></div></div>`);
+      <div class="acts col"><button class="btn" data-act="closeSheet">${T("Keep it listed")}</button><button class="btn ghost" data-act="repairSearch" data-v="${esc(v)}">${icon("search")} ${T("Search for it")}</button><button class="btn ghost" data-act="repairDrop" data-v="${esc(v)}">${T("Dismiss")}</button></div></div>`);
     api("/api/repair-options", { k: v, player: A.room }).then(r => {
       const box = $("#sheet .repair-list"); if (!box) return;
       box.innerHTML = r.options && r.options.length ? `<p class="plan-note">${esc(SVC())} has it in ${r.options.length === 1 ? T("this edition") : T("these editions")}:</p>` + r.options.map(o =>
         `<div class="hrow"><img src="${esc(pic(o.cover, 160))}" alt=""><span class="hw"><b>${esc(o.album)}</b><em>${esc(o.artist)}</em></span><button class="pill" data-act="repairDo" data-v="${esc(JSON.stringify(o))}">${icon("plus")} ${T("Put back")}</button></div>`).join("")
-        : `<p class="plan-note">${esc(SVC())} doesn't have it in any edition now. Dismiss it, or keep it listed here in case it comes back.</p>`;
+        : `<p class="plan-note">${T("{svc} doesn't have it in any edition now. Keep it listed in case it comes back, search for it under another name, or dismiss it.", { svc: esc(SVC()) })}</p>`;
     }).catch(() => { const box = $("#sheet .repair-list"); if (box) box.innerHTML = `<p class="dim">${esc(SVC())} didn't answer.</p>`; });
   },
   repairDo: (v, t) => {
@@ -4443,9 +4443,15 @@ const ACT = {
       if (current && current.kind === "missing") VIEWS.missing(current.el);
     }).catch(() => toast(T("The server didn't answer")));
   },
+  repairSearch: v => { // a hunt by hand: the search opened on its artist and title (another edition, another spelling)
+    const x = (A.missing || []).find(m => m.k === v); closeSheet(); if (!x) return;
+    ACT.searchOpen();
+    setTimeout(() => { const q = $("#q"); if (q) { q.value = `${x.artist} ${x.title}`; q.dispatchEvent(new Event("input", { bubbles: true })); } }, 300);
+  },
   repairDrop: v => {
     closeSheet();
-    api("/api/repair", { k: v, dismiss: true }).then(() => { A.missing = (A.missing || []).filter(m => m.k !== v); if (current && current.kind === "missing") VIEWS.missing(current.el); toast(T("Dismissed")); }).catch(() => toast(T("The server didn't answer")));
+    document.querySelectorAll(`.v-missing [data-act="repairDrop"]`).forEach(b => { if (b.dataset.v === v) { const row = b.closest(".hrow"); if (row) row.remove(); } }); // that row only, at once
+    api("/api/repair", { k: v, dismiss: true }).then(() => { A.missing = (A.missing || []).filter(m => m.k !== v); document.querySelectorAll(".gone-link").forEach(b => { b.innerHTML = goneLink(); }); toast(T("Dismissed")); }).catch(() => toast(T("The server didn't answer")));
   },
   maPlay: (v, t) => {
     const how = t.dataset.how || "play";

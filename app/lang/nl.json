@@ -673,7 +673,7 @@
  "Say what you did and what you expected, then paste this below it.": "Vertel wat je deed en wat je verwachtte, en plak dit eronder.",
  "Scrobbles": "Scrobbles",
  "Search": "Zoeken",
- "Search for it": "Zoek het op",
+ "Search for it": "Zoeken",
  "Seed artists": "Startartiesten",
  "Seeded from artists you choose": "Gestart vanuit artiesten die jij kiest",
  "Select the link above and copy it": "Selecteer de link hierboven en kopieer hem",
@@ -1270,5 +1270,7 @@
  "Lost in time": "Verloren in de tijd",
  "Missing dates": "Ontbrekende jaren",
  "Use MusicBrainz's dates ({n})": "De jaren van MusicBrainz gebruiken ({n})",
- "MusicBrainz's dates: {n} albums": "De jaren van MusicBrainz: {n} albums"
+ "MusicBrainz's dates: {n} albums": "De jaren van MusicBrainz: {n} albums",
+ "Keep it listed": "Laten staan",
+ "{svc} doesn't have it in any edition now. Keep it listed in case it comes back, search for it under another name, or dismiss it.": "{svc} heeft het nu in geen enkele uitgave. Laat het staan voor als het terugkomt, zoek het onder een andere naam, of laat het los."
 }
