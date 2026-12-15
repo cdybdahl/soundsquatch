@@ -27,7 +27,7 @@ LISTS = {
 
 class Kin(unittest.TestCase):
     def setUp(self):
-        self.saved = {n: getattr(ss, n) for n in ("ap_lists", "ap_ties", "ap_faces", "ap_hubs", "ap_known", "ap_history", "ap_needs")}
+        self.saved = {n: getattr(ss, n) for n in ("ap_lists", "ap_ties", "ap_faces", "ap_hubs", "ap_known", "ap_history", "ap_needs", "get_profile", "ap_members")}
         ss.ap_lists = lambda name: LISTS.get(name, {})
         ss.ap_ties = lambda: {"jeff tweedy": {"kind": "member", "of": "Wilco"}}
         ss.ap_faces = lambda: {}
@@ -76,6 +76,14 @@ class Kin(unittest.TestCase):
         self.assertEqual(ties.get("pajo"), {"kind": "alias", "of": "Papa M"})
         self.assertEqual(ties.get("aerial m"), {"kind": "alias", "of": "Papa M"})
         self.assertNotIn("papa m", ties)  # on the shelves: themselves
+
+    def test_the_lists_spell_the_houses_artists_as_the_house_does(self):  # Squatchmix took "Carissa’s Wierd" for someone new
+        ss.ap_lists = self.saved["ap_lists"]
+        ss.get_profile = lambda name: ({"name": name, "qobuz": {"similar": [{"name": "Carissa’s Wierd"}, {"name": "Spain"}]}, "mb": {}}, 0, 1)
+        ss.ap_members = lambda d: []
+        ss.ap_cache.pop("shelf-spellings", None)
+        got = ss.ap_lists("Low")["qobuz"]
+        self.assertEqual(got, ["Carissa's Wierd", "Spain"])
 
 
 if __name__ == "__main__":

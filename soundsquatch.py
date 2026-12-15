@@ -7160,15 +7160,27 @@ def ap_members(d):
     return list(dict.fromkeys(out))
 
 
+def ap_shelf_spellings():
+    """The shelves' artists by a loose key (match.loose: case, accents, punctuation let go): the house's spelling."""
+    def make():
+        with lib_lock:
+            names = [a["name"] for a in library["artists"].values()]
+        return {match.loose(n): n for n in names}
+    return ap_cached("shelf-spellings", 600, make)
+
+
 def ap_lists(name):
-    """An artist's kin by source, most alike first: {lb, qobuz, members: [names]} (autoplay.rank's lists_for)."""
+    """An artist's kin by source, most alike first: {lb, qobuz, members: [names]} (autoplay.rank's lists_for). A name that
+    is one of the house's own but for punctuation is given the house's spelling: ListenBrainz's "Carissa’s Wierd" was
+    taken for someone new beside the shelves' "Carissa's Wierd" (a simulated Chill, 2026-12-15)."""
     d = get_profile(name)[0] or {}
     out = {"qobuz": [x.get("name") or "" for x in (d.get("qobuz") or {}).get("similar") or []], "members": ap_members(d)}
     mbid = (d.get("mb") or {}).get("mbid") or ""
     if mbid:
         house = house_ids()  # an entry named as one of the house's but with another id is a namesake: not them
         out["lb"] = [n for n, m in ap_similar(mbid)[0] or [] if not (m and house.get(autoplay.fold(n), m) != m)]
-    return out
+    spell = ap_shelf_spellings()
+    return {src: [spell.get(match.loose(n), n) for n in names] for src, names in out.items()}
 
 
 def ap_needs(name):
