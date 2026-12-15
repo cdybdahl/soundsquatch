@@ -2838,14 +2838,20 @@ VIEWS.fixes = function (el) {
   api("/api/fixes").then(r => {
     if (!el.isConnected) return;
     A.fixes = r;
+    if (!r.ready) { setTimeout(() => { if (el.isConnected) VIEWS.fixes(el); }, 5000); return; } // just started: the shelves not in yet (the placeholder stays)
     const box = $(".fixes", el), alb = x => `<a href="${albumHref(x.id)}"><b>${esc(x.album)}</b></a><em>${esc(x.artist)}${x.year ? " &middot; " + x.year : ""}${x.local ? "" : " &middot; " + T("streamed")}</em>`;
     const btn = (act, v, words, ghost) => `<button class="pill ${ghost ? "ghost" : ""}" data-act="${act}" data-v="${esc(typeof v === "string" ? v : JSON.stringify(v))}">${words}</button>`;
     const sec = (kicker, title, note, rows, more) => rows.length ? section(kicker, title, `${note ? `<p class="plan-note">${note}</p>` : ""}<div class="hist">${rows.join("")}</div>${more || ""}`) : "";
     const parts = [];
     if (!r.writes) parts.push(`<p class="plan-note">${T("Changing music files is switched off (Settings, Features): the fixes below can't be written until it's on.")}</p>`);
-    parts.push(sec(T("One artist, two names"), T("Spelled two ways"), T("The same artist under names that differ by case, punctuation or a symbol. Choose the one to keep: your files with the others are changed to it. A streamed album keeps its service's spelling."),
+    parts.push(sec(T("One artist, two names"), T("Spelled two ways"), T("The same artist under names that differ by case, punctuation or a symbol. Choose the one to keep: your files with the others are changed to it, and streamed albums with the others are shown under it here (the service keeps its own)."),
       r.spelled.map(g => `<div class="hrow fix"><span class="hw">${g.names.map(n => `<b>${esc(n.name)}</b><em>${nn(n.albums.length, "album")}${n.albums.every(x => !x.local) ? " &middot; " + T("streamed") : ""}</em>`).join("")}</span>
-        <span class="gone-acts">${g.names.map((n, i) => { const others = g.names.filter((_, j) => j !== i).reduce((xs, o) => xs.concat(o.albums.filter(x => x.local)), []); return others.length ? btn("fixSpell", { name: n.name, ids: others.map(x => x.id) }, T("Use “{name}”", { name: esc(n.name) })) : ""; }).join("")}</span></div>`)));
+        <span class="gone-acts">${g.names.map((n, i) => { const others = g.names.filter((_, j) => j !== i);
+          const ids = others.reduce((xs, o) => xs.concat(o.albums.filter(x => x.local).map(x => x.id)), []), streamed = others.filter(o => o.albums.some(x => !x.local)).map(o => o.name);
+          return btn("fixSpell", { name: n.name, ids, streamed }, T("Use “{name}”", { name: esc(n.name) })); }).join("")}</span></div>`)));
+    const ov = Object.keys(r.overlays || {});
+    parts.push(sec(T("Shown here only"), T("Streamed names, your spelling"), T("Streamed albums shown in Soundsquatch under your spelling; the service keeps its own."),
+      ov.map(k => `<div class="hrow fix"><span class="hw"><b>${esc(r.overlays[k])}</b><em>${T("the service says “{name}”", { name: esc(k) })}</em></span><span class="gone-acts">${btn("overlayUndo", k, T("Put back"), true)}</span></div>`)));
     parts.push(sec(T("One album, a disc each"), T("In pieces"), T("Albums whose discs are filed as albums of their own (the disc in the title). Made one: the title without the disc, and each disc's number in its files."),
       r.pieces.map(p => `<div class="hrow fix"><span class="hw"><b>${esc(p.title)}</b><em>${esc(p.artist)} &middot; ${p.discs.map(d => T("disc {n}", { n: d.disc })).join(", ")}</em></span>
         <span class="gone-acts">${btn("fixPieces", p, T("Make it one album"))}</span></div>`)));
@@ -3948,7 +3954,13 @@ const ACT = {
   },
   // an artist's best-known song, spun now: a taste of someone new without opening their page
   albumEdit: v => albumEditSheet(v),
-  fixSpell: (v, t) => { const x = JSON.parse(v); fixNow(t, x.ids.map(id => ({ id, fields: { artist: x.name } })), T("Spelled “{name}”", { name: x.name })); },
+  fixSpell: (v, t) => {
+    const x = JSON.parse(v);
+    if (x.ids.length) fixNow(t, x.ids.map(id => ({ id, fields: { artist: x.name } })), T("Spelled “{name}”", { name: x.name }));
+    else { const row = t.closest(".hrow"); if (row) row.remove(); }
+    (x.streamed || []).forEach(n => api("/api/name-overlay", { name: n, as: x.name }).then(r => { if (r.error) toast(r.error); }).catch(() => toast(T("The server didn't take it"))));
+  },
+  overlayUndo: (v, t) => { const row = t.closest(".hrow"); if (row) row.remove(); api("/api/name-overlay", { undo: v }).catch(() => toast(T("The server didn't take it"))); },
   fixPieces: (v, t) => {
     const p = JSON.parse(v), total = Math.max(p.discs.length, ...p.discs.map(d => d.disc));
     ask({ kicker: T("Make it one album"), title: esc(p.artist), fields: [{ label: T("Title"), value: p.title, max: 200 }], ok: T("Next") })
