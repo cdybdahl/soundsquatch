@@ -1448,6 +1448,7 @@ def fixes():
         imported = c.execute("select count(*) from album_genres where source = 'imported'").fetchone()[0]
     out["genres"] = dict(kv_get("regenre", {}) or {}, imported=imported, busy=regenre_state["busy"])
     out["genres"].pop("diffs", None)
+    out["genres"].pop("seen", None)
     out["edits"] = album_edits_list()
     out["writes"] = bool(settings["features"]["write_files"])
     return out
@@ -1473,9 +1474,15 @@ def regenre(req):
                     old = {k: json.loads(g) for k, g in c.execute("select k, genres from album_genres where source != 'edited'")}  # all but the house's own
                 with lib_lock:
                     albums = [a for a in library["albums"] if copies(a[2], a[1]) in old]
-                diffs, done = [], 0
-                kv_set("regenre", {"at": time.time(), "total": len(albums), "done": 0, "changes": 0, "looked": False})
+                # a look cut short (a restart) goes on where it stopped: the albums looked at, and what they'd change, kept
+                prev = kv_get("regenre", {}) or {}
+                resume = not prev.get("looked") and prev.get("seen")
+                diffs, seen = (list(prev.get("diffs") or []), set(prev.get("seen") or [])) if resume else ([], set())
+                done = len(seen)
+                kv_set("regenre", {"at": time.time(), "total": len(albums), "done": done, "changes": len(diffs), "looked": False, "diffs": diffs, "seen": sorted(seen)})
                 for a in sorted(albums, key=lambda a: not rg_of(a)[1]):
+                    if copies(a[2], a[1]) in seen:
+                        continue
                     try:
                         g, source = genres_for(a)
                     except Exception:
@@ -1484,8 +1491,9 @@ def regenre(req):
                     if g and sorted(g) != sorted(old[k]):
                         diffs.append([k, a[2], a[1], old[k], g, source])
                     done += 1
-                    if done % 25 == 0:
-                        kv_set("regenre", {"at": time.time(), "total": len(albums), "done": done, "changes": len(diffs), "looked": False, "diffs": diffs})
+                    seen.add(k)
+                    if done % 10 == 0:
+                        kv_set("regenre", {"at": time.time(), "total": len(albums), "done": done, "changes": len(diffs), "looked": False, "diffs": diffs, "seen": sorted(seen)})
                 kv_set("regenre", {"at": time.time(), "total": len(albums), "done": done, "changes": len(diffs), "looked": True, "diffs": diffs})
             except Exception as e:
                 note_error(f"genres again: {type(e).__name__}: {e}"[:200])
@@ -1494,7 +1502,7 @@ def regenre(req):
         threading.Thread(target=run, name="regenre", daemon=True).start()
         return {"ok": True}
     if what == "list":
-        return {"diffs": (st.get("diffs") or [])[:int(req.get("n") or 2000)], "state": {k: v for k, v in st.items() if k != "diffs"}}
+        return {"diffs": (st.get("diffs") or [])[:int(req.get("n") or 2000)], "state": {k: v for k, v in st.items() if k not in ("diffs", "seen")}}
     if what == "use":
         diffs = st.get("diffs") or []
         if not st.get("looked") or not diffs:
