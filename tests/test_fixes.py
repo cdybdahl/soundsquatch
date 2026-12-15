@@ -46,6 +46,17 @@ class DiscMark(unittest.TestCase):
             self.assertIsNone(ss.DISC_MARK.search(t), t)
 
 
+class Pick(unittest.TestCase):
+    def test_a_few_votes_dont_outweigh_many(self):  # Let It Be came out a blues record, 2026-12-15
+        import genres
+        lib = [["rock", 19], ["pop rock", 6], ["pop", 4], ["blues rock", 2], ["beat music", 1], ["blues", 1]]
+        self.assertEqual(genres.pick(lib)[0], "Rock")
+
+    def test_the_particular_with_support_still_leads(self):
+        import genres
+        self.assertEqual(genres.pick([["rock", 10], ["post-rock", 6]])[0], "Post-Rock")
+
+
 class AlbumMoves(unittest.TestCase):
     def test_what_is_kept_follows_the_album(self):
         old, new = ss.copies("Pink Floyd", "The Wall - Disc 2"), ss.copies("Pink Floyd", "The Wall")

@@ -1437,7 +1437,7 @@ def regenre(req):
         def run():
             try:
                 with db() as c:
-                    old = {k: json.loads(g) for k, g in c.execute("select k, genres from album_genres where source = 'imported'")}
+                    old = {k: json.loads(g) for k, g in c.execute("select k, genres from album_genres where source != 'edited'")}  # all but the house's own
                 with lib_lock:
                     albums = [a for a in library["albums"] if copies(a[2], a[1]) in old]
                 diffs, done = [], 0
@@ -1469,8 +1469,9 @@ def regenre(req):
         kept = kv_get("regenre-old", {}) or {}
         with db_lock, db() as c:
             for k, artist, title, old, new, source in diffs:
-                if c.execute("select source from album_genres where k = ?", (k,)).fetchone() == ("imported",):
-                    kept.setdefault(k, old)
+                was = c.execute("select source from album_genres where k = ?", (k,)).fetchone()
+                if was and was[0] != "edited":  # never what the house set by hand
+                    kept.setdefault(k, [old, was[0]])
                     c.execute("update album_genres set genres = ?, source = ?, fetched = ? where k = ?", (json.dumps(new), source, time.time(), k))
             c.execute("update album_genres set source = 'album', fetched = ? where source = 'imported'", (time.time(),))  # the rest agreed
         kv_set("regenre-old", kept)
@@ -1481,8 +1482,8 @@ def regenre(req):
     if what == "undo":
         kept = kv_get("regenre-old", {}) or {}
         with db_lock, db() as c:
-            for k, g in kept.items():
-                c.execute("update album_genres set genres = ?, source = 'imported' where k = ?", (json.dumps(g), k))
+            for k, (g, source) in kept.items():
+                c.execute("update album_genres set genres = ?, source = ? where k = ?", (json.dumps(g), source, k))
         kv_set("regenre-old", {})
         threading.Thread(target=lambda: load_library(force=True), daemon=True).start()
         return {"ok": True, "back": len(kept)}
