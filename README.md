@@ -21,8 +21,9 @@ through, and keeps a profile of every artist on the shelves.
 - **The Internet Archive**, through the ArchiveLMA Lyrion plugin: favourites on
   the shelves, each artist's shows, a show page with its setlist and recording notes.
 - **Playing**: rooms (join, leave, move the music, each room's own volume in a group), Now Playing with synced lyrics
-  (LRCLIB) and credits, queue reordering, playlists, radio (Don't Stop the Music),
-  stations seeded like a chill mix.
+  (LRCLIB) and credits, queue reordering, playlists, and **Squatchmix**, Soundsquatch's own radio: stations and
+  any room's radio carry on with artists like the ones you start from, from your library and beyond it, each song
+  saying why it came.
 - **Ratings**, shown as squatches (or stars: Settings → Features): Lyrion's own, through Ratings Light, where it's
   installed, so every Lyrion app sees them; the house's own without it. A *Five squatches* shelf on Discover.
 - **Lyrion, all of it**: the Lyrion page has the room's whole Lyrion menu (My Music, Favorites, every app and plugin,
@@ -57,9 +58,11 @@ few more. Expect rough edges, and please say what you find.
   - **TIDAL**: the same from TIDAL (no artist stories: those come from Wikipedia). With both signed in, Qobuz is used
   - **Ratings Light** (3.2 or later): an album's rating is the average of your track ratings in Lyrion, and rating an
     album rates its tracks
-  - **Music & Artist Information**: album reviews, longer stories, more artist photographs
+  - **Music & Artist Information**: album reviews, longer stories (Last.fm's where Wikipedia has none), more artist
+    photographs
   - **ArchiveLMA**: Internet Archive shows
-  - **Don't Stop the Music** with **LastMix**: radio and stations
+  - **Don't Stop the Music**: radio and stations from Lyrion's own mixers instead of Squatchmix, with
+    `SOUNDSQUATCH_AUTOPLAY=0`
   - **Listen Later**: a Listen Later button on albums, and your saved list on Discover
   - **ListenBrainz Fresh Releases**: fresh releases picked for you, on Discover
   - **Pitchfork Reviews**: Best New Music, on Discover

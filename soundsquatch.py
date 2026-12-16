@@ -182,7 +182,7 @@ DISCOGS_TOKEN = os.path.join(DATA, ".discogs_token")  # the house's Discogs toke
 MA_TOKEN = os.environ.get("MA_TOKEN_FILE", os.path.join(DATA, ".ma_token"))  # Music Assistant's long-lived token, when it is the music server
 HA_TOKEN = os.environ.get("HA_TOKEN_FILE", os.path.join(DATA, ".ha_token"))  # Soundsquatch's own long-lived token (stations)
 AUDIO = (".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".aif", ".aiff", ".alac", ".ape", ".wv", ".dsf", ".dff")  # the playlist a room's music is saved to on its way to another room
-VERSION = "0.20.1 beta"  # the release tag is v + its number
+VERSION = "0.21.0 beta"  # the release tag is v + its number
 AGENT = {"User-Agent": f"Soundsquatch/{VERSION.split()[0]} (a home music app; https://github.com/cdybdahl/soundsquatch)"}
 NOT_ARTISTS = {"various artists", "various", "unknown artist", "unknown", "", "artist", "no artist", "various artist"}  # and tags left as placeholders
 
@@ -7222,10 +7222,10 @@ def sweeper():
 
 
 # ───────────────────────── autoplay: Soundsquatch's own radio (autoplay.py), in Don't Stop the Music's place ─────────────────────────
-# Made after Last.fm's API went Pro-only (LastMix died with it). On only where SOUNDSQUATCH_AUTOPLAY=1 while the house
-# tries it (a long trial before any release); off, stations and the Radio switch use Lyrion's Don't Stop the Music as
-# before. Music Assistant has its own autoplay: none of this runs there.
-AUTOPLAY = os.environ.get("SOUNDSQUATCH_AUTOPLAY", "0") == "1"
+# Made after Last.fm's API went Pro-only (LastMix died with it). On from 0.21.0; SOUNDSQUATCH_AUTOPLAY=0 turns it off,
+# and stations and the Radio switch use Lyrion's Don't Stop the Music as before. Music Assistant has its own autoplay:
+# none of this runs there.
+AUTOPLAY = os.environ.get("SOUNDSQUATCH_AUTOPLAY", "1") != "0"
 autoplay.fold = key  # names compared as bans and marks compare them
 AP_RANGE = {"outside": (0, 100), "agree": (1, 5), "rest_days": (0, 365), "spacing": (0, 50), "day_cap": (1, 50)}
 AP_FILL, AP_LOW = 5, 2  # songs added at a time; added when this many or fewer are left after the one playing

@@ -15,4 +15,4 @@ services:
     environment:
       TZ: America/Chicago
       MUSIC_APP_BIND: 192.168.1.6
-      SOUNDSQUATCH_AUTOPLAY: "1"                         # Soundsquatch's own autoplay in place of LastMix: on at the house first, for the long trial
+      SOUNDSQUATCH_AUTOPLAY: "1"                         # Squatchmix (on by default since 0.21.0; kept here to say so)
