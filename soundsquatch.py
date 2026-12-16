@@ -3220,9 +3220,12 @@ def profile_for_app(name, again=False):
     out["rg_picks"] = {lms_qobuz.plain(v["title"]): v["rg"] for v in album_rg_picks().values() if key(v["artist"]) == key(name)}  # the house's "Not this record?"
     if shared_name(d.get("name") or name):  # Discogs's pictures, found by name, may be a namesake's: not shown
         out["photos"] = []
-    try:  # who they're like, by Squatchmix's rules (kin): the shelves' own and the famous too, as a page says who's alike
+    if not library_ready():  # just started: the shelves aren't read yet, and who they're like waits for them (the app asks again)
+        out["partial"] = True
+    else:
+      try:  # who they're like, by Squatchmix's rules (kin): the shelves' own and the famous too, as a page says who's alike
         out["kin"] = kin([d.get("name") or name], 24, agree=1, mine=True, familiar=True)
-    except Exception as e:
+      except Exception as e:
         note_error(f"kin of {name}: {type(e).__name__}: {e}"[:200])
     return out
 

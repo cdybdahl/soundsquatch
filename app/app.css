@@ -387,7 +387,7 @@ input[type=range].vol::-webkit-slider-thumb { -webkit-appearance: none; width: 2
   /* the bar at the top: the whole title on its line, the page's buttons, labelled, on the next when they don't fit beside it */
   .mast { flex-wrap: wrap; height: auto; min-height: 0; padding: calc(env(safe-area-inset-top, 0px) + 14px) var(--gut) 14px; gap: 10px 14px; }
   .mast-name { flex: 0 1 auto; max-width: 100%; font-size: 28px; line-height: 44px; }
-  .mast-acts { margin-left: auto; flex-wrap: wrap; }
+  .mast-acts { margin-left: auto; flex-wrap: wrap; max-width: 100%; justify-content: flex-end; } /* Albums' four (Needs fixing too) wrap rather than run off a phone */
   .mast-acts .pl { display: inline; }
   .mast-acts .pill { width: auto; height: 36px; padding: 0 13px; border-radius: 18px; }
   .mast-acts.grow { flex: 1 1 100%; max-width: none; }

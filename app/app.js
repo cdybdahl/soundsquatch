@@ -620,11 +620,14 @@ const alsoBy = (a, cls) => (/^various( artists?)?$/i.test(String(a[2]).trim()) ?
 const appearsOn = name => (A.appears && A.appears.get(ak(name)) || []).filter(a => albumsBy(name).indexOf(a) < 0).slice().sort((a, b) => (b[3] || 0) - (a[3] || 0));
 const albumsBy = name => (A.byArtist.get(ak(name)) || []).slice().sort((a, b) => (a[3] || 9999) - (b[3] || 9999));
 
+/* a profile asked for and not answered (a request lost in a restart, a proxy holding it): asked again rather than the
+   page turning its disc for ever */
+const answered = (pr, ms) => Promise.race([pr, new Promise((ok, no) => setTimeout(() => no(new Error("no answer")), ms))]);
 function profile(name) {
   const k = norm(name);
   const have = A.profiles.get(k);
   if (have && (!have.partial || Date.now() - have._at < 1200)) return have._p || Promise.resolve(have);
-  const p = api("/api/artist?name=" + encodeURIComponent(name)).then(d => { d._at = Date.now(); if (d.rgs) d.rgs.picks = d.rg_picks || {}; A.profiles.set(k, d); return d; })
+  const p = answered(api("/api/artist?name=" + encodeURIComponent(name)), 15000).then(d => { d._at = Date.now(); if (d.rgs) d.rgs.picks = d.rg_picks || {}; A.profiles.set(k, d); return d; })
     .catch(e => { A.profiles.delete(k); throw e; });
   A.profiles.set(k, Object.assign(have || {}, { _p: p, partial: true, _at: Date.now() }));
   return p;
@@ -1388,7 +1391,8 @@ VIEWS.artist = function (el, name) {
     if (!el.isConnected) return;
     if (drawn || !p.partial || p.qobuz || p.wiki || p.hero || tries > 8) draw(p); // a profile with nothing in it yet keeps the disc turning, a while
     if (p.partial && tries++ < 40) setTimeout(load, tries < 10 ? 1200 : 4000);
-  }).catch(() => { if (!drawn) el.innerHTML = `${pageBar(esc(name), [T("Artist")], "", true)}<div class="empty-state"><h1>${esc(name)}</h1><p>${T("Couldn't reach the artist desk.")}</p></div>`; });
+  }).catch(() => { if (!el.isConnected) return; if (lost++ < 3) return load(); if (!drawn) el.innerHTML = `${pageBar(esc(name), [T("Artist")], "", true)}<div class="empty-state"><h1>${esc(name)}</h1><p>${T("Couldn't reach the artist desk.")}</p></div>`; });
+  let lost = 0;
   load();
 };
 // the house's 1001 Albums project: today's album, large, with how far the project has come; on the shelves it's
@@ -1539,7 +1543,8 @@ VIEWS.mag = function (el, name) {
     </article>`;
     autoStory(el);
     if (p.partial && tries++ < 40) setTimeout(load, tries < 10 ? 1200 : 4000);
-  }).catch(() => { el.innerHTML = `<div class="mag"><p class="dim">${T("The presses jammed.")}</p></div>`; });
+  }).catch(() => { if (!el.isConnected) return; if (lost++ < 3) return load(); el.innerHTML = `<div class="mag"><p class="dim">${T("The presses jammed.")}</p></div>`; });
+  let lost = 0;
   el.redraw = () => { tries = 40; load(); }; // the house's word on its records changed: drawn again where it stands (the profile's kept)
   load();
 };
