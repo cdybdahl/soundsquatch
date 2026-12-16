@@ -692,7 +692,20 @@ function storyOf(s) {
   return m ? { text: s.slice(0, m.index).trim(), from: "Last.fm" } : { text: s.trim(), from: "Wikipedia" };
 }
 const storyCredit = from => `<div class="credit">${from === "Last.fm" ? T("From Last.fm (CC BY-SA)") : T("From Wikipedia")}</div>`;
-const storyFull = (r, name) => { const s = storyOf(r.story); return s.text ? prose(paras(s.text), name) + storyCredit(s.from) : missingNote(r.why, "story", name); };
+/* A story as drawn: whole, or (when it covers several artists of the name) the house's piece of it, or every piece with
+   This is them under each until one is chosen. Kept by name so a choice redraws it at once. */
+const storyKept = new Map();
+function storyHTML(r, name) {
+  const s = storyOf(r.story), parts = r.parts || [];
+  if (!s.text) return "";
+  if (!parts.length) return prose(paras(s.text), name) + storyCredit(s.from);
+  if (r.pick != null && parts[r.pick]) return prose(paras(parts[r.pick]), name) + storyCredit(s.from)
+    + `<button class="who-edit" data-act="storyAgain" data-v="${esc(name)}">${T("Not them? Choose again")}</button>`;
+  return `<p class="story-lead">${esc(r.lead)} ${T("Which one is yours?")}</p>` + parts.map((x, i) =>
+    `<div class="story-part">${prose(paras(x), name)}<button class="btn ghost" data-act="storyPick" data-v="${i}">${T("This is them")}</button></div>`).join("") + storyCredit(s.from);
+}
+const storyBox = (r, name) => { storyKept.set(name, r); return `<div class="story-box" data-name="${esc(name)}">${storyHTML(r, name)}</div>`; };
+const storyFull = (r, name) => storyOf(r.story).text ? storyBox(r, name) : missingNote(r.why, "story", name);
 // no story from the service or Wikipedia's summary: the longer lookup asked at once, in its place (no button to find it)
 const autoStoryBox = (name, real) => `<div class="auto-story" data-name="${esc(name)}" data-real="${esc(real)}">${gathering("small", T("The squatch is quietly gathering their story"))}</div>`;
 function autoStory(el) {
@@ -700,8 +713,7 @@ function autoStory(el) {
   const none = () => hidden(T("no one seems to have written their story yet."), box.dataset.name);
   api("/api/story?name=" + encodeURIComponent(box.dataset.real)).then(r => {
     if (!box.isConnected) return;
-    const s = storyOf(r.story);
-    box.outerHTML = s.text ? prose(paras(s.text), box.dataset.real) + storyCredit(s.from) : none();
+    box.outerHTML = storyOf(r.story).text ? storyBox(r, box.dataset.real) : none();
   }).catch(() => { if (box.isConnected) box.outerHTML = none(); });
 }
 const gathering = (cls, words) => `<div class="gather ${cls || ""}"><img src="disc.png" alt=""><p>${words || T("Squatch is gathering the details")}&hellip;</p></div>`;
@@ -3987,6 +3999,18 @@ const ACT = {
     if (x.ids.length) fixNow(t, x.ids.map(id => ({ id, fields: { artist: x.name } })), T("Spelled “{name}”", { name: x.name }));
     else { const row = t.closest(".hrow"); if (row) row.remove(); }
     (x.streamed || []).forEach(n => api("/api/name-overlay", { name: n, as: x.name }).then(r => { if (r.error) toast(r.error); }).catch(() => toast(T("The server didn't take it"))));
+  },
+  storyPick: (v, t) => { // the house's one of the name: the others gone at once, the choice kept behind it
+    const box = t.closest(".story-box"), name = box.dataset.name, r = storyKept.get(name);
+    if (!r) return;
+    r.pick = +v; box.innerHTML = storyHTML(r, name);
+    api("/api/story-pick", { name, part: r.parts[+v] }).then(x => { if (x.error) toast(x.error); }).catch(() => toast(T("The server didn't take it")));
+  },
+  storyAgain: (v, t) => {
+    const box = t.closest(".story-box"), r = storyKept.get(v);
+    if (!r) return;
+    r.pick = null; box.innerHTML = storyHTML(r, v);
+    api("/api/story-pick", { name: v, undo: true }).catch(() => toast(T("The server didn't take it")));
   },
   overlayUndo: (v, t) => { const row = t.closest(".hrow"); if (row) row.remove(); api("/api/name-overlay", { undo: v }).catch(() => toast(T("The server didn't take it"))); },
   fixPieces: (v, t) => {

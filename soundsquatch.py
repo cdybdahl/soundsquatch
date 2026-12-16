@@ -14,7 +14,9 @@ library.py, whose helpers it uses. One address serves:
   GET  /api/artist?name=     an artist's profile (below); one never fetched is fetched there and then, Qobuz first, the
                              rest following ("partial": true until it has)
   GET  /api/album?id=        an album's tracks and review (Wikipedia's, through Music & Artist Information)
-  GET  /api/story?name=      an artist's longer story (Wikipedia, through Music & Artist Information)
+  GET  /api/story?name=      an artist's longer story (Wikipedia, else Last.fm, through Music & Artist Information); when it
+                            covers several artists of the name, its pieces and the one chosen
+  POST /api/story-pick      {name, part} which of those is the house's; {name, undo: true} all of them again
   GET  /api/home             what the Discover page is built from: the log's rotation, rediscoveries, the artist of the
                              day, connections between artists on the shelves, artists beyond them
   POST /api/qobuz            {action, term, player, index}: lms_qobuz.py's search, play, queue and keep, and aplay, aqueue
@@ -3822,6 +3824,57 @@ def story(name, again=False):
     with db_lock, db() as c:
         c.execute("insert or replace into stories values (?,?,?)", (key(name), text, time.time()))
     return text, "" if text else "none"
+
+
+LASTFM_TAIL = re.compile(r"\s*\(?\s*Read more on Last\.?fm[\s\S]*$", re.I)
+MANY_NAMED = re.compile(r"^There (?:are|is) (?:at least )?(\d+|two|three|four|five|six|seven|eight|nine|ten)\b[^.\n]*?\b(?:named|called|with the name|by the name)\b[^\n]*?[.:]\s*", re.I)
+NUMBER_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+
+
+def story_parts(text):
+    """A story that says it's about several artists of one name (Last.fm's "There are at least 2 bands named Whale Fall."):
+    (its opening line, one piece per artist), so the house can say which is theirs. ("", []) when it isn't one, or its
+    pieces can't be told apart for certain (then it's shown whole)."""
+    body = LASTFM_TAIL.sub("", text or "").strip()
+    m = MANY_NAMED.match(body)
+    if not m:
+        return "", []
+    n = int(m.group(1)) if m.group(1).isdigit() else NUMBER_WORDS[m.group(1).lower()]
+    rest = body[m.end():].strip()
+    numbered = [x.strip() for x in re.split(r"(?:^|\s)\(?\d{1,2}[).]\s+", rest) if x.strip()]  # "1) ... 2) ..."
+    if re.match(r"\(?1[).]\s", rest) and len(numbered) >= 2:
+        return m.group(0).strip(), numbered
+    paras = [x.strip() for x in re.split(r"\n\s*\n|\n", rest) if x.strip()]
+    return (m.group(0).strip(), paras) if len(paras) == n and n >= 2 else ("", [])
+
+
+def story_mark(part):  # a piece of a story known again by its opening words, whatever else changes
+    return key(part[:80])
+
+
+def story_reply(name, text, why):
+    """/api/story: the story, and when it covers several artists of the name its pieces and which is the house's."""
+    lead, parts = story_parts(text)
+    mark = (kv_get("story-picks", {}) or {}).get(key(name), "")
+    pick = next((i for i, x in enumerate(parts) if story_mark(x) == mark), None) if mark else None
+    return {"story": text, "why": why, "lead": lead, "parts": parts, "pick": pick}
+
+
+def story_pick(req):
+    """Which of a story's artists of the name is the house's (the others never shown again); undo: all of them again."""
+    name = str(req.get("name") or "").strip()[:200]
+    if not name:
+        return {"error": "no name"}
+    picks = dict(kv_get("story-picks", {}) or {})
+    if req.get("undo"):
+        picks.pop(key(name), None)
+    else:
+        part = str(req.get("part") or "")
+        if not part.strip():
+            return {"error": "no part"}
+        picks[key(name)] = story_mark(part)
+    kv_set("story-picks", picks)
+    return {"ok": True}
 
 
 cover_cache = {}
@@ -10062,8 +10115,9 @@ class Handler(BaseHTTPRequestHandler):
                 got = review(int(qs.get("id", "0")), again=qs.get("again") == "1")
                 return self.reply(got, cache="max-age=86400" if got["review"] else "no-store")  # none: asked again soon
             if url.path == "/api/story":
-                text, why = story(qs.get("name", "")[:200], again=qs.get("again") == "1")
-                return self.reply({"story": text, "why": why})
+                name = qs.get("name", "")[:200]
+                text, why = story(name, again=qs.get("again") == "1")
+                return self.reply(story_reply(name, text, why))
             if url.path == "/api/cover":
                 return self.reply(cover_stories())
             if url.path == "/api/home":
@@ -10196,7 +10250,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"id": 1, "result": got}, extra={"X-Shelves": library.get("etag") or ""})
             return self.pass_to_lms("POST", body)
         guarded = {"/api/ma/config/save", "/api/ma/config/action", "/api/settings", "/api/import", "/api/album-genres", "/api/track-title", "/api/art", "/api/remove", "/api/restore", "/api/artist-photo",
-                   "/api/ban", "/api/lean", "/api/station-edit", "/api/artist-tags", "/api/artist-who"}  # what changes the house for everyone: settings, files, never-play, stations
+                   "/api/ban", "/api/lean", "/api/station-edit", "/api/artist-tags", "/api/artist-who", "/api/story-pick"}  # what changes the house for everyone: settings, files, never-play, stations
         if self.path in guarded and not pin_ok(self.headers.get("X-Soundsquatch-PIN")):
             return self.reply({"error": "pin", "pin": True}, status=403)
         routes = {"/api/here-timing": lambda r: (print(f"here: heard {int(r.get('ms') or 0)} ms after {str(r.get('what') or '')[:30]!r} ({int(r.get('waits') or 0)} waits) from {(self.headers.get('User-Agent') or '')[:60]!r}", flush=True), {"ok": True})[1],
@@ -10206,7 +10260,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:

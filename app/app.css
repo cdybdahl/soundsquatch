@@ -2087,3 +2087,8 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .fixes .sp-one .hw { flex: 1 1 auto; }
 .fixes .sp-one .pill { flex: none; }
 .fixes > .fix-motto { margin: 22px 0 0; }
+
+/* a story about several artists of one name: each piece with This is them under it, until one is chosen */
+.story-lead { font-weight: 600; }
+.story-part { border-left: 2px solid var(--line, rgba(127,127,127,.35)); padding-left: 14px; margin: 0 0 18px; }
+.story-part .btn { margin-top: 6px; }
