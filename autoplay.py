@@ -220,7 +220,7 @@ class Rules:
     often today; songs and artists skipped early made less likely (never banned: each skip counts for less as it ages).
     Built from the house's listening (rows of plays) and the queue ahead."""
 
-    def __init__(self, opts, plays, room, upcoming=(), now=None):
+    def __init__(self, opts, plays, room, upcoming=(), now=None, played=()):
         now = now or time.time()
         self.opts, self.rested, self.today, self.recent, self.song_skips, self.artist_skips = opts, set(), {}, [], {}, {}
         self.nights = {}  # artist → the days before today they were heard through on (FATIGUE)
@@ -249,6 +249,12 @@ class Rules:
                     self.today[a] = self.today.get(a, 0) + 1
                 self.recent.append(a)
         self.recent = self.keep(self.recent)
+        # the room's queue before the song playing, oldest first: heard just now, whether or not the log has it yet (it
+        # writes a song once it ends: a refill a second after Francis and the Lights' Just for Us ended took it for
+        # unheard and queued them again six songs on, 2026-12-16). The song rests too. Not the day's count: the log has that
+        for t in played:
+            self.recent = self.keep(self.recent + [fold(t.get("artist"))])
+            self.rested.add((fold(t.get("title")), fold(t.get("artist"))))
         for t in upcoming:  # what's still to play counts as heard (it will be)
             self.add(t.get("artist"), t.get("title"))
 

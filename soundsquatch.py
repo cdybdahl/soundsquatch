@@ -7767,7 +7767,7 @@ def ap_name_ids():
         return {k[len("ap-mbid:"):]: json.loads(v) for k, v in c.execute("select k, v from kv where k like 'ap-mbid:%'")}
 
 
-def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=(), now=None, station=None):
+def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=(), now=None, station=None, played=()):
     """For the seeds: the artists ranked, and n songs for a room's queue by the house's rules (autoplay.rank, pick)."""
     o = ap_opts(over)
     with db() as c:
@@ -7794,7 +7794,7 @@ def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=(), now=None, s
     if not o["outside"] or not svc():
         ranked = [a for a in ranked if a["mine"]]  # the shelves only
     rng = random.Random()
-    rules = autoplay.Rules(o, ap_plays(60), player, upcoming, now=now)
+    rules = autoplay.Rules(o, ap_plays(60), player, upcoming, now=now, played=played)
 
     def weight(s):
         if banned(s, bans):
@@ -7897,6 +7897,14 @@ def ap_stalled(st, plays, player, now=None):
     return last.get("outcome") == "finished" and 0 <= (now or time.time()) - ended < 300
 
 
+def ap_queue_split(st):
+    """A room's queue as the rules see it: (the songs before the one playing, oldest first; that one and those after).
+    Both count as heard for spacing: the log can't be waited for (it has a song only once it ends)."""
+    cur = int(st.get("playlist_cur_index") or 0)
+    loop = sorted(st.get("playlist_loop") or [], key=lambda t: int(t.get("playlist index") or 0))
+    return [t for t in loop if int(t.get("playlist index") or 0) < cur], [t for t in loop if int(t.get("playlist index") or 0) >= cur]
+
+
 def ap_keep_once():
     """One look at each room with autoplay: a station reaching beyond the shelves, or the room's radio on. Two songs or
     fewer left after the one playing: five more, by the house's rules. A station stopped six hours lets go. Not until the
@@ -7931,8 +7939,8 @@ def ap_keep_once():
                 ap_wanted.extend(seeds)
             # the song playing counts as heard too: the log has it only once it ends, so Parquet Courts, just begun, was
             # free to come again four songs on (2026-12-14)
-            upcoming = [t for t in st.get("playlist_loop") or [] if int(t.get("playlist index") or 0) >= cur]
-            _, picks = ap_choose(seeds, AP_FILL, player, upcoming=upcoming, focus=(ses or {}).get("focus") or ())
+            played, upcoming = ap_queue_split(st)
+            _, picks = ap_choose(seeds, AP_FILL, player, upcoming=upcoming, focus=(ses or {}).get("focus") or (), played=played)
             if picks:
                 ap_add(player, picks)
             if ses:

@@ -267,7 +267,24 @@ class Holes(unittest.TestCase):
         rules = ap.Rules(OPTS, [], P, upcoming=[{"artist": "Parquet Courts", "title": "Tenderness"}])
         self.assertFalse(rules.artist_ok("Parquet Courts"))
         src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "soundsquatch.py")).read()
-        self.assertIn('if int(t.get("playlist index") or 0) >= cur]', src[src.index("def ap_keep_once("):])
+        self.assertIn("played, upcoming = ap_queue_split(st)", src[src.index("def ap_keep_once("):])
+        self.assertEqual([t["artist"] for t in ss.ap_queue_split({"playlist_cur_index": "1", "playlist_loop": [
+            {"playlist index": 0, "artist": "A"}, {"playlist index": 1, "artist": "Parquet Courts"}]})[1]], ["Parquet Courts"])
+
+    def test_song_just_ended_counts_before_the_log_has_it(self):
+        """2026-12-16, the living room: Just for Us ended, a refill a second later (the log not written yet) queued
+        Francis and the Lights again six songs on."""
+        st = {"playlist_cur_index": "10", "playlist_loop": [{"playlist index": i, "artist": a, "title": a} for i, a in enumerate(
+            ["Mogwai", "Tortoise", "Bon Iver", "Lush", "S. Carey", "Neil Halstead", "The Jesus & Mary Chain", "Damon & Naomi", "Foxygen",
+             "Francis and the Lights", "Fridge", "Bowery Electric", "sleepmakeswaves", "Mogwai", "Helios"])]}
+        played, upcoming = ss.ap_queue_split(st)
+        self.assertEqual([t["artist"] for t in upcoming][:1], ["Fridge"])
+        log = [{"player": P, "started": time.time() - 3000 + i * 200, "played": 200, "title": a, "artist": a, "album": "", "outcome": "finished"}
+               for i, a in enumerate(["Mogwai", "Tortoise", "Bon Iver", "Lush", "S. Carey", "Neil Halstead", "The Jesus & Mary Chain", "Damon & Naomi", "Foxygen"])]
+        rules = ap.Rules(OPTS, log, P, upcoming, played=played)
+        self.assertFalse(rules.artist_ok("Francis and the Lights"))
+        self.assertFalse(rules.song_ok("Francis and the Lights", "Francis and the Lights"))  # nor the song itself
+        self.assertEqual(rules.today.get(ap.fold("Foxygen")), 1)  # the log counts the day; the queue only spaces
 
     def test_room_radio_seeded_by_what_someone_put_on(self):
         ss.radio_added[P] = {"qobuz://strokes", "qobuz://gorillaz"}
