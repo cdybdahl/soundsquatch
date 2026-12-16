@@ -683,7 +683,27 @@ const markAt = t => { const el = t.closest(".mk"), i = el.dataset.mark.indexOf("
 /* ───────────────────────── pieces ───────────────────────── */
 // a page still waiting on what it needs: the picture disc turning at 33⅓ in the middle of it
 // a search that came back empty, said the squatch's way
-const hidden = (what, name) => `<p class="dim hidden-from">Successfully hidden from the squatch: ${what}${name ? ` <button class="look-again" data-act="lookAgain" data-v="${esc(name)}">${T("Look again")}</button>` : ""}</p>`;
+const hidden = (what, name) => `<p class="dim hidden-from">Successfully hidden from the squatch: ${what}${name ? ` <button class="look-again" data-act="lookAgainArtist" data-v="${esc(name)}">${T("Look again")}</button>` : ""}</p>`;
+/* An artist's story from Music & Artist Information: Wikipedia's, or Last.fm's where Wikipedia has none (its licence
+   line made the credit, as it asks). {text, from} */
+function storyOf(s) {
+  s = String(s || "");
+  const m = /\s*\(?\s*Read more on Last\.?fm[\s\S]*$/i.exec(s);
+  return m ? { text: s.slice(0, m.index).trim(), from: "Last.fm" } : { text: s.trim(), from: "Wikipedia" };
+}
+const storyCredit = from => `<div class="credit">${from === "Last.fm" ? T("From Last.fm (CC BY-SA)") : T("From Wikipedia")}</div>`;
+const storyFull = (r, name) => { const s = storyOf(r.story); return s.text ? prose(paras(s.text), name) + storyCredit(s.from) : missingNote(r.why, "story", name); };
+// no story from the service or Wikipedia's summary: the longer lookup asked at once, in its place (no button to find it)
+const autoStoryBox = (name, real) => `<div class="auto-story" data-name="${esc(name)}" data-real="${esc(real)}">${gathering("small", T("The squatch is quietly gathering their story"))}</div>`;
+function autoStory(el) {
+  const box = el.querySelector(".auto-story"); if (!box) return;
+  const none = () => hidden(T("no one seems to have written their story yet."), box.dataset.name);
+  api("/api/story?name=" + encodeURIComponent(box.dataset.real)).then(r => {
+    if (!box.isConnected) return;
+    const s = storyOf(r.story);
+    box.outerHTML = s.text ? prose(paras(s.text), box.dataset.real) + storyCredit(s.from) : none();
+  }).catch(() => { if (box.isConnected) box.outerHTML = none(); });
+}
 const gathering = (cls, words) => `<div class="gather ${cls || ""}"><img src="disc.png" alt=""><p>${words || T("Squatch is gathering the details")}&hellip;</p></div>`;
 // the disc as a hype sticker on a cover's corner: the album has a take captured from the turntable
 const capSticker = a => a[9] === "joining" ? `<span class="joining-tag">${T("Joining")}</span>` : a[9] === "vinyl" || (a[10] || []).some(v => v[5] === "vinyl") ? `<img class="cap-sticker" src="disc-128.png" alt="${T("Vinyl capture")}" title="${T("Vinyl capture")}">` : "";
@@ -1327,8 +1347,8 @@ VIEWS.artist = function (el, name) {
         ${mine.length ? `<button class="btn ghost" data-act="playAlbum" data-v="${mine[mine.length - 1][0]}">${icon("play")} ${T("Latest in your library")}</button>` : ""}
         ${banBtn({ k: "artist", artist: realName }, true)}
         ${on("features", "stations") ? `<button class="btn ghost seed-btn ${isSeed(realName) ? "on" : ""}" data-act="seedSheet" data-v="${esc(realName)}" aria-label="${T("Add to a station")}">${icon("radio_plus")}</button>` : ""}</div></div></div>
-      <div class="cols"><article class="story">${text ? folded(paras(text), 2, realName) : p.partial && tries < 40 ? gathering("small", T("The squatch is quietly gathering their story")) : hidden(T("no one seems to have written their story yet."), name)}
-        ${(p.qobuz || p.wiki) && has("mai") ? `<button class="more-story" data-act="story" data-v="${esc(realName)}">${T("Wikipedia's full story")}</button><div class="full-story"></div>` : ""}
+      <div class="cols"><article class="story">${text ? folded(paras(text), 2, realName) : p.partial && tries < 40 ? gathering("small", T("The squatch is quietly gathering their story")) : has("mai") ? autoStoryBox(name, realName) : hidden(T("no one seems to have written their story yet."), name)}
+        ${text && has("mai") ? `<button class="more-story" data-act="story" data-v="${esc(realName)}">${T("The full story")}</button><div class="full-story"></div>` : ""}
         ${p.wiki && p.wiki.url ? `<div class="credit">Sources: ${p.qobuz && p.qobuz.name ? (p.qobuz.service === "tidal" ? "TIDAL, " : "Qobuz, ") : ""}Wikipedia${p.mb && p.mb.mbid ? ", MusicBrainz" : ""}</div>` : ""}
         ${mbx() ? `<button class="who-edit" data-act="artistWho">${p.lock ? T("Chosen by you &middot; choose again") : "Not them? Choose who this is"}</button>` : ""}</article>
       <aside class="side">${topSongs(realName, false)}${heard.plays ? `<div class="box"><div class="kicker">${T("The listening log")}</div><div class="stat"><b>${heard.plays}</b> plays, <b>${heard.finished}</b> heard through${heard.skipped ? `, <b>${heard.skipped}</b> skipped early` : ""}</div>${heard.last ? `<div class="dim">last ${new Date(heard.last * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" })}</div>` : ""}</div>` : ""}
@@ -1341,6 +1361,7 @@ VIEWS.artist = function (el, name) {
       ${sims(p).length ? section(T("If you like {name}", { name: esc(realName) }), T("Similar artists"), shelf(simOrder(sims(p)).map(simFace))) : ""}
       ${p.photos && p.photos.length > 1 ? section("", T("Photos"), `<div class="photos">${p.photos.map(x => `<img loading="lazy" decoding="async" src="${esc(pic(x.url, 640))}" alt="">`).join("")}</div>`) : ""}
       ${p.partial ? `<p class="dim center">${T("More is on its way from MusicBrainz and Wikipedia&hellip;")}</p>` : ""}`;
+    autoStory(el);
     el.dataset.artist = realName;
     const ap = archiveOf(realName); // their shows, once the plugin has looked (cached; the first look takes seconds)
     ap.then(shows => { ap.done = shows; const box = $("#ar-arch", el); if (box && el.isConnected) box.innerHTML = archShelf(shows); });
@@ -1481,7 +1502,7 @@ VIEWS.mag = function (el, name) {
       <div class="mag-page" data-tab="story" ${tab === "story" || (tab === "live" && !liveCount) ? "" : "hidden"}>
       ${p.hero ? `<figure class="mag-fig"><button class="pic-edit" data-act="artistPic" aria-label="${T("Change their picture")}">${icon("edit")}</button><img src="${esc(pic(p.hero, 1600))}" data-focus="${esc(p.hero)}" alt=""><figcaption>${esc(realName)}${mb.area ? ", " + T("of {place}", { place: esc(mb.area) }) : ""}${mb.begin ? ", " + (mb.end ? `${mb.begin}–${mb.end}` : T("{year} to the present", { year: mb.begin })) : ""}.</figcaption></figure>` : ""}
       <div class="mag-cols">
-        <div class="mag-body">${body || (going ? gathering("small", T("The squatch is quietly gathering their story")) : hidden(T("no one seems to have written their story yet."), name))}${(p.qobuz || p.wiki) && has("mai") ? `<button class="more-story" data-act="story" data-v="${esc(realName)}">${T("Wikipedia's full story")}</button><div class="full-story"></div>` : ""}</div>
+        <div class="mag-body">${body || (going ? gathering("small", T("The squatch is quietly gathering their story")) : has("mai") ? autoStoryBox(name, realName) : hidden(T("no one seems to have written their story yet."), name))}${body && has("mai") ? `<button class="more-story" data-act="story" data-v="${esc(realName)}">${T("The full story")}</button><div class="full-story"></div>` : ""}</div>
         <aside class="mag-side"><div class="ff"><div class="ff-h">${T("Fact file")}</div><dl>
           ${fact(mb.type === "Person" ? T("Born") : T("Formed"), mb.begin ? esc(mb.begin) + (mb.area ? ", " + esc(mb.area) : "") : "")}
           ${fact(mb.end ? (mb.type === "Person" ? T("Died") : T("Disbanded")) : "", mb.end ? esc(mb.end) : "")}
@@ -1504,6 +1525,7 @@ VIEWS.mag = function (el, name) {
       ${like.length ? `<section class="mag-like"><div class="mag-dept">${T("If you like {name}", { name: esc(realName) })}</div><h2>${T("Kindred spirits")} <span>${T("{n} new to you", { n: like.filter(simNew).length })}</span></h2>
         <div class="faces">${like.map(x => `<div>${simFace(x)}</div>`).join("")}</div></section>` : ""}
     </article>`;
+    autoStory(el);
     if (p.partial && tries++ < 40) setTimeout(load, tries < 10 ? 1200 : 4000);
   }).catch(() => { el.innerHTML = `<div class="mag"><p class="dim">${T("The presses jammed.")}</p></div>`; });
   el.redraw = () => { tries = 40; load(); }; // the house's word on its records changed: drawn again where it stands (the profile's kept)
@@ -3860,14 +3882,14 @@ const ACT = {
   azGo: v => { closeSheet(); setTimeout(() => ACT.letter(v), 60); },
   story: (v, t) => {
     const box = t.nextElementSibling; t.disabled = true; t.textContent = T("Fetching the story…");
-    api("/api/story?name=" + encodeURIComponent(v)).then(r => { t.remove(); box.innerHTML = r.story ? prose(paras(r.story), v) : missingNote(r.why, "story", v); })
+    api("/api/story?name=" + encodeURIComponent(v)).then(r => { t.remove(); box.innerHTML = storyFull(r, v); })
       .catch(() => { t.remove(); box.innerHTML = missingNote("failed", "story", v); });
   },
   lookAgain: (v, t) => { // past what was kept: a failed or empty lookup asked again now
     const at = v.indexOf(":"), kind = v.slice(0, at), what = v.slice(at + 1), box = t.closest(".piece-gone"), page = t.closest(".view") || (current && current.el);
     t.disabled = true; t.textContent = "Looking\u2026";
     const done = r => {
-      if (kind === "story") { const full = box.parentNode; full.innerHTML = r.story ? prose(paras(r.story), what) : missingNote(r.why, "story", what); }
+      if (kind === "story") { const full = box.parentNode; full.innerHTML = storyFull(r, what); }
       else if (page && page.paintReview) page.paintReview(r);
       if (!(r.review || r.story)) toast(r.why === "failed" ? T("Still couldn't reach it") : T("Still nothing"));
     };
@@ -4774,7 +4796,7 @@ const ACT = {
   // an artist's page come back empty: the server lets go of what it didn't find and asks again; the page drawn afresh
   mbSearchAgain: () => { if (A.mbAgain) A.mbAgain(); },
   lookAgainHere: () => { const h = location.hash, cur = A.views.get(h); if (cur) { cur.el.parentNode.removeChild(cur.el); A.views.delete(h); } route(); },
-  lookAgain: v => {
+  lookAgainArtist: v => {
     document.querySelectorAll(".look-again").forEach(b => { b.disabled = true; b.textContent = "Looking\u2026"; });
     api("/api/artist?again=1&name=" + encodeURIComponent(v)).catch(() => {}).then(() => {
       A.profiles.delete(norm(v));
