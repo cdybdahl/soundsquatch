@@ -686,7 +686,7 @@ const markAt = t => { const el = t.closest(".mk"), i = el.dataset.mark.indexOf("
 /* ───────────────────────── pieces ───────────────────────── */
 // a page still waiting on what it needs: the picture disc turning at 33⅓ in the middle of it
 // a search that came back empty, said the squatch's way
-const hidden = (what, name) => `<p class="dim hidden-from">Successfully hidden from the squatch: ${what}${name ? ` <button class="look-again" data-act="lookAgainArtist" data-v="${esc(name)}">${T("Look again")}</button>` : ""}</p>`;
+const hidden = (what, name, who) => `<p class="dim hidden-from">Successfully hidden from the squatch: ${what}${name ? ` <button class="look-again" data-act="lookAgainArtist" data-v="${esc(name)}">${T("Look again")}</button>` : ""}${who ? " &middot; " + who : ""}</p>`;
 /* An artist's story from Music & Artist Information: Wikipedia's, or Last.fm's where Wikipedia has none (its licence
    line made the credit, as it asks). {text, from} */
 function storyOf(s) {
@@ -694,29 +694,28 @@ function storyOf(s) {
   const m = /\s*\(?\s*Read more on Last\.?fm[\s\S]*$/i.exec(s);
   return m ? { text: s.slice(0, m.index).trim(), from: "Last.fm" } : { text: s.trim(), from: "Wikipedia" };
 }
-const storyCredit = from => `<div class="credit">${from === "Last.fm" ? T("From Last.fm (CC BY-SA)") : T("From Wikipedia")}</div>`;
+const storyCredit = (from, who) => `<div class="credit">${from === "Last.fm" ? T("From Last.fm (CC BY-SA)") : T("From Wikipedia")}${who ? " &middot; " + who : ""}</div>`;
 /* A story as drawn: whole, or (when it covers several artists of the name) the house's piece of it, or every piece with
    This is them under each until one is chosen. Kept by name so a choice redraws it at once. */
 const storyKept = new Map();
-function storyHTML(r, name) {
-  const s = storyOf(r.story), parts = r.parts || [];
+function storyHTML(r, name) { // the choice made is undone from Not them? (the who sheet), not a link of its own
+  const s = storyOf(r.story), parts = r.parts || [], who = r._who || "";
   if (!s.text) return "";
-  if (!parts.length) return prose(paras(s.text), name) + storyCredit(s.from);
-  if (r.pick != null && parts[r.pick]) return prose(paras(parts[r.pick]), name) + storyCredit(s.from)
-    + `<button class="who-edit" data-act="storyAgain" data-v="${esc(name)}">${T("Not them? Choose again")}</button>`;
+  if (!parts.length) return prose(paras(s.text), name) + storyCredit(s.from, who);
+  if (r.pick != null && parts[r.pick]) return prose(paras(parts[r.pick]), name) + storyCredit(s.from, who);
   return `<p class="story-lead">${esc(r.lead)} ${T("Which one is yours?")}</p>` + parts.map((x, i) =>
-    `<div class="story-part">${prose(paras(x), name)}<button class="btn ghost" data-act="storyPick" data-v="${i}">${T("This is them")}</button></div>`).join("") + storyCredit(s.from);
+    `<div class="story-part">${prose(paras(x), name)}<button class="btn ghost" data-act="storyPick" data-v="${i}">${T("This is them")}</button></div>`).join("") + storyCredit(s.from, who);
 }
-const storyBox = (r, name) => { storyKept.set(name, r); return `<div class="story-box" data-name="${esc(name)}">${storyHTML(r, name)}</div>`; };
+const storyBox = (r, name, who) => { r._who = who || ""; storyKept.set(norm(name), r); return `<div class="story-box" data-name="${esc(name)}">${storyHTML(r, name)}</div>`; };
 const storyFull = (r, name) => storyOf(r.story).text ? storyBox(r, name) : missingNote(r.why, "story", name);
 // no story from the service or Wikipedia's summary: the longer lookup asked at once, in its place (no button to find it)
-const autoStoryBox = (name, real) => `<div class="auto-story" data-name="${esc(name)}" data-real="${esc(real)}">${gathering("small", T("The squatch is quietly gathering their story"))}</div>`;
+const autoStoryBox = (name, real, who) => `<div class="auto-story" data-name="${esc(name)}" data-real="${esc(real)}" data-who="${esc(who || "")}">${gathering("small", T("The squatch is quietly gathering their story"))}</div>`;
 function autoStory(el) {
   const box = el.querySelector(".auto-story"); if (!box) return;
-  const none = () => hidden(T("no one seems to have written their story yet."), box.dataset.name);
+  const who = box.dataset.who, none = () => hidden(T("no one seems to have written their story yet."), box.dataset.name, who);
   api("/api/story?name=" + encodeURIComponent(box.dataset.real)).then(r => {
     if (!box.isConnected) return;
-    box.outerHTML = storyOf(r.story).text ? storyBox(r, box.dataset.real) : none();
+    box.outerHTML = storyOf(r.story).text ? storyBox(r, box.dataset.real, who) : none();
   }).catch(() => { if (box.isConnected) box.outerHTML = none(); });
 }
 const gathering = (cls, words) => `<div class="gather ${cls || ""}"><img src="disc.png" alt=""><p>${words || T("Squatch is gathering the details")}&hellip;</p></div>`;
@@ -1354,6 +1353,7 @@ VIEWS.artist = function (el, name) {
     const rels = {};
     ((p.mb && p.mb.rels) || []).forEach(r => { const w = relWords(r.type, r.dir); (rels[w] = rels[w] || []).some(x => x.name === r.name) || rels[w].push(r); });
     const heard = p.heard || {};
+    const who = mbx() ? `<button class="who-edit" data-act="artistWho">${p.lock ? T("Chosen by you") : T("Not them?")}</button>` : ""; // the page's one way to say it's someone else: on the credit's line
     const log = heard.plays ? `<span class="mast-stat"><b>${heard.plays}</b> ${heard.plays === 1 ? "play" : "plays"}${heard.last ? " &middot; " + T("last {date}", { date: new Date(heard.last * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }) }) : ""}</span>` : "";
     el.innerHTML = `${pageBar(esc(realName), [T("Artist"), mine.length ? `${nn(mine.length, "album")} in your library` : "Not in your library yet"], log, true)}<div class="hero tall">${bg}<div class="hero-shade"></div><button class="pic-edit" data-act="artistPic" aria-label="${T("Change their picture")}">${icon("edit")}</button><div class="hero-text"><div class="kicker">${heroMeta(p) || T("Artist")}</div>
         <h1>${hearted(realName, mk("artist", norm(realName), "heart"))}</h1>${allTags.length ? `<div class="genres">${genres.map(g => `<span>${esc(g)}</span>`).join("")}<button class="g-edit" data-act="artistTags" aria-label="${T("Choose their tags")}">${icon("edit")}</button></div>` : ""}
@@ -1362,10 +1362,9 @@ VIEWS.artist = function (el, name) {
         ${mine.length ? `<button class="btn ghost" data-act="playAlbum" data-v="${mine[mine.length - 1][0]}">${icon("play")} ${T("Latest in your library")}</button>` : ""}
         ${banBtn({ k: "artist", artist: realName }, true)}
         ${on("features", "stations") ? `<button class="btn ghost seed-btn ${isSeed(realName) ? "on" : ""}" data-act="seedSheet" data-v="${esc(realName)}" aria-label="${T("Add to a station")}">${icon("radio_plus")}</button>` : ""}</div></div></div>
-      <div class="cols"><article class="story">${text ? folded(paras(text), 2, realName) : p.partial && tries < 40 ? gathering("small", T("The squatch is quietly gathering their story")) : has("mai") ? autoStoryBox(name, realName) : hidden(T("no one seems to have written their story yet."), name)}
+      <div class="cols"><article class="story">${text ? folded(paras(text), 2, realName) : p.partial && tries < 40 ? gathering("small", T("The squatch is quietly gathering their story")) : has("mai") ? autoStoryBox(name, realName, who) : hidden(T("no one seems to have written their story yet."), name, who)}
         ${text && has("mai") ? `<button class="more-story" data-act="story" data-v="${esc(realName)}">${T("The full story")}</button><div class="full-story"></div>` : ""}
-        ${p.wiki && p.wiki.url ? `<div class="credit">Sources: ${p.qobuz && p.qobuz.name ? (p.qobuz.service === "tidal" ? "TIDAL, " : "Qobuz, ") : ""}Wikipedia${p.mb && p.mb.mbid ? ", MusicBrainz" : ""}</div>` : ""}
-        ${mbx() ? `<button class="who-edit" data-act="artistWho">${p.lock ? T("Chosen by you &middot; choose again") : "Not them? Choose who this is"}</button>` : ""}</article>
+        ${text ? `<div class="credit">${[p.qobuz && p.qobuz.bio ? (p.qobuz.service === "tidal" ? "TIDAL" : "Qobuz") : "", p.wiki && p.wiki.extract ? "Wikipedia" : "", p.mb && p.mb.mbid ? "MusicBrainz" : ""].filter(Boolean).join(", ").replace(/^/, "Sources: ")}${who ? " &middot; " + who : ""}</div>` : ""}</article>
       <aside class="side">${topSongs(realName, false)}${heard.plays ? `<div class="box"><div class="kicker">${T("The listening log")}</div><div class="stat"><b>${heard.plays}</b> plays, <b>${heard.finished}</b> heard through${heard.skipped ? `, <b>${heard.skipped}</b> skipped early` : ""}</div>${heard.last ? `<div class="dim">last ${new Date(heard.last * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" })}</div>` : ""}</div>` : ""}
         ${Object.keys(rels).map(w => `<div class="box"><div class="kicker">${esc(w.charAt(0).toUpperCase() + w.slice(1))}</div>${rels[w].slice(0, 12).map(r => `<a class="rel-name ${onShelves(r.name) ? "own" : ""}" href="${relHref(r)}">${esc(r.name)}${r.begin ? ` <span>${r.begin}${r.end ? "–" + r.end : ""}</span>` : ""}</a>`).join("")}</div>`).join("")}
         ${p.mb && p.mb.homepage ? `<div class="box"><div class="kicker">${T("Website")}</div><div class="dim">${esc(p.mb.homepage.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</div></div>` : ""}</aside></div>
@@ -4006,16 +4005,17 @@ const ACT = {
     (x.streamed || []).forEach(n => api("/api/name-overlay", { name: n, as: x.name }).then(r => { if (r.error) toast(r.error); }).catch(() => toast(T("The server didn't take it"))));
   },
   storyPick: (v, t) => { // the house's one of the name: the others gone at once, the choice kept behind it
-    const box = t.closest(".story-box"), name = box.dataset.name, r = storyKept.get(name);
+    const box = t.closest(".story-box"), name = box.dataset.name, r = storyKept.get(norm(name));
     if (!r) return;
     r.pick = +v; box.innerHTML = storyHTML(r, name);
     api("/api/story-pick", { name, part: r.parts[+v] }).then(x => { if (x.error) toast(x.error); }).catch(() => toast(T("The server didn't take it")));
   },
-  storyAgain: (v, t) => {
-    const box = t.closest(".story-box"), r = storyKept.get(v);
+  storyAgain: () => { // from the who sheet: every artist of the name's story shown again, to choose from
+    const name = A.whoFor, r = storyKept.get(norm(name)), box = document.querySelector(`.story-box[data-name="${CSS.escape(name)}"]`) || $(".view:not([hidden]) .story-box");
+    closeSheet();
     if (!r) return;
-    r.pick = null; box.innerHTML = storyHTML(r, v);
-    api("/api/story-pick", { name: v, undo: true }).catch(() => toast(T("The server didn't take it")));
+    r.pick = null; if (box) box.innerHTML = storyHTML(r, box.dataset.name);
+    api("/api/story-pick", { name: box ? box.dataset.name : name, undo: true }).catch(() => toast(T("The server didn't take it")));
   },
   overlayUndo: (v, t) => { const row = t.closest(".hrow"); if (row) row.remove(); api("/api/name-overlay", { undo: v }).catch(() => toast(T("The server didn't take it"))); },
   fixPieces: (v, t) => {
@@ -4237,6 +4237,7 @@ const ACT = {
       <p class="plan-note">${T("Several artists can share a name. Choose the one your records are by: their page is made from them, and stays that way until you choose again.")}</p>
       <div class="who-list"><p class="dim">${T("The squatch is asking around for everyone who goes by this name&hellip;")}</p></div>
       <div class="who-preview" hidden></div>
+      ${(() => { const r = storyKept.get(norm(name)); return r && r.parts && r.parts.length && r.pick != null ? `<p class="plan-note">${T("Their story is the one you chose of the {n} by this name.", { n: r.parts.length })} <button class="who-edit" data-act="storyAgain">${T("Choose again")}</button></p>` : ""; })()}
       <div class="acts col"><button class="btn" data-act="whoSave" disabled>${T("This is them")}</button><span id="who-reset"></span><button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>`);
     api("/api/artist-who?name=" + encodeURIComponent(name)).then(r => {
       const box = $("#sheet .who-list"); if (!box || A.whoFor !== name) return;

@@ -2092,3 +2092,4 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .story-lead { font-weight: 600; }
 .story-part { border-left: 2px solid var(--line, rgba(127,127,127,.35)); padding-left: 14px; margin: 0 0 18px; }
 .story-part .btn { margin-top: 6px; }
+.credit .who-edit, .hidden-from .who-edit { display: inline; margin: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; } /* Not them? at the end of the credit's line, never a line of its own */
