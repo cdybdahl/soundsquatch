@@ -2096,3 +2096,14 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .story-part { border-left: 2px solid var(--line, rgba(127,127,127,.35)); padding-left: 14px; margin: 0 0 18px; }
 .story-part .btn { margin-top: 6px; }
 .credit .who-edit, .hidden-from .who-edit { display: inline; margin: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; } /* Not them? at the end of the credit's line, never a line of its own */
+
+/* the radio's choice (radioSheet): Squatchmix, Lyrion's mixers by their own names, or nothing; the one in use ticked */
+.pick-list { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; }
+.pick-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: 12px; text-align: left; color: var(--ink); }
+.pick-row span { flex: 1; min-width: 0; }
+.pick-row b { display: block; font: 600 15px var(--sans); }
+.pick-row em { display: block; font: italic 14px var(--serif); color: var(--dim); }
+.pick-row .ic { flex: none; width: 22px; height: 22px; color: var(--accent); }
+.pick-row.on { background: rgba(255, 255, 255, .06); }
+.pick-row.on b { color: var(--accent); }
+.radio-row > .ic:last-child { width: 18px; height: 18px; color: var(--faint); }

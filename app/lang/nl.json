@@ -922,7 +922,6 @@
  "What's new": "Wat is er nieuw",
  "What's this song?": "Welk nummer is dit?",
  "When something's wrong": "Als er iets mis is",
- "When the queue runs out, more like it follows": "Als de wachtrij op is, volgt er meer in dezelfde stijl",
  "Where you've been": "Waar je bent geweest",
  "Which pressing?": "Welke persing?",
  "Which record is on?": "Welke plaat ligt erop?",
@@ -1286,5 +1285,13 @@
  "Lyrion's Don't Stop the Music for now": "Voorlopig Lyrions Don't Stop the Music",
  "Off: its queue just ends": "Uit: de wachtrij houdt gewoon op",
  "Soundsquatch's own radio, for stations and the rooms you turn it on in": "De eigen radio van Soundsquatch, voor stations en de kamers waar je hem aanzet",
- "Off: stations and rooms' radio use Lyrion's Don't Stop the Music": "Uit: stations en de radio van kamers gebruiken Lyrions Don't Stop the Music"
+ "Off: stations and rooms' radio use Lyrion's Don't Stop the Music": "Uit: stations en de radio van kamers gebruiken Lyrions Don't Stop the Music",
+ "When the queue runs out": "Als de wachtrij op is",
+ "artists like what's playing, from your library and beyond it, each saying why": "artiesten zoals wat er speelt, uit je bibliotheek en daarbuiten, elk met de reden",
+ "Lyrion's Don't Stop the Music": "Lyrions Don't Stop the Music",
+ "Nothing": "Niets",
+ "the music stops at the end of the queue": "de muziek stopt aan het eind van de wachtrij",
+ "{name} in {room} when the queue runs out": "{name} in {room} als de wachtrij op is",
+ "Radio off in {room}": "Radio uit in {room}",
+ "Nothing: the music stops": "Niets: de muziek stopt"
 }

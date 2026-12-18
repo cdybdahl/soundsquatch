@@ -4921,6 +4921,8 @@ const ACT = {
     }).catch(() => toast(T("The server didn't answer")));
   },
   radioToggle: () => setRadio(!A.radio[A.room]).catch(() => {}),
+  radioSheet: () => radioSheet(),
+  radioPick: v => radioPick(v),
   repeat: () => { const r = +(A.st && A.st["playlist repeat"]) || 0; send(["playlist", "repeat", r === 0 ? 2 : r === 2 ? 1 : 0], ["Repeat the one track", T("Repeat off"), "Repeat the queue"][r === 0 ? 2 : r === 2 ? 0 : 1]); },
   npTab: v => { A.npTab = v; drawNpSide(); },
   seekTo: v => send(["time", Math.max(0, +v - 0.3)]),
@@ -5038,7 +5040,50 @@ function setRadio(on, room) {
   return lms(room, ["playerpref", DSTM, v]).then(() => toast(on ? `Radio on in ${roomName(room)}: when the queue ends, more like it follows` : `Radio off in ${roomName(room)}`),
     e => { A.radio[room] = was; paintRadio(); noAnswer(e); throw e; });
 }
-function paintRadio() { document.querySelectorAll(".radio-btn").forEach(b => b.classList.toggle("on", !!A.radio[A.room])); }
+// what the room's radio is, by name: Squatchmix, one of Lyrion's mixers (its own names, read once), or nothing
+A.dstm = null;
+const LASTMIX = /^PLUGIN_LASTMIX/; // Last.fm's API went paid-only (Dec 2026): LastMix adds nothing, so it isn't offered
+function dstmList(room) {
+  if (A.dstm) return Promise.resolve(A.dstm);
+  return lms(room, ["dontstopthemusicsetting"]).then(r => (A.dstm = (r.item_loop || []).map(x => ({ v: String((((x.actions || {}).do || {}).cmd || [])[2] || "0"), name: x.text || "" }))
+    .filter(x => x.v !== "0" && !LASTMIX.test(x.v))));
+}
+function radioName(room) {
+  const v = A.radio[room];
+  if (!v) return T("Radio");
+  if (v === "sq") return "Squatchmix";
+  const m = (A.dstm || []).find(x => x.v === v);
+  return m ? m.name.replace(/ - .*/, "") : T("Radio");
+}
+function paintRadio() {
+  const on = !!A.radio[A.room], name = radioName(A.room);
+  document.querySelectorAll(".radio-btn").forEach(b => { b.classList.toggle("on", on); const n = $(".radio-name", b); if (n) n.textContent = name; });
+  if (A.radio[A.room] && A.radio[A.room] !== "sq" && !A.dstm) dstmList(A.room).then(paintRadio).catch(() => {});
+}
+// the radio button: what plays when the room's queue runs out, chosen: Squatchmix, one of Lyrion's mixers, or nothing
+function radioSheet() {
+  if (A.radio[A.room] === undefined) return readRadio(A.room).then(radioSheet, radioSheet);  // not read yet: what's ticked must be true
+  const room = A.room, cur = A.radio[room] || "";
+  const row = (v, name, note) => `<button class="pick-row ${cur === v ? "on" : ""}" data-act="radioPick" data-v="${esc(v)}"><span><b>${esc(name)}</b>${note ? `<em>${note}</em>` : ""}</span>${cur === v ? icon("check") : ""}</button>`;
+  const draw = list => `<div class="kicker">${T("When the queue runs out")}</div><h3>${esc(roomName(room))}</h3><div class="pick-list">
+    ${apOn() ? row("sq", "Squatchmix", T("artists like what's playing, from your library and beyond it, each saying why")) : ""}
+    ${list.length ? `<div class="kicker ban-h">${T("Lyrion's Don't Stop the Music")}</div>${list.map(x => row(x.v, x.name.replace(/ - .*/, ""), "")).join("")}` : ""}
+    ${row("", T("Nothing"), T("the music stops at the end of the queue"))}</div>`;
+  openSheet(draw(A.dstm || []));
+  if (!A.dstm) dstmList(room).then(list => { if (A.room === room && $("#sheet .pick-list")) openSheet(draw(list)); }).catch(() => {});
+}
+// one radio per room: Squatchmix's switch, or Lyrion's provider (Squatchmix turned off there first when it was on)
+function radioPick(v) {
+  const room = A.room, was = A.radio[room] || "", name = v === "sq" ? "Squatchmix" : ((A.dstm || []).find(x => x.v === v) || {}).name;
+  closeSheet();
+  if (v === was) return;
+  A.radio[room] = v; paintRadio();
+  const said = () => toast(v ? T("{name} in {room} when the queue runs out", { name: (name || "").replace(/ - .*/, ""), room: roomName(room) }) : T("Radio off in {room}", { room: roomName(room) }));
+  const back = e => { A.radio[room] = was; paintRadio(); noAnswer(e); };
+  const offSq = was === "sq" ? api("/api/room-radio", { player: room, on: false }) : Promise.resolve();
+  if (v === "sq") return api("/api/room-radio", { player: room, on: true }).then(said, back);
+  return offSq.then(() => lms(room, ["playerpref", DSTM, v || 0])).then(() => { if (v) store.set("sq-dstm-" + room, v); said(); }, back);
+}
 // a radio from one track: it plays, and radio is turned on so more like it follows
 function startRadio(trackId, words) {
   const go = () => send(["playlistcontrol", "cmd:load", "track_id:" + trackId], words);
@@ -5188,7 +5233,7 @@ function openRooms() {
     ${isGroup(here[0]) ? `<p class="plan-note">${esc(roomName(A.room))} is a group: the rooms in it play together, and which rooms they are is set in ${isMA() ? T("Music Assistant's own Settings (its sync groups)") : T("Lyrion's Groups plugin")}.</p>`
       : here[0] && !inStep(here[0]) ? `<p class="plan-note">${esc(roomName(A.room))} plays through a bridge (a Chromecast or the like), which can't keep in step with other rooms, so it can't be grouped.</p>`
       : r[2].some(p => p.playerid !== A.room && !inStep(p) && !isGroup(p)) ? `<p class="plan-note">${T("Rooms without Join play through a bridge (a Chromecast or the like) and can't keep in step with others.")}</p>` : ""}
-    ${has("radio") ? `<button class="radio-row radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioToggle">${icon("radio")}<span><b>Radio in ${esc(roomName(A.room))}</b><em>${T("When the queue runs out, more like it follows")}</em></span><i class="sw"></i></button>` : ""}`);
+    ${has("radio") ? `<button class="radio-row radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioSheet">${icon("radio")}<span><b>${T("When the queue runs out")}</b><em class="radio-name">${esc(A.radio[A.room] ? radioName(A.room) : T("Nothing: the music stops"))}</em></span>${icon("chev")}</button>` : ""}`);
   });
 }
 
@@ -5825,7 +5870,7 @@ function drawNp() {
       <div class="np-right"><div class="np-info"><div class="kicker">${t.turntable ? `${icon("disc")} ${T("The turntable, in {room}", { room: `<span class="room-label">${esc(groupLabel())}</span>` })}` : T("Now playing in {room}", { room: `<span class="room-label">${esc(groupLabel())}</span>` })}</div><h1>${hearted(t.title, mk("track", trackKey(t), "heart"))}</h1>
         <div class="byline">${artist ? hearted(t.artist || artist, mk("artist", norm(artist), "heart"), `<a class="by" href="${artistHref(artist)}" data-close="1">`, "</a>") : ""}</div>${t.album ? (albHref ? `<a class="alb" href="${albHref}" data-close="1">${esc(t.album)}${t.year && +t.year ? " &middot; " + t.year : ""}</a>` : `<div class="alb">${esc(t.album)}${t.year && +t.year ? " &middot; " + t.year : ""}</div>`) : ""}
         <button class="np-q" data-act="signalPath" aria-label="${T("Playing through")}">${t.turntable ? "" : trackSource(t)}${quality(t)}</button>${t.turntable && A.tt ? ttAsk(A.tt) : ""}
-        <div class="np-extra">${banBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0 }).replace('class="ban-of"', 'class="pill ban-of"')}${addToBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0, cover: /^https?:/.test(t.artwork_url || "") ? t.artwork_url : "" }).replace('class="add-to"', 'class="pill add-to" aria-label="Add to…"')}${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioToggle">${icon("radio")} ${T("Radio")}</button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button><button class="pill ${+(A.st || {}).sleep ? "on" : ""}" data-act="sleepSheet" aria-label="${T("Sleep")}">${icon("moon")}${+(A.st || {}).sleep ? " " + T("{m} min", { m: Math.ceil(+(A.st || {}).will_sleep_in / 60 || +(A.st || {}).sleep / 60) }) : ""}</button>${qobuzLink(t.artwork_url) ? `<button class="pill" data-act="share" data-v="${esc(JSON.stringify({ title: (t.album || t.title) + " by " + (t.artist || ""), url: qobuzLink(t.artwork_url) }))}">${icon("share")} ${T("Share")}</button>` : ""}</div></div>
+        <div class="np-extra">${banBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0 }).replace('class="ban-of"', 'class="pill ban-of"')}${addToBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0, cover: /^https?:/.test(t.artwork_url || "") ? t.artwork_url : "" }).replace('class="add-to"', 'class="pill add-to" aria-label="Add to…"')}${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioSheet">${icon("radio")} <span class="radio-name">${esc(radioName(A.room))}</span></button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button><button class="pill ${+(A.st || {}).sleep ? "on" : ""}" data-act="sleepSheet" aria-label="${T("Sleep")}">${icon("moon")}${+(A.st || {}).sleep ? " " + T("{m} min", { m: Math.ceil(+(A.st || {}).will_sleep_in / 60 || +(A.st || {}).sleep / 60) }) : ""}</button>${qobuzLink(t.artwork_url) ? `<button class="pill" data-act="share" data-v="${esc(JSON.stringify({ title: (t.album || t.title) + " by " + (t.artist || ""), url: qobuzLink(t.artwork_url) }))}">${icon("share")} ${T("Share")}</button>` : ""}</div></div>
       <div class="np-tabs"><button data-act="npTab" data-v="next">${T("Up next")}</button>${on("features", "lyrics") ? `<button data-act="npTab" data-v="lyrics">${T("Lyrics")}</button>` : ""}${on("features", "credits") ? `<button data-act="npTab" data-v="credits">${T("Credits")}</button>` : ""}<button data-act="npTab" data-v="about">${T("The artist")}</button><button class="np-save" data-act="saveQueue">${T("Save queue")}</button></div>
       <div class="np-next"></div></div>${npVizHtml()}</div>`;
   drawNpSide(); npVizStart(); if (liveHere()) ttVisual();
