@@ -933,7 +933,6 @@
  "Who's on it": "Wie erop staan",
  "The full story": "Het volledige verhaal",
  "Which one is yours?": "Welke is de jouwe?",
- "This is them": "Dit zijn ze",
  "Their story is the one you chose of the {n} by this name.": "Hun verhaal is het verhaal dat je koos van de {n} met deze naam.",
  "From Last.fm (CC BY-SA)": "Van Last.fm (CC BY-SA)",
  "With other versions": "Met andere versies",
@@ -1279,5 +1278,11 @@
  "{name} under another name": "{name} onder een andere naam",
  "from Squatchmix on {station}": "via Squatchmix op {station}",
  "from Squatchmix": "via Squatchmix",
- "new artists kept": "nieuwe artiesten bewaard"
+ "new artists kept": "nieuwe artiesten bewaard",
+ "Asking the rooms&hellip;": "De kamers vragen&hellip;",
+ "How it picks": "Hoe het kiest",
+ "No rooms are on just now.": "Er staan nu geen kamers aan.",
+ "Squatchmix when its queue runs out": "Squatchmix als de wachtrij op is",
+ "Lyrion's Don't Stop the Music for now": "Voorlopig Lyrions Don't Stop the Music",
+ "Off: its queue just ends": "Uit: de wachtrij houdt gewoon op"
 }

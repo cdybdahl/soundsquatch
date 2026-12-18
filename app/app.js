@@ -2205,6 +2205,8 @@ const AP_OUTSIDE = [[0, T("None")], [20, T("A few")], [35, T("Some")], [60, T("L
 function apSettings(c) {
   const a = c.autoplay || {};
   return section(T("For every device in the house"), "Squatchmix", `<p class="plan-note">${T("What plays when a station reaches beyond your library, or a room's queue runs out with its radio on: artists like the seeds, from your library and beyond it. Banned music never plays.")}</p>
+    <div class="kicker ban-h">${T("Rooms")}</div><div id="set-aprooms"><p class="dim">${T("Asking the rooms&hellip;")}</p></div>
+    <div class="kicker ban-h">${T("How it picks")}</div>
     ${apRow(T("Beyond your library"), T("how many songs come from music you don't own"), apSeg("outside", a.outside, AP_OUTSIDE))}
     ${apRow(T("How close to the seeds"), T("how many seeds must agree on an artist from beyond your library"), apSeg("agree", a.agree, AP_AGREE))}
     ${toggle("apToggle", "deep", a.deep, T("Deeper cuts"), T("an artist new to you starts past their best-known songs"))}
@@ -2220,6 +2222,17 @@ function apSettings(c) {
     ${apRow(T("Christmas music"), T("songs and albums with Christmas in their names"), `<span class="seg">${[["never", T("Never")], ["december", T("December only")], ["always", T("Any time")]].map(o => `<button class="${(a.xmas === true ? "december" : a.xmas === false ? "always" : a.xmas) === o[0] ? "on" : ""}" data-act="apXmas" data-v="${o[0]}">${o[1]}</button>`).join("")}</span>`)}
     <p class="plan-note">${T("An early skip (under 45 seconds) makes a song less likely, and its artist a little; it counts for less as the months pass. Several skips inside a minute don't count: that's someone running through the queue.")}</p>
     <div id="set-leans"></div>`);
+}
+// each room's on and off, the same as its radio button on Now Playing: a room with Lyrion's own radio says so
+// (asked of each room as the page opens; a switch flipped is drawn from what it was set to, at once)
+function drawApRooms(el, asked) {
+  const box = $("#set-aprooms", el); if (!box || !apOn()) return;
+  const rooms = (A.rooms || []).slice().sort((a, b) => roomName(a.playerid).localeCompare(roomName(b.playerid)));
+  if (!rooms.length) { box.innerHTML = `<p class="dim">${T("No rooms are on just now.")}</p>`; return; }
+  const paint = () => { box.innerHTML = rooms.map(r => { const v = A.radio[r.playerid];
+    return toggle("apRoom", r.playerid, v === "sq", esc(roomName(r.playerid)), v === "sq" ? T("Squatchmix when its queue runs out") : v ? T("Lyrion's Don't Stop the Music for now") : T("Off: its queue just ends")); }).join(""); };
+  if (asked) return paint();
+  Promise.all(rooms.map(r => readRadio(r.playerid).catch(() => ""))).then(paint);
 }
 // Less often / More often, listed under Autoplay's settings, each to undo
 function drawLeans(el) {
@@ -3131,7 +3144,7 @@ function drawSettings(el) {
       `<p class="plan-note">${T("{Mix} and stations skip these; music you play yourself still plays in full. Ban from Now Playing or a track's menu; unban here.", { mix: MIX(), Mix: MIX(1) })}</p>
       ${arts.length ? `<div class="kicker ban-h">${T("Artists")}</div><div class="bans">${arts.map(row).join("")}</div>` : ""}${tracks.length ? `<div class="kicker ban-h">${T("Tracks")}</div><div class="bans">${tracks.map(row).join("")}</div>` : ""}`);
   }).catch(() => {});
-  drawLeans(el);
+  drawLeans(el); drawApRooms(el);
   drawSuspects(el);
   drawMisfiled(el);
   $("#set-room", el).addEventListener("change", e => { device.set("room", e.target.value); toast(e.target.value ? `This device starts in ${roomName(e.target.value)}` : T("This device starts in the last room used")); });
@@ -4722,6 +4735,8 @@ const ACT = {
   },
   apSet: v => { const i = v.indexOf(":"), ch = {}; ch[v.slice(0, i)] = +v.slice(i + 1); saveSettings({ autoplay: ch }); },
   apXmas: v => saveSettings({ autoplay: { xmas: v } }),
+  apRoom: v => { const again = () => current && current.kind === "settings" && drawApRooms(current.el, true);
+    setRadio(A.radio[v] !== "sq", v).catch(again); again(); },
   apToggle: v => { const ch = {}; ch[v] = !A.cfg.autoplay[v]; saveSettings({ autoplay: ch }); },
   apTry: (v, t) => { const box = t.closest("[data-preview]"), i = v.indexOf(":"), over = Object.assign({}, box.apOver || {}); over[v.slice(0, i)] = +v.slice(i + 1); stationPreview(box.dataset.preview, over); },
   apAgain: (v, t) => { const box = t.closest("[data-preview]"); stationPreview(v, box && box.apOver); },
@@ -5012,8 +5027,8 @@ function readRadio(room) {
   return lmsRadio(room);
 }
 function lmsRadio(room) { return lms(room, ["playerpref", DSTM, "?"]).then(r => { const v = r._p2; A.radio[room] = v && v !== "0" ? v : ""; if (v && v !== "0") store.set("sq-dstm-" + room, v); return A.radio[room]; }); }
-function setRadio(on) {
-  const room = A.room, v = on ? store.get("sq-dstm-" + room, "PLUGIN_LASTMIX_DSTM_ITEM") : 0;
+function setRadio(on, room) {
+  room = room || A.room; const v = on ? store.get("sq-dstm-" + room, "PLUGIN_LASTMIX_DSTM_ITEM") : 0;
   const was = A.radio[room]; A.radio[room] = on ? (apOn() ? "sq" : v) : ""; paintRadio();
   if (apOn() && (on || was === "sq")) return api("/api/room-radio", { player: room, on: !!on }).then(() => toast(on ? `Radio on in ${roomName(room)}: when the queue ends, more like it follows` : `Radio off in ${roomName(room)}`),
     e => { A.radio[room] = was; paintRadio(); noAnswer(e); throw e; });
