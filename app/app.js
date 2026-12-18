@@ -5002,19 +5002,20 @@ document.addEventListener("touchstart", e => {
   else if (h.indexOf("#/album/") === 0) albumData(h.slice(8)).catch(() => {});
 }, { passive: true });
 
-/* Radio is Lyrion's Don't Stop the Music: when a room's queue runs out it keeps going with more like it (LastMix here). Off
-   is provider 0; on is the provider the room had before, else LastMix. */
+/* Radio: when a room's queue runs out it keeps going with more like it. With Squatchmix, on is Squatchmix in that room
+   (and Lyrion's Don't Stop the Music off there); a room with Lyrion's own radio on shows on too, and off turns that off.
+   Without, it is Lyrion's: off is provider 0, on the provider the room had before, else LastMix. */
 const DSTM = "plugin.dontstopthemusic:provider";
 A.radio = {};
 function readRadio(room) {
-  if (apOn()) return api("/api/room-radio", { player: room }).then(r => (A.radio[room] = r.on ? "sq" : ""));
+  if (apOn()) return api("/api/room-radio", { player: room }).then(r => (r.on ? (A.radio[room] = "sq") : lmsRadio(room)));
   return lmsRadio(room);
 }
 function lmsRadio(room) { return lms(room, ["playerpref", DSTM, "?"]).then(r => { const v = r._p2; A.radio[room] = v && v !== "0" ? v : ""; if (v && v !== "0") store.set("sq-dstm-" + room, v); return A.radio[room]; }); }
 function setRadio(on) {
   const room = A.room, v = on ? store.get("sq-dstm-" + room, "PLUGIN_LASTMIX_DSTM_ITEM") : 0;
-  const was = A.radio[room]; A.radio[room] = on ? v : ""; paintRadio();
-  if (apOn()) return api("/api/room-radio", { player: room, on: !!on }).then(() => toast(on ? `Radio on in ${roomName(room)}: when the queue ends, more like it follows` : `Radio off in ${roomName(room)}`),
+  const was = A.radio[room]; A.radio[room] = on ? (apOn() ? "sq" : v) : ""; paintRadio();
+  if (apOn() && (on || was === "sq")) return api("/api/room-radio", { player: room, on: !!on }).then(() => toast(on ? `Radio on in ${roomName(room)}: when the queue ends, more like it follows` : `Radio off in ${roomName(room)}`),
     e => { A.radio[room] = was; paintRadio(); noAnswer(e); throw e; });
   return lms(room, ["playerpref", DSTM, v]).then(() => toast(on ? `Radio on in ${roomName(room)}: when the queue ends, more like it follows` : `Radio off in ${roomName(room)}`),
     e => { A.radio[room] = was; paintRadio(); noAnswer(e); throw e; });

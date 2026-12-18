@@ -23,7 +23,8 @@ through, and keeps a profile of every artist on the shelves.
 - **Playing**: rooms (join, leave, move the music, each room's own volume in a group), Now Playing with synced lyrics
   (LRCLIB) and credits, queue reordering, playlists, and **Squatchmix**, Soundsquatch's own radio: stations and
   any room's radio carry on with artists like the ones you start from, from your library and beyond it, each song
-  saying why it came.
+  saying why it came. It plays in a room only once you turn the radio on there in Soundsquatch; a room with Lyrion's
+  own Don't Stop the Music keeps it.
 - **Ratings**, shown as squatches (or stars: Settings → Features): Lyrion's own, through Ratings Light, where it's
   installed, so every Lyrion app sees them; the house's own without it. A *Five squatches* shelf on Discover.
 - **Lyrion, all of it**: the Lyrion page has the room's whole Lyrion menu (My Music, Favorites, every app and plugin,
@@ -61,8 +62,8 @@ few more. Expect rough edges, and please say what you find.
   - **Music & Artist Information**: album reviews, longer stories (Last.fm's where Wikipedia has none), more artist
     photographs
   - **ArchiveLMA**: Internet Archive shows
-  - **Don't Stop the Music**: radio and stations from Lyrion's own mixers instead of Squatchmix, with
-    `SOUNDSQUATCH_AUTOPLAY=0`
+  - **Don't Stop the Music**: a room's radio from Lyrion's own mixers, chosen in Lyrion per player and left as it is;
+    with `SOUNDSQUATCH_AUTOPLAY=0`, stations use them too instead of Squatchmix
   - **Listen Later**: a Listen Later button on albums, and your saved list on Discover
   - **ListenBrainz Fresh Releases**: fresh releases picked for you, on Discover
   - **Pitchfork Reviews**: Best New Music, on Discover

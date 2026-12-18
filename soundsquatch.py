@@ -182,7 +182,7 @@ DISCOGS_TOKEN = os.path.join(DATA, ".discogs_token")  # the house's Discogs toke
 MA_TOKEN = os.environ.get("MA_TOKEN_FILE", os.path.join(DATA, ".ma_token"))  # Music Assistant's long-lived token, when it is the music server
 HA_TOKEN = os.environ.get("HA_TOKEN_FILE", os.path.join(DATA, ".ha_token"))  # Soundsquatch's own long-lived token (stations)
 AUDIO = (".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".aif", ".aiff", ".alac", ".ape", ".wv", ".dsf", ".dff")  # the playlist a room's music is saved to on its way to another room
-VERSION = "0.21.0 beta"  # the release tag is v + its number
+VERSION = "0.21.1 beta"  # the release tag is v + its number
 AGENT = {"User-Agent": f"Soundsquatch/{VERSION.split()[0]} (a home music app; https://github.com/cdybdahl/soundsquatch)"}
 NOT_ARTISTS = {"various artists", "various", "unknown artist", "unknown", "", "artist", "no artist", "various artist"}  # and tags left as placeholders
 
@@ -7222,8 +7222,9 @@ def sweeper():
 
 
 # ───────────────────────── autoplay: Soundsquatch's own radio (autoplay.py), in Don't Stop the Music's place ─────────────────────────
-# Made after Last.fm's API went Pro-only (LastMix died with it). On from 0.21.0; SOUNDSQUATCH_AUTOPLAY=0 turns it off,
-# and stations and the Radio switch use Lyrion's Don't Stop the Music as before. Music Assistant has its own autoplay:
+# Made after Last.fm's API went Pro-only (LastMix died with it). On from 0.21.0, in a room only once its radio is turned
+# on in Soundsquatch (from 0.21.1: 0.21.0 took over every room with Don't Stop the Music on). SOUNDSQUATCH_AUTOPLAY=0
+# turns it off, and stations and the Radio switch use Lyrion's Don't Stop the Music as before. Music Assistant has its own autoplay:
 # none of this runs there.
 AUTOPLAY = os.environ.get("SOUNDSQUATCH_AUTOPLAY", "1") != "0"
 autoplay.fold = key  # names compared as bans and marks compare them
@@ -7950,30 +7951,28 @@ def ap_keep_once():
 
 
 def ap_lyrion_radio():
-    """Lyrion's own radio (Don't Stop the Music) handed over: with autoplay on, each room that had it on has Soundsquatch's
-    radio on in its place and Lyrion's off (what it was kept); with autoplay off again, put back as it was."""
+    """Lyrion's own radio (Don't Stop the Music) is the room's: Squatchmix never switches it off on its own. 0.21.0 did,
+    in every room that had it on, and a tester found his rooms on Squatchmix after an automatic update (2026-12-18).
+    Those rooms are put back once, as each is next seen: Lyrion's radio as it was, Squatchmix off there. Squatchmix
+    plays in a room only when it is turned on there (room_radio), which turns Lyrion's off for that room alone."""
     was = kv_get("autoplay_dstm_was", {}) or {}
-    players = [p["playerid"] for p in rpc("", "players", "0", "50").get("players_loop") or []]
-    if AUTOPLAY:
-        rooms = ap_rooms()
-        for p in players:
-            v = rpc(p, "playerpref", DSTM, "?").get("_p2") or "0"
-            if v not in ("0", ""):
-                was.setdefault(p, v)
-                rooms[p] = True
-                rpc(p, "playerpref", DSTM, "0")
-        kv_set("autoplay_dstm_was", was)
-        kv_set("autoplay_rooms", rooms)
-    elif was:
-        for p, v in was.items():
-            if p in players and (rpc(p, "playerpref", DSTM, "?").get("_p2") or "0") in ("0", "") and ap_rooms().get(p):
-                rpc(p, "playerpref", DSTM, v)
-        kv_set("autoplay_dstm_was", {})
+    if not was:
+        return
+    players = {p["playerid"] for p in rpc("", "players", "0", "50").get("players_loop") or []}
+    rooms = ap_rooms()
+    for p in [p for p in was if p in players]:
+        if (rpc(p, "playerpref", DSTM, "?").get("_p2") or "0") in ("0", ""):
+            rpc(p, "playerpref", DSTM, was[p])
+        rooms.pop(p, None)  # one radio per room: Lyrion's, as it was or as chosen since
+        was.pop(p)
+    kv_set("autoplay_rooms", rooms)
+    kv_set("autoplay_dstm_was", was)
 
 
 def autoplay_keeper():
-    """Every twenty seconds, the rooms with autoplay topped up (ap_keep_once); every five minutes Lyrion's radio handed
-    over again (a room turned on in another app, a new room). The stations playing before a restart carry on."""
+    """Every twenty seconds, the rooms with autoplay topped up (ap_keep_once); every five minutes, the rooms 0.21.0 took
+    Lyrion's radio from given it back (ap_lyrion_radio), until all have been. The stations playing before a restart
+    carry on."""
     sessions_load()
     time.sleep(30)
     last = 0
@@ -7984,7 +7983,10 @@ def autoplay_keeper():
                     ap_lyrion_radio()
                     last = time.time()
                 if not AUTOPLAY:
-                    return
+                    if not kv_get("autoplay_dstm_was", {}):
+                        return
+                    time.sleep(20)
+                    continue
                 ap_keep_once()
                 sessions_keep()
             except Exception as e:

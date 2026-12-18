@@ -202,13 +202,10 @@ class Keeper(unittest.TestCase):
         ss.kv_set("autoplay_rooms", {})
         ss.kv_set("autoplay_dstm_was", {})
 
-    def test_lyrion_radio_handed_over_and_back(self):
-        ss.ap_lyrion_radio()
-        self.assertEqual(self.room.pref, "0")
-        self.assertTrue(ss.ap_rooms()[P])
-        ss.AUTOPLAY = False
-        ss.ap_lyrion_radio()
-        self.assertEqual(self.room.pref, "PLUGIN_LASTMIX_DSTM_ITEM")  # put back as it was
+    def test_lyrion_radio_left_alone(self):
+        ss.ap_lyrion_radio()  # the room's own radio stays (tests/test_dstm_hands_off.py has the put-back)
+        self.assertEqual(self.room.pref, "PLUGIN_LASTMIX_DSTM_ITEM")
+        self.assertFalse(ss.ap_rooms().get(P))
 
     def test_tops_up_a_room_with_radio_on(self):
         ss.kv_set("autoplay_rooms", {P: True})
