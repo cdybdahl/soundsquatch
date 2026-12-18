@@ -2193,8 +2193,8 @@ function openStation(k) {
   const input = $("#seed-in"); if (input) input.addEventListener("keydown", e => { if (e.key === "Enter") ACT.seedAdd(); });
 }
 /* ───────────────────────── autoplay: Soundsquatch's own radio ─────────────────────────
-   In place of Lyrion's Don't Stop the Music with LastMix (dead since Last.fm's API went Pro-only), where the server has
-   it on (SOUNDSQUATCH_AUTOPLAY=1, a trial at the house first). Its settings (Settings, Autoplay), Less often / More
+   In place of Lyrion's Don't Stop the Music with LastMix (dead since Last.fm's API went Pro-only), where the house has
+   it on (Settings, Squatchmix: its switch, each room's, and how it picks; never with Music Assistant). Less often / More
    often, why each song the radio added came (Up next), and a station's preview: what it would play, played nowhere. */
 const apOn = () => !!(A.cfg && A.cfg.autoplay && A.cfg.autoplay.on);
 // its name: Squatchmix where the house has it on; elsewhere what keeps a queue going is Lyrion's (Don't Stop the Music)
@@ -2204,7 +2204,10 @@ const apRow = (label, note, ctl) => `<div class="set-row ap-row"><span><b>${labe
 const AP_OUTSIDE = [[0, T("None")], [20, T("A few")], [35, T("Some")], [60, T("Lots")]], AP_AGREE = [[3, T("Close")], [2, T("Balanced")], [1, T("Wander")]];
 function apSettings(c) {
   const a = c.autoplay || {};
+  const sw = toggle("apToggle", "enabled", a.enabled !== false, "Squatchmix", a.enabled !== false ? T("Soundsquatch's own radio, for stations and the rooms you turn it on in") : T("Off: stations and rooms' radio use Lyrion's Don't Stop the Music"));
+  if (a.enabled === false) return section(T("For every device in the house"), "Squatchmix", `<p class="plan-note">${T("What plays when a station reaches beyond your library, or a room's queue runs out with its radio on: artists like the seeds, from your library and beyond it. Banned music never plays.")}</p>${sw}`);
   return section(T("For every device in the house"), "Squatchmix", `<p class="plan-note">${T("What plays when a station reaches beyond your library, or a room's queue runs out with its radio on: artists like the seeds, from your library and beyond it. Banned music never plays.")}</p>
+    ${sw}
     <div class="kicker ban-h">${T("Rooms")}</div><div id="set-aprooms"><p class="dim">${T("Asking the rooms&hellip;")}</p></div>
     <div class="kicker ban-h">${T("How it picks")}</div>
     ${apRow(T("Beyond your library"), T("how many songs come from music you don't own"), apSeg("outside", a.outside, AP_OUTSIDE))}
@@ -3035,7 +3038,7 @@ function scrobbleRow(c) {
 }
 // Settings in four tabs, the one last used kept on each device; a new version is announced above them all
 const SET_TABS = [["device", T("This device")], ["discover", T("Discover")], ["autoplay", "Squatchmix"], ["house", T("House")], ["lyrion", T("Lyrion")], ["ma", T("Music Assistant")], ["help", T("Help")]];
-const setTabShown = t => t === "lyrion" ? !isMA() : t === "ma" ? isMA() : t === "autoplay" ? apOn() : true; // the music server's own tab: whichever it is
+const setTabShown = t => t === "lyrion" ? !isMA() : t === "ma" ? isMA() : t === "autoplay" ? !isMA() : true; // the music server's own tab: whichever it is
 // Lyrion's own settings pages in a frame as tall as the page in it, so the whole page scrolls as one: they come through
 // Soundsquatch's address (Handler.lyrion_web), so their height can be read, and kept as they change
 function fitFrame(f) {
@@ -3087,7 +3090,7 @@ function drawSettings(el) {
     ${inTab("house", section(T("For every device in the house"), T("Rooms"), rooms.map(p => { const r = c.rooms[p.playerid] || {};
         return `<div class="set-row"><span><b>${esc(roomName(p.playerid))}</b><em>${r.name ? esc(p.name) + " in " + SERVER() : T("as {server} names it", { server: SERVER() })}${r.fixed ? T(" &middot; volume set on the device") : ""}</em></span><button class="pill" data-act="roomEdit" data-v="${p.playerid}">${T("Change")}</button></div>`; }).join("") || `<p class="dim">${T("No players are connected to Lyrion.")}</p>`))}
     ${inTab("discover", section(T("For every device in the house"), T("Discover"), discList(c)))}
-    ${apOn() ? inTab("autoplay", apSettings(c)) : ""}
+    ${!isMA() ? inTab("autoplay", apSettings(c)) : ""}
     ${inTab("house", `<div id="set-bans"></div>`)}
     ${inTab("house", `<div id="set-suspects"></div><div id="set-misfiled"></div>`)}
     ${inTab("help", section(T("For every device in the house"), T("Backups"), `<p class="plan-note">${T("Each night Soundsquatch keeps a copy of what it can't fetch again (ratings, stations, the ban list, removals and settings); the last two weeks of them stay on the server.")}</p>

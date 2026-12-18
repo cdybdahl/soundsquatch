@@ -28,6 +28,7 @@ KEEP_EMPTY = 7 * 86400  # none found: asked again after a week
 
 # the settings' own (Settings, Autoplay); soundsquatch.py keeps them with the rest
 DEFAULTS = {
+    "enabled": True,  # Squatchmix at all, for the house (Settings, Squatchmix); each room is turned on by itself too
     "outside": 35,  # percent of songs from beyond the shelves (0: the shelves only)
     "agree": 2,  # seeds that must agree on an artist from beyond the shelves before it plays (fewer seeds: all of them)
     "deep": True,  # an artist from beyond starts with deeper cuts: their biggest songs left out

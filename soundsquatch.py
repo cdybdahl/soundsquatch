@@ -254,7 +254,7 @@ def detect():
         HAVE.update(a1001=can("1001Albums", "items"))  # 1001 Albums: the house's project, one album a day
         HAVE.update(kexp=can("kexp", "items"), bliss=can("blissmixer", "mix"))  # Bliss Mixer: how the house's own files sound  # Live on KEXP's sessions, through the KEXP plugin
         HAVE.update(archive=can("archivelma", "items"), mai=can("musicartistinfo", "biography"),
-                    radio=AUTOPLAY or (plugin("DontStopTheMusic") and plugin("LastMix")), language=rpc("", "pref", "language", "?", timeout=5).get("_p2") or "EN",
+                    radio=ap_enabled() or (plugin("DontStopTheMusic") and plugin("LastMix")), language=rpc("", "pref", "language", "?", timeout=5).get("_p2") or "EN",
                     mai_lang=rpc("", "pref", "plugin.musicartistinfo:preferredLanguage", "?", timeout=5).get("_p2") or "")
     except Exception:
         pass  # Lyrion not answering: as it was
@@ -398,6 +398,8 @@ def load_settings():
         saved = {}
     for group, values in DEFAULTS.items():
         settings[group] = dict(values, **{k: v for k, v in (saved.get(group) or {}).items() if k in values})
+    if "enabled" not in (saved.get("autoplay") or {}) and os.environ.get("SOUNDSQUATCH_AUTOPLAY") == "0":
+        settings["autoplay"]["enabled"] = False  # turned off in the compose file before 0.21.1 had a switch: off, as it was
     settings["found_by_hand"] = bool(saved.get("found_by_hand", "connections" in saved))  # settings from before it was noted: set by hand
     settings["server_chosen"] = bool(saved.get("server_chosen", "connections" in saved))  # a house from before the choice was asked: chosen
     apply_settings()
@@ -741,7 +743,7 @@ def settings_for_app():
     conn = dict(settings["connections"], lms_password="")  # the password is never sent back
     return {"connections": conn, "lms_password_set": bool(settings["connections"]["lms_password"]), "features": settings["features"], "discover": settings["discover"], "discover_order": settings["house"]["discover_order"],
             "rooms": settings["house"]["rooms"], "pin": bool(settings["house"]["pin"]), "home_room": home_room(), "version": VERSION, "update": UPDATE or None, "mb_extras": MB_EXTRAS,
-            "autoplay": dict(settings["autoplay"], on=AUTOPLAY and not backend_ma.ON),
+            "autoplay": dict(settings["autoplay"], on=ap_enabled() and not backend_ma.ON),
             "turntable": turntable_for_settings(), "scrobble": scrobble_for_settings(), "discogs": dict({k: v for k, v in (kv_get("discogs", {}) or {}).items() if k != "records"}, set=bool(discogs_token()), records=len((kv_get("discogs", {}) or {}).get("records", []))),
             "have": dict(HAVE, ratings=HAVE.get("ratings") and ratings_ready()), "backend": "ma" if backend_ma.ON else "lyrion", "ma_url": backend_ma.MA_URL if backend_ma.ON else "",
             "service": {"key": svc().key, "label": svc().label} if svc() else None, "token_set": os.path.exists(HA_TOKEN), "ma_token_set": os.path.exists(MA_TOKEN), "ma_guess": guess, "checks": checks,
@@ -794,6 +796,9 @@ def save_settings(req):
         if k in autoplay.DEFAULTS and type(v) is type(autoplay.DEFAULTS[k]):
             lo, hi = AP_RANGE.get(k, (None, None))
             settings["autoplay"][k] = max(lo, min(hi, v)) if lo is not None else v
+    if "enabled" in (req.get("autoplay") or {}) and not backend_ma.ON:  # stations need a radio: Squatchmix, or Lyrion's with LastMix
+        HAVE["radio"] = ap_enabled() or (rpc("", "pref", "plugin.state:DontStopTheMusic", "?", timeout=5).get("_p2") == "enabled"
+                                         and rpc("", "pref", "plugin.state:LastMix", "?", timeout=5).get("_p2") == "enabled")
     if (req.get("connections") or {}).get("lms_url") and not req.get("found"):
         settings["found_by_hand"] = True  # set on the Settings page or the first-start screen: never replaced by one found
     if req.get("server") in ("lyrion", "ma") or "ma_url" in (req.get("connections") or {}) or settings.get("found_by_hand"):
@@ -6796,7 +6801,7 @@ def start_station(req):
         pool = ["album:" + str(i) for i in ids]
         first = shelf_pick(pool, set(), STATION_TRACKS, ban_keys)
         picked = []
-    elif st["beyond"] and AUTOPLAY:  # Squatchmix carries on: the opening by its rules (station_opening)
+    elif st["beyond"] and ap_enabled():  # Squatchmix carries on: the opening by its rules (station_opening)
         picked, first, by = station_opening(st, ban_keys, room=player)
         if not first:
             return {"error": "none of its seed artists are in your library"}
@@ -6829,7 +6834,7 @@ def start_station(req):
     radio_keep()
     shelf_sessions.pop(player, None)
     autoplay_sessions.pop(player, None)
-    if st["beyond"] and AUTOPLAY:  # Soundsquatch's own radio carries on, from the seeds (ap_keep_once)
+    if st["beyond"] and ap_enabled():  # Soundsquatch's own radio carries on, from the seeds (ap_keep_once)
         autoplay_sessions[player] = {"station": st["key"], "seeds": [n for n in st["seeds"] if ("artist", ban_key("artist", n)) not in ban_keys], "at": time.time(),
                                      "focus": picked}  # the seeds it opened with: today's centre (autoplay.rank)
         ap_wake.set()
@@ -7222,11 +7227,14 @@ def sweeper():
 
 
 # ───────────────────────── autoplay: Soundsquatch's own radio (autoplay.py), in Don't Stop the Music's place ─────────────────────────
-# Made after Last.fm's API went Pro-only (LastMix died with it). On from 0.21.0, in a room only once its radio is turned
-# on in Soundsquatch (from 0.21.1: 0.21.0 took over every room with Don't Stop the Music on). SOUNDSQUATCH_AUTOPLAY=0
-# turns it off, and stations and the Radio switch use Lyrion's Don't Stop the Music as before. Music Assistant has its own autoplay:
-# none of this runs there.
-AUTOPLAY = os.environ.get("SOUNDSQUATCH_AUTOPLAY", "1") != "0"
+# Made after Last.fm's API went Pro-only (LastMix died with it). Turned on and off for the house in Settings, Squatchmix
+# (until 0.21.1, SOUNDSQUATCH_AUTOPLAY in the compose file, read once more to carry a 0 over: load_settings), and each
+# room by itself (room_radio). Off: stations and the Radio switch use Lyrion's Don't Stop the Music as before. Music
+# Assistant has its own autoplay: none of this runs there.
+def ap_enabled():
+    return bool(settings["autoplay"].get("enabled", True))
+
+
 autoplay.fold = key  # names compared as bans and marks compare them
 AP_RANGE = {"outside": (0, 100), "agree": (1, 5), "rest_days": (0, 365), "spacing": (0, 50), "day_cap": (1, 50)}
 AP_FILL, AP_LOW = 5, 2  # songs added at a time; added when this many or fewer are left after the one playing
@@ -7355,7 +7363,7 @@ def autoplay_fetcher():
     time.sleep(60)
     while True:
         try:
-            names = ([n for st in station_rows() for n in st["seeds"]] + [n for ses in list(autoplay_sessions.values()) for n in ses["seeds"]] if AUTOPLAY else []) + list(ap_wanted)
+            names = ([n for st in station_rows() for n in st["seeds"]] + [n for ses in list(autoplay_sessions.values()) for n in ses["seeds"]] if ap_enabled() else []) + list(ap_wanted)
             for n in dict.fromkeys(names):
                 ap_fetch(n)
             while ap_resolve_wanted:  # names only the service's lists give: their ids
@@ -7369,7 +7377,7 @@ def autoplay_fetcher():
             ap_alias_names()  # a person's other names (Papa M's Pajo), one a round
         except Exception as e:
             note_error(f"autoplay fetcher: {type(e).__name__}: {e}"[:200])
-        if AUTOPLAY and not backend_ma.ON:
+        if ap_enabled() and not backend_ma.ON:
             try:
                 for st in station_rows():  # ahead of need: each station's likeliest new artists' records
                     if st["beyond"] and st["seeds"] and not st.get("dig"):
@@ -7970,8 +7978,8 @@ def ap_lyrion_radio():
 
 
 def autoplay_keeper():
-    """Every twenty seconds, the rooms with autoplay topped up (ap_keep_once); every five minutes, the rooms 0.21.0 took
-    Lyrion's radio from given it back (ap_lyrion_radio), until all have been. The stations playing before a restart
+    """Every twenty seconds, the rooms with autoplay topped up (ap_keep_once), while Squatchmix is on for the house; every
+    five minutes, the rooms 0.21.0 took Lyrion's radio from given it back (ap_lyrion_radio), until all have been. The stations playing before a restart
     carry on."""
     sessions_load()
     time.sleep(30)
@@ -7979,20 +7987,14 @@ def autoplay_keeper():
     while True:
         if not backend_ma.ON:
             try:
-                if time.time() - last > 300 or (not AUTOPLAY and not last):
+                if time.time() - last > 300:
                     ap_lyrion_radio()
                     last = time.time()
-                if not AUTOPLAY:
-                    if not kv_get("autoplay_dstm_was", {}):
-                        return
-                    time.sleep(20)
-                    continue
-                ap_keep_once()
+                if ap_enabled():
+                    ap_keep_once()
                 sessions_keep()
             except Exception as e:
                 note_error(f"autoplay keeper: {type(e).__name__}: {e}"[:200])
-        elif not AUTOPLAY:
-            return
         time.sleep(20)
 
 
@@ -10218,7 +10220,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/fixes":
                 return self.reply(fixes())
             if url.path == "/api/autoplay":  # its marks (less often, more often) and why each song the radio added came
-                return self.reply({"leans": leans_list(), "why": kv_get("autoplay_why", {}) or {}, "on": AUTOPLAY and not backend_ma.ON})
+                return self.reply({"leans": leans_list(), "why": kv_get("autoplay_why", {}) or {}, "on": ap_enabled() and not backend_ma.ON})
             if url.path == "/api/archive/favorites":
                 return self.reply(archive_favorites())
             if url.path == "/api/archive/details":

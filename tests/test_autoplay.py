@@ -181,11 +181,10 @@ class Room:
 
 class Keeper(unittest.TestCase):
     def setUp(self):
-        real = {k: getattr(ss, k) for k in ("rpc", "AUTOPLAY", "best_tracks", "ap_service_songs", "ap_lists", "svc", "ap_plays")}
+        real = {k: getattr(ss, k) for k in ("rpc", "best_tracks", "ap_service_songs", "ap_lists", "svc", "ap_plays")}
         self.addCleanup(lambda: [setattr(ss, k, v) for k, v in real.items()])
         self.room = Room(6, 4)  # one song left after the one playing
         ss.rpc = self.room.rpc
-        ss.AUTOPLAY = True
         ss.svc = lambda: True
         ss.ap_plays = lambda days: []
         ss.ap_lists = lambda name: {"lb": ["Mine", "New"]} if name == "Seed" else {}
@@ -400,6 +399,54 @@ class Sprawl(unittest.TestCase):
         self.assertNotIn("Blues1", got)
         self.assertNotIn("Funk1", got)
         self.assertIn("X", got)
+
+
+class HouseSwitch(unittest.TestCase):
+    """Squatchmix on and off for the house is a setting (Settings, Squatchmix), not the compose file; a house that had
+    turned it off there (SOUNDSQUATCH_AUTOPLAY=0, before 0.21.1) starts with it off, once."""
+    def setUp(self):
+        import json, tempfile
+        self.json = json
+        self.file = tempfile.mktemp()
+        real = (ss.SETTINGS_FILE, ss.apply_settings, ss.read_music_dirs, json.loads(json.dumps(ss.settings)), os.environ.get("SOUNDSQUATCH_AUTOPLAY"))
+        def back():
+            ss.SETTINGS_FILE, ss.apply_settings, ss.read_music_dirs = real[:3]
+            ss.settings.clear(); ss.settings.update(real[3])
+            os.environ.pop("SOUNDSQUATCH_AUTOPLAY", None)
+            if real[4] is not None:
+                os.environ["SOUNDSQUATCH_AUTOPLAY"] = real[4]
+        self.addCleanup(back)
+        ss.SETTINGS_FILE, ss.apply_settings, ss.read_music_dirs = self.file, lambda: None, lambda: None
+
+    def load(self, saved, env=None):
+        with open(self.file, "w") as f:
+            self.json.dump(saved, f)
+        os.environ.pop("SOUNDSQUATCH_AUTOPLAY", None)
+        if env is not None:
+            os.environ["SOUNDSQUATCH_AUTOPLAY"] = env
+        ss.load_settings()
+        return ss.ap_enabled()
+
+    def test_on_by_default(self):
+        self.assertTrue(self.load({}))
+        self.assertTrue(self.load({"autoplay": {"outside": 20}}, env="1"))
+
+    def test_compose_off_carried_over_once(self):
+        self.assertFalse(self.load({"autoplay": {"outside": 20}}, env="0"))
+        self.assertTrue(self.load({"autoplay": {"enabled": True}}, env="0"))  # turned on in Settings since: the setting wins
+
+    def test_switched_in_settings(self):
+        real = (ss.rpc, ss.check_settings, ss.ma_guess)
+        self.addCleanup(lambda: setattr(ss, "rpc", real[0]) or setattr(ss, "check_settings", real[1]) or setattr(ss, "ma_guess", real[2]))
+        ss.rpc, ss.check_settings, ss.ma_guess = (lambda *a, **k: {}), (lambda: {}), (lambda: "")
+        self.load({})
+        ss.save_settings({"autoplay": {"enabled": False}})
+        self.assertFalse(ss.ap_enabled())
+        self.assertEqual(ss.settings_for_app()["autoplay"]["on"], False)
+        ss.load_settings()  # kept
+        self.assertFalse(ss.ap_enabled())
+        ss.save_settings({"autoplay": {"enabled": "no"}})  # only a true or false
+        self.assertFalse(ss.ap_enabled())
 
 
 if __name__ == "__main__":

@@ -1284,5 +1284,7 @@
  "No rooms are on just now.": "Er staan nu geen kamers aan.",
  "Squatchmix when its queue runs out": "Squatchmix als de wachtrij op is",
  "Lyrion's Don't Stop the Music for now": "Voorlopig Lyrions Don't Stop the Music",
- "Off: its queue just ends": "Uit: de wachtrij houdt gewoon op"
+ "Off: its queue just ends": "Uit: de wachtrij houdt gewoon op",
+ "Soundsquatch's own radio, for stations and the rooms you turn it on in": "De eigen radio van Soundsquatch, voor stations en de kamers waar je hem aanzet",
+ "Off: stations and rooms' radio use Lyrion's Don't Stop the Music": "Uit: stations en de radio van kamers gebruiken Lyrions Don't Stop the Music"
 }

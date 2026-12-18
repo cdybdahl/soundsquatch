@@ -63,7 +63,7 @@ few more. Expect rough edges, and please say what you find.
     photographs
   - **ArchiveLMA**: Internet Archive shows
   - **Don't Stop the Music**: a room's radio from Lyrion's own mixers, chosen in Lyrion per player and left as it is;
-    with `SOUNDSQUATCH_AUTOPLAY=0`, stations use them too instead of Squatchmix
+    with Squatchmix off (Settings, Squatchmix), stations use them too
   - **Listen Later**: a Listen Later button on albums, and your saved list on Discover
   - **ListenBrainz Fresh Releases**: fresh releases picked for you, on Discover
   - **Pitchfork Reviews**: Best New Music, on Discover
