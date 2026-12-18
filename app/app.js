@@ -5075,16 +5075,16 @@ function paintRadio() {
 function radioSheet() {
   if (A.radio[A.room] === undefined) return readRadio(A.room).then(radioSheet, radioSheet);  // not read yet: what's ticked must be true
   const room = A.room, cur = A.radio[room] || "";
-  const row = (v, name, note) => `<button class="pick-row ${cur === v ? "on" : ""}" data-act="radioPick" data-v="${esc(v)}"><span><b>${esc(name)}</b>${note ? `<em>${note}</em>` : ""}</span>${cur === v ? icon("check") : ""}</button>`;
+  const row = (v, name, note) => `<button class="rp-row ${cur === v ? "on" : ""}" data-act="radioPick" data-v="${esc(v)}"><span><b>${esc(name)}</b>${note ? `<em>${note}</em>` : ""}</span>${cur === v ? icon("check") : ""}</button>`;
   // a family with versions: its name, and each version a small button under it (the one in use lit)
-  const fam = f => f.vs.length === 1 ? row(f.vs[0].v, f.name, esc(f.vs[0].label)) : `<div class="pick-row pick-fam ${f.vs.some(x => x.v === cur) ? "on" : ""}"><span><b>${esc(f.name)}</b>
-    <span class="pick-vars">${f.vs.map(x => `<button class="pill ${x.v === cur ? "on" : ""}" data-act="radioPick" data-v="${esc(x.v)}">${esc(x.label || T("Any"))}</button>`).join("")}</span></span></div>`;
-  const draw = list => `<div class="kicker">${T("When the queue runs out")}</div><h3>${esc(roomName(room))}</h3><div class="pick-list">
+  const fam = f => f.vs.length === 1 ? row(f.vs[0].v, f.name, esc(f.vs[0].label)) : `<div class="rp-row rp-fam ${f.vs.some(x => x.v === cur) ? "on" : ""}"><span><b>${esc(f.name)}</b>
+    <span class="rp-vars">${f.vs.map(x => `<button class="pill ${x.v === cur ? "on" : ""}" data-act="radioPick" data-v="${esc(x.v)}">${esc(x.label || T("Any"))}</button>`).join("")}</span></span></div>`;
+  const draw = list => `<div class="kicker">${T("When the queue runs out")}</div><h3>${esc(roomName(room))}</h3><div class="rp-list">
     ${apOn() ? row("sq", "Squatchmix", T("artists like what's playing, from your library and beyond it, each saying why")) : ""}
     ${row("", T("Nothing"), T("the music stops at the end of the queue"))}
     ${list.length ? `<div class="kicker ban-h">${T("Lyrion's Don't Stop the Music")}</div>${dstmFamilies(list).map(fam).join("")}` : ""}</div>`;
   openSheet(draw(A.dstm || []));
-  if (!A.dstm) dstmList(room).then(list => { if (A.room === room && $("#sheet .pick-list")) openSheet(draw(list)); }).catch(() => {});
+  if (!A.dstm) dstmList(room).then(list => { if (A.room === room && $("#sheet .rp-list")) openSheet(draw(list)); }).catch(() => {});
 }
 // one radio per room: Squatchmix's switch, or Lyrion's provider (Squatchmix turned off there first when it was on)
 function radioPick(v) {
