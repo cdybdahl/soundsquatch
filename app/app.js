@@ -5048,12 +5048,23 @@ function dstmList(room) {
   return lms(room, ["dontstopthemusicsetting"]).then(r => (A.dstm = (r.item_loop || []).map(x => ({ v: String((((x.actions || {}).do || {}).cmd || [])[2] || "0"), name: x.text || "" }))
     .filter(x => x.v !== "0" && !LASTMIX.test(x.v))));
 }
+// Lyrion's mixers by family: "Ratings Light - rated tracks (similar genres)" is Ratings Light, as "Rated tracks, similar
+// genres"; "Random Album (keep genre selection)" is Random Album, as "Keep genre selection" (the plain one "Any")
+function dstmSplit(name) {
+  const m = name.match(/^(.*?)(?: - (.*)| \((.*)\))?$/), rest = (m[2] || m[3] || "").trim();
+  return { base: m[1].trim(), label: rest.replace(/ \(/g, ", ").replace(/[()]/g, "").replace(/^./, c => c.toUpperCase()) };
+}
+function dstmFamilies(list) {
+  const fam = new Map();
+  list.forEach(x => { const d = dstmSplit(x.name); if (!fam.has(d.base)) fam.set(d.base, []); fam.get(d.base).push({ v: x.v, label: d.label }); });
+  return [...fam].map(([name, vs]) => ({ name, vs }));
+}
 function radioName(room) {
   const v = A.radio[room];
   if (!v) return T("Radio");
   if (v === "sq") return "Squatchmix";
   const m = (A.dstm || []).find(x => x.v === v);
-  return m ? m.name.replace(/ - .*/, "") : T("Radio");
+  return m ? dstmSplit(m.name).base : T("Radio");
 }
 function paintRadio() {
   const on = !!A.radio[A.room], name = radioName(A.room);
@@ -5065,20 +5076,23 @@ function radioSheet() {
   if (A.radio[A.room] === undefined) return readRadio(A.room).then(radioSheet, radioSheet);  // not read yet: what's ticked must be true
   const room = A.room, cur = A.radio[room] || "";
   const row = (v, name, note) => `<button class="pick-row ${cur === v ? "on" : ""}" data-act="radioPick" data-v="${esc(v)}"><span><b>${esc(name)}</b>${note ? `<em>${note}</em>` : ""}</span>${cur === v ? icon("check") : ""}</button>`;
+  // a family with versions: its name, and each version a small button under it (the one in use lit)
+  const fam = f => f.vs.length === 1 ? row(f.vs[0].v, f.name, esc(f.vs[0].label)) : `<div class="pick-row pick-fam ${f.vs.some(x => x.v === cur) ? "on" : ""}"><span><b>${esc(f.name)}</b>
+    <span class="pick-vars">${f.vs.map(x => `<button class="pill ${x.v === cur ? "on" : ""}" data-act="radioPick" data-v="${esc(x.v)}">${esc(x.label || T("Any"))}</button>`).join("")}</span></span></div>`;
   const draw = list => `<div class="kicker">${T("When the queue runs out")}</div><h3>${esc(roomName(room))}</h3><div class="pick-list">
     ${apOn() ? row("sq", "Squatchmix", T("artists like what's playing, from your library and beyond it, each saying why")) : ""}
-    ${list.length ? `<div class="kicker ban-h">${T("Lyrion's Don't Stop the Music")}</div>${list.map(x => row(x.v, x.name.replace(/ - .*/, ""), "")).join("")}` : ""}
-    ${row("", T("Nothing"), T("the music stops at the end of the queue"))}</div>`;
+    ${row("", T("Nothing"), T("the music stops at the end of the queue"))}
+    ${list.length ? `<div class="kicker ban-h">${T("Lyrion's Don't Stop the Music")}</div>${dstmFamilies(list).map(fam).join("")}` : ""}</div>`;
   openSheet(draw(A.dstm || []));
   if (!A.dstm) dstmList(room).then(list => { if (A.room === room && $("#sheet .pick-list")) openSheet(draw(list)); }).catch(() => {});
 }
 // one radio per room: Squatchmix's switch, or Lyrion's provider (Squatchmix turned off there first when it was on)
 function radioPick(v) {
-  const room = A.room, was = A.radio[room] || "", name = v === "sq" ? "Squatchmix" : ((A.dstm || []).find(x => x.v === v) || {}).name;
+  const room = A.room, was = A.radio[room] || "", name = v === "sq" ? "Squatchmix" : dstmSplit(((A.dstm || []).find(x => x.v === v) || {}).name || "").base;
   closeSheet();
   if (v === was) return;
   A.radio[room] = v; paintRadio();
-  const said = () => toast(v ? T("{name} in {room} when the queue runs out", { name: (name || "").replace(/ - .*/, ""), room: roomName(room) }) : T("Radio off in {room}", { room: roomName(room) }));
+  const said = () => toast(v ? T("{name} in {room} when the queue runs out", { name, room: roomName(room) }) : T("Radio off in {room}", { room: roomName(room) }));
   const back = e => { A.radio[room] = was; paintRadio(); noAnswer(e); };
   const offSq = was === "sq" ? api("/api/room-radio", { player: room, on: false }) : Promise.resolve();
   if (v === "sq") return api("/api/room-radio", { player: room, on: true }).then(said, back);

@@ -1293,5 +1293,6 @@
  "the music stops at the end of the queue": "de muziek stopt aan het eind van de wachtrij",
  "{name} in {room} when the queue runs out": "{name} in {room} als de wachtrij op is",
  "Radio off in {room}": "Radio uit in {room}",
- "Nothing: the music stops": "Niets: de muziek stopt"
+ "Nothing: the music stops": "Niets: de muziek stopt",
+ "Any": "Elke"
 }
