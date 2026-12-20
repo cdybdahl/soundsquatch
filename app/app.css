@@ -2168,8 +2168,9 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .qm-u em { display: block; font: italic 13px var(--serif); color: var(--dim); }
 .qm-room > span { display: flex; gap: 8px; }
 .qm-empty { padding: 30px 0; }
-.nx-alb { padding: 14px 0 4px; font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nx-alb em { font: italic 14px var(--serif); letter-spacing: 0; text-transform: none; color: var(--faint); margin-left: 10px; }
+.nx-alb { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 14px 0 4px; font: 600 12px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.nx-alb b { flex: 0 1 auto; min-width: 0; max-width: 70%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-alb em { flex: 1 1 0; min-width: 0; font: italic 14px var(--serif); letter-spacing: 0; text-transform: none; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toast-act { margin-left: 16px; font: 800 13px var(--sans); letter-spacing: .08em; text-transform: uppercase; text-decoration: underline; color: #7a4d0c; }
 @media (max-width: 760px) {
   .qb-songs { padding-left: 4px; }
