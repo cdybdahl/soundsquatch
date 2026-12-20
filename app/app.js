@@ -5956,7 +5956,7 @@ function qSingle(b, st, tm) {
   const first = up ? tm.map[i] : 0, sub = [esc(r.artist || b.artist), esc(b.album || "")].filter(Boolean).join(" &middot; ");
   const why = r._why ? `<i class="nx-why">${esc(r._why)}</i>` : r._src === "radio" ? `<i class="nx-why">${T("Added by the radio")}</i>` : "";
   const ck = A.qSelect && up ? `<button class="qs-ck ${A.qSel.has(i) ? "on" : ""}" data-act="qPick" data-v="${i}" aria-label="${T("Select")}">${icon("check")}</button>` : "";
-  const grip = b.state === "next" && !A.qSelect ? `<span class="qb-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : A.qSelect ? "" : `<span class="qb-grip ph"></span>`;
+  const grip = b.state === "next" ? `<span class="qb-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : A.qSelect ? "" : `<span class="qb-grip ph"></span>`;
   return `<div class="qb single ${b.state} ${r._keep ? "kept" : ""}" data-b="${esc(bid)}" data-start="${b.start}" data-end="${b.end}">
     <div class="qb-h">${ck}${grip}<button class="qb-t" data-act="jump" data-v="${i}">${art ? `<img class="qb-art" loading="lazy" src="${esc(art)}" alt="">` : `<span class="qb-art noimg"></span>`}<span class="qb-w"><b>${esc(r.title || "")}</b><em>${sub}</em>${why}</span></button>
       ${b.better ? `<span class="qb-better">${T("Better copy")}</span>` : ""}${r._keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}<span class="qs-d">${mmss(r.duration)}</span>${first ? `<span class="qs-t">${qWhen(tm, first)}</span>` : ""}
@@ -5968,7 +5968,7 @@ function qBlock(b, st, tm, open) {
   let rows = q ? b.rows.filter(r => qMatch(r, b, q)) : b.rows; if (!open && b.state === "now" && !q) rows = rows.filter(r => qIdx(r) === st.cur); // closed, the album playing still shows the song playing
   const art = trackArt(b.art, 120), up = b.rows.filter(r => qIdx(r) > st.cur);
   const ck = A.qSelect && up.length ? `<button class="qs-ck ${up.every(r => A.qSel.has(qIdx(r))) ? "on" : ""}" data-act="qPickBlock" data-v="${esc(bid)}" aria-label="${T("Select the album")}">${icon("check")}</button>` : "";
-  const grip = b.state === "next" && !A.qSelect ? `<span class="qb-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : A.qSelect ? "" : `<span class="qb-grip ph"></span>`;
+  const grip = b.state === "next" ? `<span class="qb-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : A.qSelect ? "" : `<span class="qb-grip ph"></span>`;
   return `<div class="qb ${b.state} ${b.keep ? "kept" : ""} ${open ? "open" : ""}" data-b="${esc(bid)}" data-start="${b.start}" data-end="${b.end}">
     <div class="qb-h">${ck}${grip}<button class="qb-t" data-act="qbToggle" data-v="${esc(bid)}"><span class="qb-sleeve">${art ? `<img class="qb-art" loading="lazy" src="${esc(art)}" alt="">` : `<span class="qb-art noimg"></span>`}</span><span class="qb-w"><b><span class="qb-kind">${icon("disc")}</span>${esc(b.album || b.rows[0].title || "")}</b><em>${[esc(b.artist), nn(b.n, "song"), qSpan(b.dur)].join(" &middot; ")}</em></span></button>
       ${b.better ? `<span class="qb-better">${T("Better copy")}</span>` : ""}${b.keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}${when && b.state === "next" ? `<span class="qs-t">${qWhen(tm, when)}</span>` : ""}
@@ -6142,8 +6142,10 @@ document.addEventListener("pointerdown", e => {
     document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up);
     blks.forEach(b => { b.style.transform = ""; }); blk.classList.remove("dragging"); A.dragging = false;
     if (to === from) return;
-    const tgt = to > from ? blks[to + 1] : blks[to], s = +blk.dataset.start, en = +blk.dataset.end, ix = [];
+    const tgt = to > from ? blks[to + 1] : blks[to], s = +blk.dataset.start, en = +blk.dataset.end;
+    let ix = [];
     for (let i = s; i <= en; i++) ix.push(i);
+    if (A.qSelect && ix.some(i => A.qSel.has(i))) ix = Array.from(new Set(Array.from(A.qSel).concat(ix))).sort((a, b) => a - b); // a selected row carries the whole selection
     list.insertBefore(blk, tgt || null); // at once; the server's answer redraws it
     qDo("move", { indexes: ix, to: tgt ? { before: +tgt.dataset.start } : "end" });
   };
