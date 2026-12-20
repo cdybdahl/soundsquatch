@@ -1301,7 +1301,6 @@
  "By length": "Op lengte",
  "By title": "Op titel",
  "By year": "Op jaar",
- "Cleared {what}": "{what} gewist",
  "Couldn't do that": "Dat lukte niet",
  "Drop what the radio added": "Weg met wat de radio toevoegde",
  "Dropped {what} the radio added": "{what} van de radio verwijderd",
@@ -1372,5 +1371,7 @@
  "They're on Squatchblock: {mix} and the stations skip them.": "Ze staan op Squatchblock: {mix} en de zenders slaan ze over.",
  "Squatchblock takes it out of the queue too, and {mix} and stations skip it in every room. Unblock it in Settings, Squatchblock.": "Squatchblock haalt het ook uit de wachtrij, en {mix} en zenders slaan het in elke kamer over. Maak het ongedaan bij Instellingen, Squatchblock.",
  "Fewer": "Minder",
- "Show all {n}": "Alle {n} tonen"
+ "Show all {n}": "Alle {n} tonen",
+ "“{first}” and {n} more": "“{first}” en nog {n}",
+ "Cleared the queue ({what})": "De wachtrij gewist ({what})"
 }

@@ -5990,15 +5990,17 @@ function qBlock(b, st, tm, open) {
       <button class="nx-x" data-act="qbMore" data-v="${esc(bid)}" aria-label="${T("More")}">${icon("more")}</button><button class="nx-x qb-chev" data-act="qbToggle" data-v="${esc(bid)}" aria-label="${T("Show the songs")}">${icon("down")}</button></div>
     <div class="qb-songs" ${open || b.state === "now" ? "" : "hidden"}>${rows.map(r => qRow(r, b, tm, st)).join("")}</div></div>`;
 }
+// what a change touched, by name: "XO", "Spangle and 2 more" (falling back on a count where it kept no names)
+const qNames = (r, w) => { const n = r.names || []; return !n.length ? w : n.length === 1 ? `“${n[0]}”` : T("“{first}” and {n} more", { first: n[0], n: n.length - 1 }); };
 const qUndoWords = u => {
-  const w = u.albums > 1 ? nn(u.albums, "album") : nn(u.n, "song");
-  return ({ remove: () => T("Removed {what}", { what: w }), remove_artist: () => T("Removed {what}", { what: nn(u.n, "song") }), clear: () => T("Cleared {what}", { what: w }),
+  const w = qNames(u, u.albums > 1 ? nn(u.albums, "album") : nn(u.n, "song"));
+  return ({ remove: () => T("Removed {what}", { what: w }), remove_artist: () => T("Removed {what}", { what: nn(u.n, "song") }), clear: () => T("Cleared the queue ({what})", { what: nn(u.count, "song") }),
     move: () => T("Moved {what}", { what: w }), sort: () => T("Albums sorted"), gather: () => T("Albums gathered and in track order"), dedupe: () => T("Removed {what} that were doubled", { what: nn(u.n, "song") }),
     drop_radio: () => T("Dropped {what} the radio added", { what: nn(u.n, "song") }), swap: () => T("Swapped to the better copy"), copy_to: () => T("Sent to another room"),
     swap_with: () => T("Swapped with another room"), from_room: () => T("Replaced by another room's queue") }[u.kind] || (() => T("A change")))();
 };
 function qSaid(what, r) {
-  const n = r.n || 0, al = r.albums || 0, w = al > 1 ? nn(al, "album") : nn(n, "song");
+  const n = r.n || 0, al = r.albums || 0, w = qNames(r, al > 1 ? nn(al, "album") : nn(n, "song"));
   return ({ remove: () => T("Removed {what}", { what: w }), remove_artist: () => T("Removed {what}", { what: nn(n, "song") }), clear: () => T("Queue cleared"), move: () => T("Moved {what}", { what: w }),
     sort: () => r.same ? T("Already in that order") : T("Albums sorted"), gather: () => r.same ? T("Already in order") : T("Albums gathered and in track order"),
     dedupe: () => n ? T("Removed {what} that were doubled", { what: nn(n, "song") }) : T("No duplicates"), drop_radio: () => n ? T("Dropped {what} the radio added", { what: nn(n, "song") }) : T("The radio added nothing here"),
@@ -6015,7 +6017,7 @@ function qBodyDraw() {
   const sel = A.qSelect ? `<div class="qm-selbar"><span>${nn(A.qSel.size, "song")}</span>${[["next", T("Spin next")], ["end", T("To the end")], ["keep", T("Keep")], ["playlist", T("Add to…")], ["remove", T("Remove")]].map(x => `<button class="pill" data-act="qSelAct" data-v="${x[0]}" ${A.qSel.size ? "" : "disabled"}>${x[1]}</button>`).join("")}<button class="pill on" data-act="qSelect">${T("Done")}</button></div>` : "";
   const playedHTML = played.length && !q ? `<div class="qm-played"><button class="qm-sec" data-act="qPlayedToggle">${icon(A.qPlayed ? "down" : "chev")} ${T("Played")} <span>${nn(played.reduce((s, b) => s + b.n, 0), "song")}</span></button>${A.qPlayed ? played.map(b => qBlock(b, st, tm, open(b))).join("") : ""}</div>` : "";
   const shownUndo = A.qUndoAll ? st.undo : st.undo.slice(0, 3);
-  const undo = st.undo.length ? `<div class="qm-undo"><div class="kicker">${T("Earlier queues")}</div>${shownUndo.map(u => `<div class="qm-u"><span><b>${esc(qUndoWords(u))}</b><em>${qAgo(u.at)} &middot; ${nn(u.count, "song")}</em></span><button class="pill" data-act="qUndo" data-v="${esc(u.id)}">${T("Put back")}</button></div>`).join("")}${st.undo.length > 3 ? `<button class="qm-sec" data-act="qUndoMore">${icon(A.qUndoAll ? "up" : "down")} ${A.qUndoAll ? T("Fewer") : T("Show all {n}", { n: st.undo.length })}</button>` : ""}</div>` : "";
+  const undo = st.undo.length ? `<div class="qm-undo"><div class="kicker">${T("Earlier queues")}</div>${shownUndo.map(u => `<div class="qm-u"><span><b>${esc(qUndoWords(u))}</b><em>${qAgo(u.at)}</em></span><button class="pill" data-act="qUndo" data-v="${esc(u.id)}">${T("Put back")}</button></div>`).join("")}${st.undo.length > 3 ? `<button class="qm-sec" data-act="qUndoMore">${icon(A.qUndoAll ? "up" : "down")} ${A.qUndoAll ? T("Fewer") : T("Show all {n}", { n: st.undo.length })}</button>` : ""}</div>` : "";
   box.innerHTML = st.total ? `${playedHTML}${now.map(b => qBlock(b, st, tm, open(b))).join("")}${next.length ? `<div class="qm-list">${next.map(b => qBlock(b, st, tm, open(b))).join("")}</div>` : q ? `<p class="dim">${T("Nothing in the queue matches.")}</p>` : ""}${sel}${undo}`
     : `<p class="dim qm-empty">${T("The queue is empty.")}</p>${undo}`;
   const left = Math.max(0, st.total - st.cur - 1), lines = [`<button class="lnk" data-act="rooms">${icon("speaker")} ${esc(roomName(st.player))}</button>`];

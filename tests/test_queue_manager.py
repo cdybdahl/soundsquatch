@@ -256,6 +256,17 @@ class Undo(unittest.TestCase):
         self.assertEqual(len(s), 8)
         self.assertEqual((s[0]["kind"], s[0]["n"]), ("remove", 1))
 
+    def test_says_what_it_touched_by_name(self):
+        lyr = Lyrion()
+        ctx = ctx_for(lyr)
+        lyr.load(ME, ["f/a1", "f/b1", "f/b2", "f/c1", "f/c2"], cur=0)
+        r = qm.do(ctx, {"player": ME, "what": "move", "indexes": [1, 2, 4], "to": "end"})  # all of Second, one song of Third
+        self.assertEqual(r["names"], ["Second", "Songs"])
+        u = qm.state(ctx, ME)["undo"][0]
+        self.assertEqual((u["kind"], u["names"]), ("move", ["Second", "Songs"]))
+        r = qm.do(ctx, {"player": ME, "what": "remove", "indexes": [1]})
+        self.assertEqual(r["names"], ["Lone"])
+
     def test_an_old_one_is_gone(self):
         lyr = Lyrion()
         ctx = ctx_for(lyr)

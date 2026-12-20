@@ -142,12 +142,36 @@ def state(ctx, player):
 
 
 # ───────────────────────── saved queues (undo) ─────────────────────────
+def names_of(loop, ixs):
+    """What a change touched, as people would say it: an album of several songs taken whole by its title, else each
+    song by its own (the first 20)."""
+    ixs, out, run, last = set(ixs), [], [], None
+    def flush(run):
+        got = [t for t in run if idx(t) in ixs]
+        if not got:
+            return
+        if len(run) > 1 and len(got) == len(run) and (run[0].get("album") or ""):
+            out.append(run[0]["album"])
+        else:
+            out.extend(t.get("title") or "" for t in got)
+    for t in loop:
+        k = block_key(t)
+        if run and k != last:
+            flush(run)
+            run = []
+        run.append(t)
+        last = k
+    flush(run)
+    return [x for x in out if x][:20]
+
+
+
 def undo_list(ctx, player):
     now = time.time()
-    return [{"id": s["id"], "kind": s.get("kind", ""), "n": s.get("n", 0), "albums": s.get("albums", 0), "at": s["at"], "count": len(s["urls"])} for s in reversed((ctx.kv_get(UNDO, {}) or {}).get(player) or []) if now - s["at"] < UNDO_HOURS * 3600]
+    return [{"id": s["id"], "kind": s.get("kind", ""), "n": s.get("n", 0), "albums": s.get("albums", 0), "names": s.get("names") or [], "at": s["at"], "count": len(s["urls"])} for s in reversed((ctx.kv_get(UNDO, {}) or {}).get(player) or []) if now - s["at"] < UNDO_HOURS * 3600]
 
 
-def snapshot(ctx, player, kind, n=0, albums=0, st=None, loop=None):
+def snapshot(ctx, player, kind, n=0, albums=0, st=None, loop=None, names=()):
     if st is None:
         st, loop = read(ctx, player)
     urls = [t.get("url") for t in loop]
@@ -156,7 +180,7 @@ def snapshot(ctx, player, kind, n=0, albums=0, st=None, loop=None):
     snaps = ctx.kv_get(UNDO, {}) or {}
     now = time.time()
     mine = [s for s in (snaps.get(player) or []) if now - s["at"] < UNDO_HOURS * 3600]
-    snap = {"id": "%d" % (now * 1000), "at": now, "kind": kind, "n": n, "albums": albums, "cur": num(st.get("playlist_cur_index")), "time": float(st.get("time") or 0),
+    snap = {"id": "%d" % (now * 1000), "at": now, "kind": kind, "n": n, "albums": albums, "names": list(names)[:20], "cur": num(st.get("playlist_cur_index")), "time": float(st.get("time") or 0),
             "mode": st.get("mode") or "stop", "urls": urls}
     snaps[player] = (mine + [snap])[-UNDO_KEEP:]
     ctx.kv_set(UNDO, snaps)
@@ -283,8 +307,8 @@ def run(ctx, player, what, req):
     wanted = sorted({num(i, -1) for i in (req.get("indexes") or []) if 0 <= num(i, -1) < n})
     made = None  # (label, songs changed)
 
-    def snap(kind, n_=0, albums=0):
-        return snapshot(ctx, player, kind, n_, albums, st, loop)
+    def snap(kind, n_=0, albums=0, ixs=()):
+        return snapshot(ctx, player, kind, n_, albums, st, loop, names_of(loop, ixs))
 
     def albums_in(ixs):
         return len({block_key(by_i[i]) for i in ixs if i in by_i})
@@ -292,15 +316,15 @@ def run(ctx, player, what, req):
     if what == "remove":
         if not wanted:
             return {"error": "nothing chosen"}
-        sid = snap("remove", len(wanted), albums_in(wanted))
+        sid = snap("remove", len(wanted), albums_in(wanted), wanted)
         delete_all(ctx, player, wanted)
-        return {"ok": True, "undo": sid, "n": len(wanted), "albums": albums_in(wanted)}
+        return {"ok": True, "undo": sid, "n": len(wanted), "albums": albums_in(wanted), "names": names_of(loop, wanted)}
     if what == "remove_artist":
         who = match.loose(first_artist(req.get("artist") or ""))
         gone = [idx(t) for t in loop if idx(t) > cur and idx(t) not in pinned and who in (loose_artist(t), match.loose(first_artist(t.get("artist") or "")))]
         if not gone:
             return {"error": "none of theirs to come"}
-        sid = snap("remove_artist", len(gone))
+        sid = snap("remove_artist", len(gone), 0, gone)
         delete_all(ctx, player, gone)
         return {"ok": True, "undo": sid, "n": len(gone)}
     if what == "clear":
@@ -315,9 +339,9 @@ def run(ctx, player, what, req):
         order = place(n, cur, movers, to if to in ("next", "end") or isinstance(to, dict) else "next")
         if order == list(range(n)):
             return {"ok": True}
-        sid = snap("move", len(movers), albums_in(movers))
+        sid = snap("move", len(movers), albums_in(movers), movers)
         apply_order(ctx, player, order)
-        return {"ok": True, "undo": sid, "n": len(movers), "albums": albums_in(movers)}
+        return {"ok": True, "undo": sid, "n": len(movers), "albums": albums_in(movers), "names": names_of(loop, movers)}
     if what in ("sort", "gather"):
         us = units(loop, cur)
         if len(us) < 2 and what == "sort":
@@ -379,7 +403,7 @@ def run(ctx, player, what, req):
             seen.add(k)
         if not gone:
             return {"ok": True, "n": 0}
-        sid = snap("dedupe", len(gone))
+        sid = snap("dedupe", len(gone), 0, gone)
         delete_all(ctx, player, gone)
         return {"ok": True, "undo": sid, "n": len(gone)}
     if what == "drop_radio":
@@ -387,7 +411,7 @@ def run(ctx, player, what, req):
         gone = [idx(t) for t in loop if idx(t) > cur and (t.get("url") in radio) and idx(t) not in pinned]
         if not gone:
             return {"ok": True, "n": 0}
-        sid = snap("drop_radio", len(gone))
+        sid = snap("drop_radio", len(gone), 0, gone)
         delete_all(ctx, player, gone)
         return {"ok": True, "undo": sid, "n": len(gone)}
     if what == "keep":
