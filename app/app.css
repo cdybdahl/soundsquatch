@@ -2195,10 +2195,10 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .qb.now .qb-kind .ic { color: var(--accent); }
 .nx-alb .qb-kind .ic { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
 /* an album is a record in its sleeve: the cover with a disc half out behind it; a song on its own is flat */
-.qb-sleeve { --s: 68px; position: relative; flex: none; width: var(--s); height: var(--s); margin-right: calc(var(--s) * .76); }
-.qb-sleeve::before { content: ""; position: absolute; z-index: 0; top: 3%; right: calc(var(--s) * -.72); width: calc(var(--s) * .94); height: calc(var(--s) * .94); border-radius: 50%; border: 1px solid #5a554d;
+.qb-sleeve { --s: 68px; position: relative; flex: none; width: var(--s); height: var(--s); margin-right: calc(var(--s) * .56); }
+.qb-sleeve::before { content: ""; position: absolute; z-index: 0; top: 3%; right: calc(var(--s) * -.52); width: calc(var(--s) * .94); height: calc(var(--s) * .94); border-radius: 50%; border: 1px solid #5a554d;
   background: radial-gradient(circle, #14120f 0 19%, #3d3933 20% 21%, #25221e 22% 34%, #403c36 35% 36%, #25221e 37% 50%, #403c36 51% 52%, #25221e 53% 100%); box-shadow: 0 2px 10px rgba(0, 0, 0, .7); }
-.qb-sleeve::after { content: ""; position: absolute; z-index: 0; top: calc(var(--s) * .03 + var(--s) * .94 * .5 - var(--s) * .94 * .17); right: calc(var(--s) * -.72 + var(--s) * .94 * .5 - var(--s) * .94 * .17);
+.qb-sleeve::after { content: ""; position: absolute; z-index: 0; top: calc(var(--s) * .03 + var(--s) * .94 * .5 - var(--s) * .94 * .17); right: calc(var(--s) * -.52 + var(--s) * .94 * .5 - var(--s) * .94 * .17);
   width: calc(var(--s) * .94 * .34); height: calc(var(--s) * .94 * .34); border-radius: 50%; background: url("logo.png") center / cover no-repeat; box-shadow: 0 0 0 1px rgba(0, 0, 0, .6); }
 .qb-sleeve .qb-art { position: relative; z-index: 1; width: var(--s); height: var(--s); border-radius: 4px; box-shadow: 5px 0 12px rgba(0, 0, 0, .6); }
 .qb-kind .ic { width: 20px; height: 20px; vertical-align: -4px; }
