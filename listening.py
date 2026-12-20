@@ -28,7 +28,7 @@ Every line of the event stream is kept too (events, for 90 days), so later quest
 
 The steward (STEWARD_PLAYERS, the living room for now) is the one part that acts. When Don't Stop the Music tops up a
 steward player's queue ("playlist addtracks listRef ... index:N", the tracks from N on are its new batch; an album or a
-chill mix put on by hand never comes that way), it takes out of that batch, and only that batch:
+chill mix put on by hand comes that way too, but straight after an add command, which tells them apart), it takes out of that batch, and only that batch:
 
   track_hold   a track skipped early twice in 60 days, for 60 days from the last
   artist_hold  an artist skipped early 3 times in 30 days, for 30 days from the last
@@ -110,6 +110,8 @@ players = {}  # player MAC -> what it is playing: {"track": {...}, "started", "p
 pending = []  # tracks just ended, as in players with "player", "ended" and "why", until settle writes them
 rounds = {}  # player MAC -> times the steward pruned it lately
 quiet = {}  # player MAC -> when the steward last added a track itself (not a batch to look at)
+added = {}  # player MAC -> when an app or a person last put music in its queue by hand (an album, a track, a playlist)
+ADDS = ("add", "insert", "play", "load", "append", "inserttracks", "playalbum", "addalbum", "loadalbum", "insertalbum", "loadtracks", "resume")
 shelf = {"t": 0, "best": {}}  # the library's best copy of each track (upgrade): {key: (quality, url, words)}, an hour old at most
 LOSSLESS = {"flc", "wav", "aif", "alc", "wvp", "ape"}
 
@@ -235,7 +237,13 @@ def handle(line):
         or (cmd[0] == "button" and cmd[1:2] and cmd[1].startswith("jump"))
     replace = head[0] in ("playlist", "playlistcontrol") and (head[1] in ("load", "loadtracks", "play", "clear", "loadalbum", "resume")
                                                               or "cmd:load" in cmd)
-    if head == ("playlist", "addtracks") and cmd[2:3] == ["listRef"] and player in STEWARD and now - quiet.get(player, 0) > 5:  # Don't Stop the Music's batch
+    # an add by hand: Lyrion carries out an album (or a playlist) put on as "playlistcontrol cmd:add ..." with a
+    # "playlist addtracks listRef" of its own just after, the very form Don't Stop the Music's batch has; so a batch
+    # straight after an add by hand is that add, never the radio's (an album put on the Living Room was pruned by the
+    # radio's rules, 2026-12-20)
+    if (head[0] == "playlistcontrol" and head[1] in ("cmd:add", "cmd:insert", "cmd:load", "cmd:play")) or (head[0] == "playlist" and head[1] in ADDS):
+        added[player] = now
+    if head == ("playlist", "addtracks") and cmd[2:3] == ["listRef"] and player in STEWARD and now - quiet.get(player, 0) > 5 and now - added.get(player, 0) > 3:  # Don't Stop the Music's batch
         at = [c[6:] for c in cmd if c.startswith("index:")]
         if at and at[0].isdigit() and int(at[0]) > 0:
             threading.Timer(1.5, steward_prune, args=(player, int(at[0]))).start()
