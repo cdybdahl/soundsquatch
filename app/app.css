@@ -2220,3 +2220,13 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .qb.carrying { box-shadow: 0 10px 30px rgba(0, 0, 0, .5), 6px 6px 0 -1px var(--bg3), 6px 6px 0 0 rgba(242, 236, 226, .25), 12px 12px 0 -1px var(--bg3), 12px 12px 0 0 rgba(242, 236, 226, .18); }
 .qb.carrying::after { content: attr(data-count); position: absolute; top: -10px; right: 14px; padding: 4px 11px; border-radius: 12px; background: var(--accent); color: #121110; font: 700 12px var(--sans); letter-spacing: .04em; box-shadow: 0 4px 12px rgba(0, 0, 0, .5); }
 .qb.carried { opacity: .3; }
+
+/* the Classic artist page in tabs (issue #10), as the record page's */
+.ar-tabs { margin: 8px var(--gut) 0; }
+.ar-pane > .cols:first-child, .ar-pane > .sec:first-child { margin-top: 26px; }
+@media (max-width: 760px) { /* a phone: one line of tabs that swipes, not two (the artist's and the record's) */
+  .ar-tabs, .rec-tabs { gap: 22px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: 0; margin-right: 0; padding: 0 var(--gut); }
+  .ar-tabs::-webkit-scrollbar, .rec-tabs::-webkit-scrollbar { display: none; }
+  .ar-tabs button, .rec-tabs button { flex: none; white-space: nowrap; letter-spacing: .16em; }
+  .ar-tabs button.on::after, .rec-tabs button.on::after { bottom: 0; }
+}

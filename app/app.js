@@ -1355,6 +1355,11 @@ VIEWS.artist = function (el, name) {
     const heard = p.heard || {};
     const who = mbx() ? `<button class="who-edit" data-act="artistWho">${p.lock ? T("Chosen by you") : T("Not them?")}</button>` : ""; // the page's one way to say it's someone else: on the credit's line
     const log = heard.plays ? `<span class="mast-stat"><b>${heard.plays}</b> ${heard.plays === 1 ? "play" : "plays"}${heard.last ? " &middot; " + T("last {date}", { date: new Date(heard.last * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }) }) : ""}</span>` : "";
+    // the page in tabs, as an album's is (a long side column of facts kept their records a long scroll down: issue #10):
+    // the records first, the story with its facts beside it, then similar artists and photos where there are some
+    const hasSims = sims(p).length > 0, hasPics = !!(p.photos && p.photos.length > 1);
+    const tabs = [["records", T("The records")], ["story", T("The story")]].concat(hasSims ? [["similar", T("Similar artists")]] : []).concat(hasPics ? [["photos", T("Photos")]] : []);
+    let atab = store.get("sq-art-tab", "records"); if (!tabs.some(t => t[0] === atab)) atab = "records";
     el.innerHTML = `${pageBar(esc(realName), [T("Artist"), mine.length ? `${nn(mine.length, "album")} in your library` : "Not in your library yet"], log, true)}<div class="hero tall">${bg}<div class="hero-shade"></div><button class="pic-edit" data-act="artistPic" aria-label="${T("Change their picture")}">${icon("edit")}</button><div class="hero-text"><div class="kicker">${heroMeta(p) || T("Artist")}</div>
         <h1>${hearted(realName, mk("artist", norm(realName), "heart"))}</h1>${allTags.length ? `<div class="genres">${genres.map(g => `<span>${esc(g)}</span>`).join("")}<button class="g-edit" data-act="artistTags" aria-label="${T("Choose their tags")}">${icon("edit")}</button></div>` : ""}
         <div class="acts">${mine.length ? `<button class="btn" data-act="shuffleArtist" data-v="${esc(name)}">${icon("shuffle")} ${T("Shuffle")}</button>` : `<button class="btn" data-act="spinBest" data-v="${esc(realName)}">${icon("play")} ${T("Their best-known song")}</button>`}
@@ -1362,18 +1367,27 @@ VIEWS.artist = function (el, name) {
         ${mine.length ? `<button class="btn ghost" data-act="playAlbum" data-v="${mine[mine.length - 1][0]}">${icon("play")} ${T("Latest in your library")}</button>` : ""}
         ${banBtn({ k: "artist", artist: realName }, true)}
         ${on("features", "stations") ? `<button class="btn ghost seed-btn ${isSeed(realName) ? "on" : ""}" data-act="seedSheet" data-v="${esc(realName)}" aria-label="${T("Add to a station")}">${icon("radio_plus")}</button>` : ""}</div></div></div>
+      <nav class="mag-tabs ar-tabs">${tabs.map(t => `<button class="${t[0] === atab ? "on" : ""}" data-act="arTab" data-v="${t[0]}">${t[1]}</button>`).join("")}</nav>
+      <div class="ar-pane" data-tab="records" ${atab === "records" ? "" : "hidden"}>
+      ${discography(mine, shows, p, realName) || (mine.length || shows.length ? "" : p.partial && tries < 40 ? gathering("small", T("The squatch is digging through the crates")) : hidden(`${SVC()} doesn't seem to have their records.`, name))}
+      ${appearsOn(realName).length ? section(T("On other people's records"), T("Appears on"), shelf(appearsOn(realName).map(a => albumCard(a)))) : ""}
+      <div id="ar-arch">${archShelf(archArtistCache.get(norm(realName)) && archArtistCache.get(norm(realName)).done)}</div>
+      ${(p.kexp || []).length ? section(T("Live on KEXP"), T("In the studio"), shelf(p.kexp.map(kexpCard))) : ""}
+      </div>
+      <div class="ar-pane" data-tab="story" ${atab === "story" ? "" : "hidden"}>
       <div class="cols"><article class="story">${text ? folded(paras(text), 2, realName) : p.partial && tries < 40 ? gathering("small", T("The squatch is quietly gathering their story")) : has("mai") ? autoStoryBox(name, realName, who) : hidden(T("no one seems to have written their story yet."), name, who)}
         ${text && has("mai") ? `<button class="more-story" data-act="story" data-v="${esc(realName)}">${T("The full story")}</button><div class="full-story"></div>` : ""}
         ${text ? `<div class="credit">${[p.qobuz && p.qobuz.bio ? (p.qobuz.service === "tidal" ? "TIDAL" : "Qobuz") : "", p.wiki && p.wiki.extract ? "Wikipedia" : "", p.mb && p.mb.mbid ? "MusicBrainz" : ""].filter(Boolean).join(", ").replace(/^/, "Sources: ")}${who ? " &middot; " + who : ""}</div>` : ""}</article>
       <aside class="side">${topSongs(realName, false)}${heard.plays ? `<div class="box"><div class="kicker">${T("The listening log")}</div><div class="stat"><b>${heard.plays}</b> plays, <b>${heard.finished}</b> heard through${heard.skipped ? `, <b>${heard.skipped}</b> skipped early` : ""}</div>${heard.last ? `<div class="dim">last ${new Date(heard.last * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" })}</div>` : ""}</div>` : ""}
         ${Object.keys(rels).map(w => `<div class="box"><div class="kicker">${esc(w.charAt(0).toUpperCase() + w.slice(1))}</div>${rels[w].slice(0, 12).map(r => `<a class="rel-name ${onShelves(r.name) ? "own" : ""}" href="${relHref(r)}">${esc(r.name)}${r.begin ? ` <span>${r.begin}${r.end ? "–" + r.end : ""}</span>` : ""}</a>`).join("")}</div>`).join("")}
         ${p.mb && p.mb.homepage ? `<div class="box"><div class="kicker">${T("Website")}</div><div class="dim">${esc(p.mb.homepage.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""))}</div></div>` : ""}</aside></div>
-      ${discography(mine, shows, p, realName) || (mine.length || shows.length ? "" : p.partial && tries < 40 ? gathering("small", T("The squatch is digging through the crates")) : hidden(`${SVC()} doesn't seem to have their records.`, name))}
-      ${appearsOn(realName).length ? section(T("On other people's records"), T("Appears on"), shelf(appearsOn(realName).map(a => albumCard(a)))) : ""}
-      <div id="ar-arch">${archShelf(archArtistCache.get(norm(realName)) && archArtistCache.get(norm(realName)).done)}</div>
-      ${(p.kexp || []).length ? section(T("Live on KEXP"), T("In the studio"), shelf(p.kexp.map(kexpCard))) : ""}
+      </div>
+      ${hasSims ? `<div class="ar-pane" data-tab="similar" ${atab === "similar" ? "" : "hidden"}>` : ""}
       ${sims(p).length ? section(T("If you like {name}", { name: esc(realName) }), T("Similar artists"), shelf(simOrder(sims(p)).map(simFace))) : ""}
+      ${hasSims ? `</div>` : ""}
+      ${hasPics ? `<div class="ar-pane" data-tab="photos" ${atab === "photos" ? "" : "hidden"}>` : ""}
       ${p.photos && p.photos.length > 1 ? section("", T("Photos"), `<div class="photos">${p.photos.map(x => `<img loading="lazy" decoding="async" src="${esc(pic(x.url, 640))}" alt="">`).join("")}</div>`) : ""}
+      ${hasPics ? `</div>` : ""}
       ${p.partial ? `<p class="dim center">${T("More is on its way from MusicBrainz and Wikipedia&hellip;")}</p>` : ""}`;
     autoStory(el);
     el.dataset.artist = realName;
@@ -4358,6 +4372,7 @@ const ACT = {
   connEdit: (v, t) => { t.closest(".conn").classList.add("open"); t.closest(".settings").classList.add("editing"); const i = t.closest(".conn").querySelector("[data-conn]"); if (i) i.focus(); },
   vinylSort: v => { store.set("sq-vsort", v); VIEWS.vinyl(current.el); },
   genreSort: v => { store.set("sq-gsort", v); const y = main().scrollTop; VIEWS.genre(current.el, current.arg); main().scrollTop = y; },
+  arTab: (v, t) => { store.set("sq-art-tab", v); const pg = t.closest(".view") || document; pg.querySelectorAll(".ar-tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); pg.querySelectorAll(".ar-pane").forEach(p => { p.hidden = p.dataset.tab !== v; }); if (typeof hsSweep === "function") hsSweep(); },
   recTab: v => { store.set("sq-rec-tab", v); document.querySelectorAll(".rec-tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); document.querySelectorAll(".rec-pane").forEach(p => { p.hidden = p.dataset.tab !== v; }); },
   vinylPull: () => { const box = $(".vpull", current.el); if (box) box.outerHTML = vinylPull(); },
   ttSave: () => { const lid = $("[data-tt-lid]"), room = $("[data-tt-room]"); saveSettings({ turntable_lid: lid ? lid.value.trim() : "", turntable_room: room ? room.value : "" }, T("Saved")); },
