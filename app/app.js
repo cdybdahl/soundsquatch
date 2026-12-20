@@ -5915,7 +5915,7 @@ function upNext() {
   // an album's name above its songs, as the queue page keeps them: a run of one album under one heading (not over the album playing)
   const albKey = x => (+x.album_id > 0 ? "i" + x.album_id : "n" + (x.album || "") + "|" + (x.artist || "")), now0 = (st.playlist_loop || [])[0];
   let last = now0 ? albKey(now0) : "";
-  const rows = list.map((x, n) => { const k = albKey(x), h = k !== last && x.album && n + 1 < list.length && albKey(list[n + 1]) === k ? `<div class="nx-alb"><b>${esc(x.album)}</b><em>${esc(x.artist || "")}</em></div>` : ""; last = k; return h + nxRow(x); }).join("");
+  const rows = list.map((x, n) => { const k = albKey(x), h = k !== last && x.album && n + 1 < list.length && albKey(list[n + 1]) === k ? `<div class="nx-alb"><b><span class="qb-kind">${icon("disc")}</span>${esc(x.album)}</b><em>${esc(x.artist || "")}</em></div>` : ""; last = k; return h + nxRow(x); }).join("");
   return ctl + (list.length ? rows : `<p class="dim">${T("The queue ends here.")}</p>`);
 }
 /* ───────────────────────── the queue, as albums ─────────────────────────
@@ -5970,7 +5970,7 @@ function qBlock(b, st, tm, open) {
   const ck = A.qSelect && up.length ? `<button class="qs-ck ${up.every(r => A.qSel.has(qIdx(r))) ? "on" : ""}" data-act="qPickBlock" data-v="${esc(bid)}" aria-label="${T("Select the album")}">${icon("check")}</button>` : "";
   const grip = b.state === "next" && !A.qSelect ? `<span class="qb-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : A.qSelect ? "" : `<span class="qb-grip ph"></span>`;
   return `<div class="qb ${b.state} ${b.keep ? "kept" : ""} ${open ? "open" : ""}" data-b="${esc(bid)}" data-start="${b.start}" data-end="${b.end}">
-    <div class="qb-h">${ck}${grip}<button class="qb-t" data-act="qbToggle" data-v="${esc(bid)}">${art ? `<img class="qb-art" loading="lazy" src="${esc(art)}" alt="">` : `<span class="qb-art noimg"></span>`}<span class="qb-w"><b>${esc(b.album || b.rows[0].title || "")}</b><em>${[esc(b.artist), nn(b.n, "song"), qSpan(b.dur)].join(" &middot; ")}</em></span></button>
+    <div class="qb-h">${ck}${grip}<button class="qb-t" data-act="qbToggle" data-v="${esc(bid)}">${art ? `<img class="qb-art" loading="lazy" src="${esc(art)}" alt="">` : `<span class="qb-art noimg"></span>`}<span class="qb-w"><b><span class="qb-kind">${icon("disc")}</span>${esc(b.album || b.rows[0].title || "")}</b><em>${[esc(b.artist), nn(b.n, "song"), qSpan(b.dur)].join(" &middot; ")}</em></span></button>
       ${b.better ? `<span class="qb-better">${T("Better copy")}</span>` : ""}${b.keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}${when && b.state === "next" ? `<span class="qs-t">${qWhen(tm, when)}</span>` : ""}
       <button class="nx-x" data-act="qbMore" data-v="${esc(bid)}" aria-label="${T("More")}">${icon("more")}</button><button class="nx-x qb-chev" data-act="qbToggle" data-v="${esc(bid)}" aria-label="${T("Show the songs")}">${icon("down")}</button></div>
     <div class="qb-songs" ${open || b.state === "now" ? "" : "hidden"}>${rows.map(r => qRow(r, b, tm, st)).join("")}</div></div>`;

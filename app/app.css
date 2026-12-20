@@ -2191,3 +2191,6 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .qm-u { padding: 7px 0; }
 .qm-u b { font-size: 14px; }
 @media (max-width: 760px) { .qb-grip { width: 26px; } }
+.qb-kind .ic { width: 18px; height: 18px; margin-right: 8px; vertical-align: -3px; color: var(--ink); }
+.qb.now .qb-kind .ic { color: var(--accent); }
+.nx-alb .qb-kind .ic { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
