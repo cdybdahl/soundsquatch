@@ -2178,3 +2178,16 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
   .qs-t { display: none; }
   .qm-tools { gap: 8px; }
 }
+
+/* a song on its own: one compact row */
+.qb.single .qb-t { padding: 8px 0; gap: 12px; }
+.qb.single .qb-art { width: 44px; height: 44px; }
+.qb.single .qb-w b { font-weight: 500; font-size: 15px; }
+.qb.single .qb-w .nx-why { margin-top: 1px; }
+.qb.single { border-top: 1px solid var(--rule); }
+@media (max-width: 760px) { .qb.single .qb-art { width: 40px; height: 40px; } }
+.qb-grip.ph { visibility: hidden; cursor: default; }
+.qm-undo { margin-top: 28px; }
+.qm-u { padding: 7px 0; }
+.qm-u b { font-size: 14px; }
+@media (max-width: 760px) { .qb-grip { width: 26px; } }

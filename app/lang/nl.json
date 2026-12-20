@@ -1370,5 +1370,7 @@
  "{Mix} and stations skip these; music you play yourself still plays in full. Squatchblock from Now Playing or a track's menu; unblock here.": "{Mix} en zenders slaan deze over; muziek die je zelf opzet speelt gewoon helemaal. Squatchblock via Nu speelt of het menu van een nummer; hier maak je het ongedaan.",
  "{Mix} and stations will skip it in every room. Music you play yourself still plays in full. Unblock it in Settings, Squatchblock.": "{Mix} en zenders slaan het in elke kamer over. Muziek die je zelf opzet speelt gewoon helemaal. Maak het ongedaan bij Instellingen, Squatchblock.",
  "They're on Squatchblock: {mix} and the stations skip them.": "Ze staan op Squatchblock: {mix} en de zenders slaan ze over.",
- "Squatchblock takes it out of the queue too, and {mix} and stations skip it in every room. Unblock it in Settings, Squatchblock.": "Squatchblock haalt het ook uit de wachtrij, en {mix} en zenders slaan het in elke kamer over. Maak het ongedaan bij Instellingen, Squatchblock."
+ "Squatchblock takes it out of the queue too, and {mix} and stations skip it in every room. Unblock it in Settings, Squatchblock.": "Squatchblock haalt het ook uit de wachtrij, en {mix} en zenders slaan het in elke kamer over. Maak het ongedaan bij Instellingen, Squatchblock.",
+ "Fewer": "Minder",
+ "Show all {n}": "Alle {n} tonen"
 }
