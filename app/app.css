@@ -2203,3 +2203,20 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .qb-sleeve .qb-art { position: relative; z-index: 1; width: var(--s); height: var(--s); border-radius: 4px; box-shadow: 5px 0 12px rgba(0, 0, 0, .6); }
 .qb-kind .ic { width: 20px; height: 20px; vertical-align: -4px; }
 @media (max-width: 760px) { .qb-sleeve { --s: 56px; } }
+
+/* sideways rows: an arrow at an end with more beyond it, where a mouse is (issue #8) */
+.hs-wrap { position: relative; }
+.hs-go { display: none; position: absolute; z-index: 4; top: 50%; transform: translateY(-75%); width: 46px; height: 46px; border-radius: 50%; align-items: center; justify-content: center;
+  background: rgba(22, 20, 18, .88); border: 1px solid rgba(242, 236, 226, .18); color: var(--ink); box-shadow: 0 6px 18px rgba(0, 0, 0, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.hs-go .ic { width: 20px; height: 20px; }
+.hs-go.l { left: -14px; }
+.hs-go.l .ic { transform: rotate(180deg); }
+.hs-go.r { right: -14px; }
+.hs-go:hover { background: var(--bg3); border-color: var(--accent); color: var(--accent); }
+.chips + .hs-go, .hs-wrap .chips ~ .hs-go { width: 34px; height: 34px; transform: translateY(-50%); }
+@media (hover: hover) and (pointer: fine) { .hs-wrap.can-l > .hs-go.l, .hs-wrap.can-r > .hs-go.r { display: flex; } }
+
+/* dragging a selection: the row taken is a stack with the count; the others selected fade where they stand */
+.qb.carrying { box-shadow: 0 10px 30px rgba(0, 0, 0, .5), 6px 6px 0 -1px var(--bg3), 6px 6px 0 0 rgba(242, 236, 226, .25), 12px 12px 0 -1px var(--bg3), 12px 12px 0 0 rgba(242, 236, 226, .18); }
+.qb.carrying::after { content: attr(data-count); position: absolute; top: -10px; right: 14px; padding: 4px 11px; border-radius: 12px; background: var(--accent); color: #121110; font: 700 12px var(--sans); letter-spacing: .04em; box-shadow: 0 4px 12px rgba(0, 0, 0, .5); }
+.qb.carried { opacity: .3; }

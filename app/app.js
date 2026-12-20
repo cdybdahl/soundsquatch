@@ -6132,6 +6132,17 @@ document.addEventListener("pointerdown", e => {
   const blk = g.closest(".qb"), list = blk.parentNode, blks = Array.prototype.slice.call(list.children).filter(x => x.classList.contains("qb"));
   const from = blks.indexOf(blk), top = blks.map(b => b.offsetTop), hh = blks.map(b => b.offsetHeight), H = hh[from], y0 = e.clientY;
   let to = from; A.dragging = true; blk.classList.add("dragging");
+  // what goes: this row (an album: all its songs), or, when it's among those selected, the whole selection, shown as a
+  // stack with its count, the other selected rows faded where they stand
+  const rowsOf = x => { const out = []; for (let i = +x.dataset.start; i <= +x.dataset.end; i++) out.push(i); return out; };
+  let ix = rowsOf(blk);
+  if (A.qSelect && ix.some(i => A.qSel.has(i))) {
+    ix = Array.from(new Set(Array.from(A.qSel).concat(ix))).sort((a, b) => a - b);
+    if (ix.length > rowsOf(blk).length) {
+      blk.dataset.count = nn(ix.length, "song"); blk.classList.add("carrying");
+      blks.forEach(x => { if (x !== blk && rowsOf(x).some(i => A.qSel.has(i))) x.classList.add("carried"); });
+    }
+  }
   const move = ev => {
     const dy = ev.clientY - y0, c = top[from] + H / 2 + dy; blk.style.transform = "translateY(" + dy + "px)"; to = from;
     for (let i = 0; i < from; i++) { if (c < top[i] + hh[i] / 2) { to = i; break; } }
@@ -6140,17 +6151,40 @@ document.addEventListener("pointerdown", e => {
   };
   const up = () => {
     document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up);
-    blks.forEach(b => { b.style.transform = ""; }); blk.classList.remove("dragging"); A.dragging = false;
+    blks.forEach(b => { b.style.transform = ""; b.classList.remove("carried"); }); blk.classList.remove("dragging", "carrying"); A.dragging = false;
     if (to === from) return;
-    const tgt = to > from ? blks[to + 1] : blks[to], s = +blk.dataset.start, en = +blk.dataset.end;
-    let ix = [];
-    for (let i = s; i <= en; i++) ix.push(i);
-    if (A.qSelect && ix.some(i => A.qSel.has(i))) ix = Array.from(new Set(Array.from(A.qSel).concat(ix))).sort((a, b) => a - b); // a selected row carries the whole selection
+    const tgt = to > from ? blks[to + 1] : blks[to];
     list.insertBefore(blk, tgt || null); // at once; the server's answer redraws it
     qDo("move", { indexes: ix, to: tgt ? { before: +tgt.dataset.start } : "end" });
   };
   document.addEventListener("pointermove", move); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
 });
+/* Rows that scroll sideways (shelves, an artist's photos, genre chips) swipe on a touch screen; with a mouse there was
+   no way along them (a tester on a desktop, issue #8). Each gets a round arrow at an end with more beyond it: shown
+   only where a mouse is (CSS), kept right as the row scrolls and as pages draw (one watcher on the page). */
+const HS = ".shelf, .photos, .chips";
+function hsState(sc) {
+  const w = sc.parentNode; if (!w || !w.classList || !w.classList.contains("hs-wrap")) return;
+  w.classList.toggle("can-l", sc.scrollLeft > 4);
+  w.classList.toggle("can-r", sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 4);
+}
+function hsSweep() {
+  A.hsT = 0;
+  document.querySelectorAll("#main " + HS.split(", ").join(", #main ")).forEach(sc => {
+    if (!sc.parentNode.classList.contains("hs-wrap")) {
+      const w = document.createElement("div"); w.className = "hs-wrap";
+      sc.parentNode.insertBefore(w, sc); w.appendChild(sc);
+      w.insertAdjacentHTML("beforeend", `<button class="hs-go l" data-act="hsGo" data-v="-1" aria-label="${T("Back")}">${icon("chev")}</button><button class="hs-go r" data-act="hsGo" data-v="1" aria-label="${T("More")}">${icon("chev")}</button>`);
+    }
+    hsState(sc);
+  });
+}
+if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches) {
+  new MutationObserver(() => { if (!A.hsT) A.hsT = requestAnimationFrame(hsSweep); }).observe($("#main"), { childList: true, subtree: true });
+  document.addEventListener("scroll", e => { const t = e.target; if (t && t.matches && t.matches(HS)) hsState(t); }, true);
+  window.addEventListener("resize", () => { if (!A.hsT) A.hsT = requestAnimationFrame(hsSweep); });
+}
+ACT.hsGo = (v, t) => { const sc = t.closest(".hs-wrap").querySelector(HS); if (sc) sc.scrollBy({ left: +v * sc.clientWidth * 0.8, behavior: "smooth" }); };
 // a format in words: DSD by its rate (DSD64 is 64 × 44.1 kHz), lossless by bits and rate, the rest by bitrate
 const LOSSLESS_TYPES = ["flc", "wav", "aif", "alc", "wvp", "ape", "pcm"], DSD_TYPES = ["dsf", "dff", "dsd"];
 /* ───────────────────────── the sound of an album ─────────────────────────
