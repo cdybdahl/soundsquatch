@@ -37,7 +37,7 @@ except ImportError:
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 MA = False  # Music Assistant is the music server (from its settings)
 SPOKEN = False  # the house has podcasts or audiobooks (Music Assistant's): their tab, and a podcast's page from it
-TABS = ["#/", "#/albums", "#/vinyl", "#/artists", "#/genres", "#/playlists", "#/stations", "#/history", "#/settings", "#/search", "#/found", "#/missing", "#/removed", "#/fixes", "#/lyrion", "#/spoken"]
+TABS = ["#/", "#/albums", "#/vinyl", "#/artists", "#/genres", "#/playlists", "#/stations", "#/history", "#/settings", "#/search", "#/found", "#/missing", "#/removed", "#/fixes", "#/lyrion", "#/spoken", "#/queue"]
 KINDS = ["discover", "albums", "album", "away", "artist", "artists", "genres", "genre", "label", "person", "show", "record", "vinyl",
          "playlists", "playlist", "history", "settings", "search", "found", "missing", "removed", "fixes", "lms", "lyrion", "spoken", "podcast"]
 FAILING = re.compile(r"Couldn't reach|Couldn't load|presses jammed|didn't answer|isn't answering|went wrong|knocked twice", re.I)

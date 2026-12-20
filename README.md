@@ -21,7 +21,10 @@ through, and keeps a profile of every artist on the shelves.
 - **The Internet Archive**, through the ArchiveLMA Lyrion plugin: favourites on
   the shelves, each artist's shows, a show page with its setlist and recording notes.
 - **Playing**: rooms (join, leave, move the music, each room's own volume in a group), Now Playing with synced lyrics
-  (LRCLIB) and credits, queue reordering, playlists, and **Squatchmix**, Soundsquatch's own radio: stations and
+  (LRCLIB) and credits, playlists, the **queue as albums** (each album a block you can drag, move next or to the end,
+  keep, swap for a better copy or take out whole; gather an album's scattered songs, sort the albums, remove duplicates,
+  drop what the radio added, search the queue, send it to another room, and put back whatever you took out), **Squatchblock**
+  (artists and songs the radio and stations never play), and **Squatchmix**, Soundsquatch's own radio: stations and
   any room's radio carry on with artists like the ones you start from, from your library and beyond it, each song
   saying why it came. It plays in a room only once you turn the radio on there in Soundsquatch; a room with Lyrion's
   own Don't Stop the Music keeps it.

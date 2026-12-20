@@ -1,0 +1,466 @@
+"""The queue as albums: what each room will play, kept in album blocks, with the tools to manage it.
+
+A queue is a list of songs, but people think in albums: a run of consecutive songs of one album is one block (a song of
+no album, a block of one). Everything here works on blocks or on songs inside them: move an album next or to the end,
+take it out whole, gather an album's scattered songs, sort albums (by artist, year, title, length), remove duplicates (the
+same song under another edition counts), drop what the radio added, keep songs through all of that, swap an album for the
+better copy the house has of it, copy or swap a queue between rooms. Every change that takes songs out or reorders them
+first saves the queue as it was (put back with undo).
+
+Lyrion is the queue: nothing is kept but those saved queues and the songs kept (kv). Pure logic over a Ctx of the server's
+own functions, so tests/test_queue_manager.py runs it against a fake Lyrion.
+
+State: state(ctx, player) -> {"cur", "time", "dur", "mode", "shuffle", "repeat", "total", "blocks": [...], "undo": [...]}.
+Changes: do(ctx, req) -> state, or {"error": ...}. req["what"]: remove, remove_artist, move, sort, gather, dedupe,
+drop_radio, keep, swap, clear, undo, add_url, to_playlist, copy_to, swap_with."""
+import random
+import re
+import threading
+import time
+
+import match
+
+LOCK = threading.Lock()
+TAGS = "aAlKcdjJNtyeui"  # artist, album artist, album, artwork, cover, duration, track art, remote title, track no., year, album id, url, disc
+KEEPS, UNDO = "queue-keeps", "queue-undo"
+UNDO_KEEP, UNDO_HOURS = 8, 24
+URL_OK = re.compile(r"^https?://\S{3,2000}$")
+SORTS = ("artist", "year", "title", "length", "random", "reverse")
+
+
+class Ctx:
+    """What the server lends: rpc(player, *cmd), kv_get(k, default), kv_set(k, v), albums() (the library's, best copy a
+    title, each with its other versions), radio(player) (urls the radio added), why() ({url: its reason}), playlist_add(req)."""
+
+    def __init__(self, rpc, kv_get, kv_set, albums=lambda: [], radio=lambda p: set(), why=lambda: {}, playlist_add=None):
+        self.rpc, self.kv_get, self.kv_set, self.albums, self.radio, self.why, self.playlist_add = rpc, kv_get, kv_set, albums, radio, why, playlist_add
+
+
+# ───────────────────────── reading ─────────────────────────
+def idx(t):
+    return int(t.get("playlist index") or 0)
+
+
+def num(x, default=0):
+    try:
+        return int(float(x))
+    except (TypeError, ValueError):
+        return default
+
+
+def first_artist(s):
+    return re.split(r",\s+| & | feat\.? | with ", s or "")[0].strip()
+
+
+def loose_artist(t):
+    return match.loose(first_artist(t.get("albumartist") or t.get("artist") or ""))
+
+
+def song_key(t):
+    """The song itself, whichever edition: its artist and title with the edition and asides set aside."""
+    return (match.loose(first_artist(t.get("artist") or "")), match.title_word(match.bare(t.get("title") or "")))
+
+
+def block_key(t):
+    aid = str(t.get("album_id") or "")
+    if aid not in ("", "0"):
+        return "id:" + aid
+    alb = (t.get("album") or "").strip()
+    if not alb:
+        return "one:%d" % idx(t)  # a song of no album: a block of its own
+    return "n:" + match.copies(first_artist(t.get("albumartist") or t.get("artist") or ""), alb)
+
+
+def library_maps(ctx):
+    """version id → the library's best copy of that album; key → best copy (for songs queued from a service, which carry no id)."""
+    by_id, by_key = {}, {}
+    for e in ctx.albums():
+        by_id[e[0]] = e
+        for v in (e[10] if len(e) > 10 else []):
+            by_id[v[0]] = e
+        by_key[match.copies(e[2], e[1])] = e
+    return by_id, by_key
+
+
+def read(ctx, player):
+    st = ctx.rpc(player, "status", "0", "1000", "tags:" + TAGS)
+    loop = sorted(st.get("playlist_loop") or [], key=idx)
+    return st, loop
+
+
+def keeps(ctx, player):
+    return set((ctx.kv_get(KEEPS, {}) or {}).get(player) or [])
+
+
+def blocks_of(ctx, loop, cur, player, with_better=True):
+    radio, why, kept = ctx.radio(player), ctx.why(), keeps(ctx, player)
+    by_id, by_key = library_maps(ctx) if with_better else ({}, {})
+    out, last = [], None
+    for t in loop:
+        t = dict(t)
+        u = t.get("url") or ""
+        t["_src"] = "radio" if u in radio else "you"
+        if why.get(u):
+            t["_why"] = why[u]
+        t["_keep"] = u in kept
+        t["_state"] = "played" if idx(t) < cur else "now" if idx(t) == cur else "next"
+        k = block_key(t)
+        if not out or out[-1]["key"] != k or last is None:
+            out.append({"key": k, "rows": []})
+        out[-1]["rows"].append(t)
+        last = t
+    for b in out:
+        rows = b["rows"]
+        names = {loose_artist(r) for r in rows}
+        b["album"] = rows[0].get("album") or ""
+        b["artist"] = (next((r["albumartist"] for r in rows if r.get("albumartist")), "") or min((r.get("artist") or "" for r in rows), key=len)) if len(names) == 1 else "Various Artists"
+        b["year"] = max((num(r.get("year")) for r in rows), default=0)
+        b["art"] = rows[0]
+        b["start"], b["end"], b["n"] = idx(rows[0]), idx(rows[-1]), len(rows)
+        b["dur"] = round(sum(float(r.get("duration") or 0) for r in rows))
+        b["keep"] = all(r["_keep"] for r in rows)
+        b["radio"] = sum(1 for r in rows if r["_src"] == "radio")
+        b["state"] = "played" if b["end"] < cur else "now" if b["start"] <= cur <= b["end"] else "next"
+        b["lib"], b["better"] = 0, None
+        if with_better and b["album"]:
+            aid = num(rows[0].get("album_id"))
+            e = by_id.get(aid) if aid else by_key.get(match.copies(rows[0].get("albumartist") or rows[0].get("artist") or "", b["album"]))
+            if e:
+                b["lib"] = e[0]
+                local_now = bool(aid)
+                if (aid and aid != e[0]) or (not aid and len(e) > 9 and e[9] == "local" and not local_now):
+                    b["better"] = {"id": e[0], "words": e[6] if len(e) > 6 else "", "source": e[9] if len(e) > 9 else "local"}
+    return out
+
+
+def state(ctx, player):
+    st, loop = read(ctx, player)
+    cur = num(st.get("playlist_cur_index"))
+    return {"player": player, "cur": cur, "mode": st.get("mode") or "stop", "time": float(st.get("time") or 0), "dur": float(st.get("duration") or 0),
+            "shuffle": num(st.get("playlist shuffle")), "repeat": num(st.get("playlist repeat")), "total": len(loop),
+            "blocks": blocks_of(ctx, loop, cur, player), "undo": undo_list(ctx, player), "at": time.time()}
+
+
+# ───────────────────────── saved queues (undo) ─────────────────────────
+def undo_list(ctx, player):
+    now = time.time()
+    return [{"id": s["id"], "kind": s.get("kind", ""), "n": s.get("n", 0), "albums": s.get("albums", 0), "at": s["at"], "count": len(s["urls"])} for s in reversed((ctx.kv_get(UNDO, {}) or {}).get(player) or []) if now - s["at"] < UNDO_HOURS * 3600]
+
+
+def snapshot(ctx, player, kind, n=0, albums=0, st=None, loop=None):
+    if st is None:
+        st, loop = read(ctx, player)
+    urls = [t.get("url") for t in loop]
+    if not urls or not all(urls):
+        return None
+    snaps = ctx.kv_get(UNDO, {}) or {}
+    now = time.time()
+    mine = [s for s in (snaps.get(player) or []) if now - s["at"] < UNDO_HOURS * 3600]
+    snap = {"id": "%d" % (now * 1000), "at": now, "kind": kind, "n": n, "albums": albums, "cur": num(st.get("playlist_cur_index")), "time": float(st.get("time") or 0),
+            "mode": st.get("mode") or "stop", "urls": urls}
+    snaps[player] = (mine + [snap])[-UNDO_KEEP:]
+    ctx.kv_set(UNDO, snaps)
+    return snap["id"]
+
+
+def restore(ctx, player, sid):
+    snaps = (ctx.kv_get(UNDO, {}) or {}).get(player) or []
+    snap = next((s for s in snaps if s["id"] == sid), None)
+    if not snap:
+        return {"error": "gone"}
+    st, loop = read(ctx, player)
+    cur = num(st.get("playlist_cur_index"))
+    live_now = next((t.get("url") for t in loop if idx(t) == cur), None)
+    urls, scur = snap["urls"], snap["cur"]
+    if live_now and live_now == urls[scur]:  # the song playing is still the one: what follows it is put back, the song plays on
+        for t in sorted(loop, key=lambda t: -idx(t)):
+            if idx(t) > cur:
+                ctx.rpc(player, "playlist", "delete", str(idx(t)))
+        for u in urls[scur + 1:]:
+            ctx.rpc(player, "playlist", "add", u)
+    else:  # the queue as it was, the song at the place it had reached
+        ctx.rpc(player, "playlist", "clear")
+        for u in urls:
+            ctx.rpc(player, "playlist", "add", u)
+        if snap["mode"] == "play" or snap["time"] > 1:
+            ctx.rpc(player, "playlist", "index", str(scur))
+            if snap["time"] > 3:
+                ctx.rpc(player, "time", str(int(snap["time"])))
+            if snap["mode"] != "play":
+                ctx.rpc(player, "pause", "1")
+    return {"ok": True}
+
+
+# ───────────────────────── reordering ─────────────────────────
+def apply_order(ctx, player, order):
+    """order: the old indexes in the order they should now stand (all of them). As few moves as it takes."""
+    work = list(range(len(order)))
+    for t, want in enumerate(order):
+        if work[t] != want:
+            s = work.index(want, t)
+            ctx.rpc(player, "playlist", "move", str(s), str(t))
+            work.insert(t, work.pop(s))
+
+
+def place(n, cur, movers, to):
+    """The full order (old indexes) with movers (in their own order) placed: 'next' (after the playing song), 'end', or
+    {'before': index} (before that song, which stays where it is)."""
+    movers = [i for i in sorted(set(movers)) if i != cur and 0 <= i < n]
+    rest = [i for i in range(n) if i not in set(movers)]
+    if to == "end":
+        pos = len(rest)
+    elif isinstance(to, dict) and "before" in to:
+        b = num(to["before"], -1)
+        while b in movers:
+            b += 1
+        pos = rest.index(b) if b in rest else len(rest)
+    else:  # next
+        pos = rest.index(cur) + 1 if cur in rest else 0
+    return rest[:pos] + movers + rest[pos:]
+
+
+def units(loop, cur):
+    """The upcoming songs (after the playing one) as blocks: [[old indexes]], the album playing leading as one that holds its place."""
+    out, last = [], None
+    for t in loop:
+        if idx(t) <= cur:
+            continue
+        k = block_key(t)
+        if not out or last != k:
+            out.append([])
+        out[-1].append(idx(t))
+        last = k
+    return out
+
+
+def track_order(t):
+    return (num(t.get("disc")) or 1, num(t.get("tracknum")) or 9999, idx(t))
+
+
+def sort_key(by, t, rows):
+    """A block's place under one of the sorts: by its first song's artist, the album's year, its title, or its length."""
+    r = rows[0]
+    art = match.loose(re.sub(r"^the ", "", first_artist(r.get("albumartist") or r.get("artist") or "").lower()))
+    if by == "year":
+        return (max([num(x.get("year")) for x in rows] or [0]) or 9999, art, (r.get("album") or "").lower())
+    if by == "title":
+        return ((r.get("album") or r.get("title") or "").lower(), art)
+    if by == "length":
+        return (sum(float(x.get("duration") or 0) for x in rows), art)
+    return (art, max([num(x.get("year")) for x in rows] or [0]) or 9999, (r.get("album") or "").lower())
+
+
+# ───────────────────────── the changes ─────────────────────────
+def delete_all(ctx, player, indexes):
+    for i in sorted(set(indexes), reverse=True):
+        ctx.rpc(player, "playlist", "delete", str(i))
+
+
+def do(ctx, req):
+    player, what = req.get("player") or "", req.get("what") or ""
+    with LOCK:
+        try:
+            out = run(ctx, player, what, req)
+        except Exception as e:  # Lyrion not answering, or refusing: said, the queue as far as it got
+            out = {"error": "%s: %s" % (type(e).__name__, e)}
+    if out.get("error"):
+        return out
+    out.update(state=state(ctx, player))
+    return out
+
+
+def run(ctx, player, what, req):
+    if what == "undo":
+        r = restore(ctx, player, str(req.get("id") or ""))
+        return r
+    st, loop = read(ctx, player)
+    cur = num(st.get("playlist_cur_index"))
+    n = len(loop)
+    by_i = {idx(t): t for t in loop}
+    blocks = blocks_of(ctx, loop, cur, player, with_better=what == "swap")
+    kept = keeps(ctx, player)
+    pinned = {idx(t) for t in loop if t.get("url") in kept}
+    wanted = sorted({num(i, -1) for i in (req.get("indexes") or []) if 0 <= num(i, -1) < n})
+    made = None  # (label, songs changed)
+
+    def snap(kind, n_=0, albums=0):
+        return snapshot(ctx, player, kind, n_, albums, st, loop)
+
+    def albums_in(ixs):
+        return len({block_key(by_i[i]) for i in ixs if i in by_i})
+
+    if what == "remove":
+        if not wanted:
+            return {"error": "nothing chosen"}
+        sid = snap("remove", len(wanted), albums_in(wanted))
+        delete_all(ctx, player, wanted)
+        return {"ok": True, "undo": sid, "n": len(wanted), "albums": albums_in(wanted)}
+    if what == "remove_artist":
+        who = match.loose(first_artist(req.get("artist") or ""))
+        gone = [idx(t) for t in loop if idx(t) > cur and idx(t) not in pinned and who in (loose_artist(t), match.loose(first_artist(t.get("artist") or "")))]
+        if not gone:
+            return {"error": "none of theirs to come"}
+        sid = snap("remove_artist", len(gone))
+        delete_all(ctx, player, gone)
+        return {"ok": True, "undo": sid, "n": len(gone)}
+    if what == "clear":
+        sid = snap("clear", n, len({b["key"] for b in blocks}))
+        ctx.rpc(player, "playlist", "clear")
+        return {"ok": True, "undo": sid, "n": n}
+    if what == "move":
+        movers = [i for i in wanted if i != cur]
+        if not movers:
+            return {"error": "nothing to move"}
+        to = req.get("to")
+        order = place(n, cur, movers, to if to in ("next", "end") or isinstance(to, dict) else "next")
+        if order == list(range(n)):
+            return {"ok": True}
+        sid = snap("move", len(movers), albums_in(movers))
+        apply_order(ctx, player, order)
+        return {"ok": True, "undo": sid, "n": len(movers), "albums": albums_in(movers)}
+    if what in ("sort", "gather"):
+        us = units(loop, cur)
+        if len(us) < 2 and what == "sort":
+            return {"error": "nothing to sort"}
+        if what == "gather":
+            order_in = req.get("album_order", True)
+            seen, groups = {}, []
+            if cur in by_i and not block_key(by_i[cur]).startswith("one:"):  # the album playing: its songs still to come come first
+                seen[block_key(by_i[cur])] = []
+                groups.append(seen[block_key(by_i[cur])])
+            for u in us:
+                k = block_key(by_i[u[0]])
+                if k.startswith("one:"):
+                    groups.append(list(u))
+                elif k in seen:
+                    seen[k].extend(u)
+                else:
+                    seen[k] = list(u)
+                    groups.append(seen[k])
+            if order_in:
+                for g in groups:
+                    if len(g) > 1 and not block_key(by_i[g[0]]).startswith("one:"):
+                        pins = [i for i in g if i in pinned]
+                        if not pins:
+                            g.sort(key=lambda i: track_order(by_i[i]))
+            new_units = [g for g in groups if g]
+        else:
+            by = req.get("by") if req.get("by") in SORTS else "artist"
+            lead = us[0] if us and cur in by_i and block_key(by_i[us[0][0]]) == block_key(by_i[cur]) else None
+            body = us[1:] if lead else us
+            fixed = [any(i in pinned for i in u) for u in body]
+            free = [u for u, f in zip(body, fixed) if not f]  # a block with a kept song holds its place
+            if by == "reverse":
+                free.reverse()
+            elif by == "random":
+                random.shuffle(free)
+            else:
+                free.sort(key=lambda u: sort_key(by, by_i[u[0]], [by_i[i] for i in u]))
+            order_units = free
+            it = iter(order_units)
+            placed = [u if f else next(it) for u, f in zip(body, fixed)]
+            new_units = ([lead] if lead else []) + placed
+        order = list(range(cur + 1)) + [i for u in new_units for i in u]
+        if sorted(order) != list(range(n)):
+            return {"error": "couldn't sort that"}
+        if order == list(range(n)):
+            return {"ok": True, "same": True}
+        sid = snap("gather" if what == "gather" else "sort")
+        apply_order(ctx, player, order)
+        return {"ok": True, "undo": sid}
+    if what == "dedupe":
+        seen, gone = {song_key(by_i[cur])} if cur in by_i else set(), []
+        for t in loop:
+            if idx(t) <= cur:
+                continue
+            k = song_key(t)
+            if k in seen and idx(t) not in pinned:
+                gone.append(idx(t))
+            seen.add(k)
+        if not gone:
+            return {"ok": True, "n": 0}
+        sid = snap("dedupe", len(gone))
+        delete_all(ctx, player, gone)
+        return {"ok": True, "undo": sid, "n": len(gone)}
+    if what == "drop_radio":
+        radio = ctx.radio(player)
+        gone = [idx(t) for t in loop if idx(t) > cur and (t.get("url") in radio) and idx(t) not in pinned]
+        if not gone:
+            return {"ok": True, "n": 0}
+        sid = snap("drop_radio", len(gone))
+        delete_all(ctx, player, gone)
+        return {"ok": True, "undo": sid, "n": len(gone)}
+    if what == "keep":
+        allk = ctx.kv_get(KEEPS, {}) or {}
+        urls = {by_i[i].get("url") for i in wanted if by_i[i].get("url")}
+        mine = set(allk.get(player) or [])
+        mine = (mine | urls) if req.get("on") else (mine - urls)
+        mine &= {t.get("url") for t in loop}  # only what is in the queue: the list never grows past it
+        allk[player] = sorted(mine)
+        ctx.kv_set(KEEPS, allk)
+        return {"ok": True}
+    if what == "swap":
+        done, rows = 0, [t for t in loop if idx(t) in set(wanted)]
+        if not rows:
+            return {"error": "nothing chosen"}
+        sid = snap("swap")
+        groups = {}
+        for b in blocks:
+            if b["better"]:
+                for r in b["rows"]:
+                    groups[idx(r)] = b["better"]["id"]
+        cache = {}
+        for i in sorted((i for i in wanted if i in groups and i != cur), reverse=True):
+            aid = groups[i]
+            if aid not in cache:
+                cache[aid] = ctx.rpc("", "titles", "0", "300", "album_id:%d" % aid, "sort:tracknum", "tags:uat").get("titles_loop") or []
+            t = by_i[i]
+            want = match.title_word(match.bare(t.get("title") or ""))
+            hit = next((x for x in cache[aid] if match.title_word(match.bare(x.get("title") or "")) == want), None)
+            if not hit or not hit.get("url"):
+                continue
+            ctx.rpc(player, "playlist", "add", hit["url"])
+            ctx.rpc(player, "playlist", "move", str(len(loop)), str(i + 1))  # the one just added, at the end, to just after the old
+            ctx.rpc(player, "playlist", "delete", str(i))
+            done += 1
+        return {"ok": True, "undo": sid, "n": done}
+    if what == "add_url":
+        u = (req.get("url") or "").strip()
+        if not URL_OK.match(u):
+            return {"error": "that isn't a web address"}
+        how = req.get("how") if req.get("how") in ("play", "next", "end") else "end"
+        ctx.rpc(player, "playlist", {"play": "play", "next": "insert", "end": "add"}[how], u)
+        return {"ok": True}
+    if what == "to_playlist":
+        urls = [by_i[i].get("url") for i in wanted if by_i[i].get("url")]
+        if not urls or not ctx.playlist_add:
+            return {"error": "nothing chosen"}
+        r = ctx.playlist_add({"urls": urls, "playlist_id": req.get("playlist_id"), "name": req.get("name")})
+        return r if r.get("error") else {"ok": True, "n": r.get("added", len(urls))}
+    if what in ("copy_to", "swap_with"):
+        other = req.get("to") or ""
+        if not other or other == player:
+            return {"error": "pick another room"}
+        ost, oloop = read(ctx, other)
+        sid, osid = snap(what), snapshot(ctx, other, "from_room", len(oloop), 0, ost, oloop)
+        mine = {"urls": [t.get("url") for t in loop], "cur": cur, "time": float(st.get("time") or 0), "mode": st.get("mode") or "stop"}
+        theirs = {"urls": [t.get("url") for t in oloop], "cur": num(ost.get("playlist_cur_index")), "time": float(ost.get("time") or 0), "mode": ost.get("mode") or "stop"}
+        put(ctx, other, mine)
+        if what == "swap_with":
+            put(ctx, player, theirs)
+        return {"ok": True, "undo": sid}
+    return {"error": "unknown: %s" % what}
+
+
+def put(ctx, player, q):
+    """A queue set into a room: its songs, the song it had reached, and where in it (paused if it wasn't playing)."""
+    ctx.rpc(player, "playlist", "clear")
+    for u in q["urls"]:
+        if u:
+            ctx.rpc(player, "playlist", "add", u)
+    if q["urls"]:
+        ctx.rpc(player, "playlist", "index", str(q["cur"]))
+        if q["time"] > 3:
+            ctx.rpc(player, "time", str(int(q["time"])))
+        if q["mode"] != "play":
+            ctx.rpc(player, "pause", "1")

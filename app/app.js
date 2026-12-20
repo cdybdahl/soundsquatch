@@ -1512,7 +1512,7 @@ VIEWS.mag = function (el, name) {
       <nav class="mag-tabs">${[["story", T("The story"), ""], ["records", T("The records"), studioCount], ["live", "Live", liveCount]].filter(t => t[0] !== "live" || t[2]).map(t =>
         `<button class="${t[0] === tab ? "on" : ""}" data-act="magTab" data-v="${t[0]}">${t[1]}${t[2] ? ` <span>${t[2]}</span>` : ""}</button>`).join("")}
         <div class="mag-actbar">${mine.length ? `<button data-act="shuffleArtist" data-v="${esc(name)}">${icon("play")} ${T("Spin a record")}</button><button data-act="artistRadio" data-v="${esc(name)}">${icon("radio")} ${T("Their radio")}</button>` : `<button data-act="spinBest" data-v="${esc(realName)}">${icon("play")} ${T("Their best-known song")}</button>`}
-          ${on("features", "stations") ? `<button class="seed-btn ${isSeed(realName) ? "on" : ""}" data-act="seedSheet" data-v="${esc(realName)}">${icon("radio_plus")} ${T("Add to a station")}</button>` : ""}<button data-act="banMenu" data-v="${ctxAttr({ k: "artist", artist: realName })}">${icon("ban")} ${T("Ban")}</button>
+          ${on("features", "stations") ? `<button class="seed-btn ${isSeed(realName) ? "on" : ""}" data-act="seedSheet" data-v="${esc(realName)}">${icon("radio_plus")} ${T("Add to a station")}</button>` : ""}<button data-act="banMenu" data-v="${ctxAttr({ k: "artist", artist: realName })}">${icon("ban")} ${T("Squatchblock")}</button>
           ${p.hero ? "" : `<button data-act="artistPic">${icon("person")} ${T("Choose a picture")}</button>`}</div></nav>
       <div class="mag-page" data-tab="story" ${tab === "story" || (tab === "live" && !liveCount) ? "" : "hidden"}>
       ${p.hero ? `<figure class="mag-fig"><button class="pic-edit" data-act="artistPic" aria-label="${T("Change their picture")}">${icon("edit")}</button><img src="${esc(pic(p.hero, 1600))}" data-focus="${esc(p.hero)}" alt=""><figcaption>${esc(realName)}${mb.area ? ", " + T("of {place}", { place: esc(mb.area) }) : ""}${mb.begin ? ", " + (mb.end ? `${mb.begin}–${mb.end}` : T("{year} to the present", { year: mb.begin })) : ""}.</figcaption></figure>` : ""}
@@ -2205,8 +2205,8 @@ const AP_OUTSIDE = [[0, T("None")], [20, T("A few")], [35, T("Some")], [60, T("L
 function apSettings(c) {
   const a = c.autoplay || {};
   const sw = toggle("apToggle", "enabled", a.enabled !== false, "Squatchmix", a.enabled !== false ? T("Soundsquatch's own radio, for stations and the rooms you turn it on in") : T("Off: stations and rooms' radio use Lyrion's Don't Stop the Music"));
-  if (a.enabled === false) return section(T("For every device in the house"), "Squatchmix", `<p class="plan-note">${T("What plays when a station reaches beyond your library, or a room's queue runs out with its radio on: artists like the seeds, from your library and beyond it. Banned music never plays.")}</p>${sw}`);
-  return section(T("For every device in the house"), "Squatchmix", `<p class="plan-note">${T("What plays when a station reaches beyond your library, or a room's queue runs out with its radio on: artists like the seeds, from your library and beyond it. Banned music never plays.")}</p>
+  if (a.enabled === false) return section(T("For every device in the house"), "Squatchmix", `<p class="plan-note">${T("What plays when a station reaches beyond your library, or a room's queue runs out with its radio on: artists like the seeds, from your library and beyond it. Music on Squatchblock never plays.")}</p>${sw}`);
+  return section(T("For every device in the house"), "Squatchmix", `<p class="plan-note">${T("What plays when a station reaches beyond your library, or a room's queue runs out with its radio on: artists like the seeds, from your library and beyond it. Music on Squatchblock never plays.")}</p>
     ${sw}
     <div class="kicker ban-h">${T("Rooms")}</div><div id="set-aprooms"><p class="dim">${T("Asking the rooms&hellip;")}</p></div>
     <div class="kicker ban-h">${T("How it picks")}</div>
@@ -2245,7 +2245,7 @@ function drawLeans(el) {
     A.apWhy = r.why || {};
     const row = l => `<span class="ban"><span>${icon(l.way === "less" ? "down" : "up")} ${esc(l.label)}</span><button data-act="leanUndo" data-kind="${l.kind}" data-artist="${esc(l.label)}" data-v="${esc(l.key)}" aria-label="${T("As before")}">${icon("close")}</button></span>`;
     const less = (r.leans || []).filter(l => l.way === "less"), more = (r.leans || []).filter(l => l.way === "more");
-    box.innerHTML = `<div class="kicker ban-h">${T("Less often")} <span class="count-inline">${less.length}</span></div>${less.length ? `<div class="bans">${less.map(row).join("")}</div>` : `<p class="dim">${T("None yet: from Now Playing, a song's menu or an artist's Ban.")}</p>`}
+    box.innerHTML = `<div class="kicker ban-h">${T("Less often")} <span class="count-inline">${less.length}</span></div>${less.length ? `<div class="bans">${less.map(row).join("")}</div>` : `<p class="dim">${T("None yet: from Now Playing, a song's menu or an artist's Squatchblock.")}</p>`}
       ${more.length ? `<div class="kicker ban-h">${T("More often")} <span class="count-inline">${more.length}</span></div><div class="bans">${more.map(row).join("")}</div>` : ""}`;
   }).catch(() => {});
 }
@@ -2267,15 +2267,15 @@ function stationPreview(k, over, tries) {
   api("/api/autoplay/preview", { key: k, opts: over, n: 14 }).then(r => {
     const box = $("#sheet [data-preview]"); if (!box || box.dataset.preview !== k) return;
     if (r.error) { box.innerHTML = head + `<p class="dim">${esc(r.error)}</p></div>`; return; }
-    const art = x => `<span class="ap-art"><a href="${artistHref(x.name)}" data-act="closeSheet"><b>${esc(x.name)}</b></a><em>${x.why.length ? T("like {who}", { who: esc(x.why.slice(0, 2).join(T(" and "))) }) + (x.agree > 2 ? T(" and {n} more", { n: x.agree - 2 }) : "") : ""}</em><button class="pill" data-act="artistBan" data-v="${esc(x.name)}" aria-label="${T("Ban, less often, more often")}">${icon("more")}</button></span>`;
+    const art = x => `<span class="ap-art"><a href="${artistHref(x.name)}" data-act="closeSheet"><b>${esc(x.name)}</b></a><em>${x.why.length ? T("like {who}", { who: esc(x.why.slice(0, 2).join(T(" and "))) }) + (x.agree > 2 ? T(" and {n} more", { n: x.agree - 2 }) : "") : ""}</em><button class="pill" data-act="artistBan" data-v="${esc(x.name)}" aria-label="${T("Squatchblock, less often, more often")}">${icon("more")}</button></span>`;
     const beyond = r.artists.filter(x => !x.mine && !x.seed).slice(0, 14), mine = r.artists.filter(x => x.mine && !x.seed).slice(0, 10);
     box.innerHTML = head + `${r.pending ? `<p class="plan-note">${T("Still fetching likenesses for {n} of its seeds: this fills in over the next minute.", { n: r.pending })}</p>` : ""}
       ${a.outside ? `<div class="kicker ban-h">${T("New to you")}</div><div class="ap-arts">${beyond.map(art).join("") || `<p class="dim">${T("None yet.")}</p>`}</div>
         ${(r.left || []).length ? `<p class="plan-note">${T("Left out, as famous ones you've passed on: {who}.", { who: r.left.map(x => esc(x.name) + (x.heard ? " (" + nn(x.heard, "play") + ")" : "")).join(", ") })}</p>` : ""}` : ""}
       <div class="kicker ban-h">${T("From your library")}</div><div class="ap-arts">${mine.map(art).join("") || `<p class="dim">${T("None yet.")}</p>`}</div>
       <div class="kicker ban-h">${T("Songs it might pick")}</div><div class="ap-songs">${r.songs.map(x => { const d = ` data-artist="${esc(splitArtist(x.artist))}" data-title="${esc(x.title)}"`;
-        return `<div class="ap-song"><div class="ap-song-top"><span><b>${esc(x.title)}</b><em>${esc(x.artist)}${x.outside ? ` &middot; <span class="ap-new">${T("new to you")}</span>` : ""}</em><i>${esc(x.why)}</i></span><button class="pill ap-song-more" data-act="apSongOpen" aria-label="${T("Ban, less often")}">${icon("more")}</button></div>
-        <div class="ap-song-acts" hidden><button class="pill" data-act="apSongDo" data-v="less"${d}>${T("Less often")}</button><button class="pill" data-act="apSongDo" data-v="track"${d}>${T("Ban this track")}</button><button class="pill" data-act="apSongDo" data-v="artist"${d}>${esc(T("Ban {who}", { who: splitArtist(x.artist) }))}</button></div></div>`; }).join("") || `<p class="dim">${T("Nothing yet.")}</p>`}</div>
+        return `<div class="ap-song"><div class="ap-song-top"><span><b>${esc(x.title)}</b><em>${esc(x.artist)}${x.outside ? ` &middot; <span class="ap-new">${T("new to you")}</span>` : ""}</em><i>${esc(x.why)}</i></span><button class="pill ap-song-more" data-act="apSongOpen" aria-label="${T("Squatchblock, less often")}">${icon("more")}</button></div>
+        <div class="ap-song-acts" hidden><button class="pill" data-act="apSongDo" data-v="less"${d}>${T("Less often")}</button><button class="pill" data-act="apSongDo" data-v="track"${d}>${T("Squatchblock this track")}</button><button class="pill" data-act="apSongDo" data-v="artist"${d}>${esc(T("Squatchblock {who}", { who: splitArtist(x.artist) }))}</button></div></div>`; }).join("") || `<p class="dim">${T("Nothing yet.")}</p>`}</div>
       <div class="acts col"><button class="btn" data-act="stationGo" data-v="${esc(k)}">${icon("radio")} ${T("Spin it in {room}", { room: esc(roomName(A.room)) })}</button><button class="btn ghost" data-act="apAgain" data-v="${esc(k)}">${T("Another look")}</button><button class="btn ghost" data-act="stationSheet" data-v="${esc(k)}">${T("Back to the station")}</button></div></div>`;
     box.apOver = over;
     if (r.pending && (tries || 0) < 6) setTimeout(() => { const b = $("#sheet [data-preview]"); if (b && b.dataset.preview === k) stationPreview(k, over, (tries || 0) + 1); }, 10000);
@@ -3037,7 +3037,7 @@ function scrobbleRow(c) {
     <div class="acts"><button class="btn" data-act="scrobbleSave">${T("Save and send")}</button></div></div>`;
 }
 // Settings in four tabs, the one last used kept on each device; a new version is announced above them all
-const SET_TABS = [["device", T("This device")], ["discover", T("Discover")], ["autoplay", "Squatchmix"], ["house", T("House")], ["lyrion", T("Lyrion")], ["ma", T("Music Assistant")], ["help", T("Help")]];
+const SET_TABS = [["device", T("This device")], ["discover", T("Discover")], ["autoplay", "Squatchmix"], ["squatchblock", "Squatchblock"], ["house", T("House")], ["lyrion", T("Lyrion")], ["ma", T("Music Assistant")], ["help", T("Help")]];
 const setTabShown = t => t === "lyrion" ? !isMA() : t === "ma" ? isMA() : t === "autoplay" ? !isMA() : true; // the music server's own tab: whichever it is
 // Lyrion's own settings pages in a frame as tall as the page in it, so the whole page scrolls as one: they come through
 // Soundsquatch's address (Handler.lyrion_web), so their height can be read, and kept as they change
@@ -3091,9 +3091,9 @@ function drawSettings(el) {
         return `<div class="set-row"><span><b>${esc(roomName(p.playerid))}</b><em>${r.name ? esc(p.name) + " in " + SERVER() : T("as {server} names it", { server: SERVER() })}${r.fixed ? T(" &middot; volume set on the device") : ""}</em></span><button class="pill" data-act="roomEdit" data-v="${p.playerid}">${T("Change")}</button></div>`; }).join("") || `<p class="dim">${T("No players are connected to Lyrion.")}</p>`))}
     ${inTab("discover", section(T("For every device in the house"), T("Discover"), discList(c)))}
     ${!isMA() ? inTab("autoplay", apSettings(c)) : ""}
-    ${inTab("house", `<div id="set-bans"></div>`)}
+    ${inTab("squatchblock", `<div id="set-bans"></div>`)}
     ${inTab("house", `<div id="set-suspects"></div><div id="set-misfiled"></div>`)}
-    ${inTab("help", section(T("For every device in the house"), T("Backups"), `<p class="plan-note">${T("Each night Soundsquatch keeps a copy of what it can't fetch again (ratings, stations, the ban list, removals and settings); the last two weeks of them stay on the server.")}</p>
+    ${inTab("help", section(T("For every device in the house"), T("Backups"), `<p class="plan-note">${T("Each night Soundsquatch keeps a copy of what it can't fetch again (ratings, stations, the Squatchblock list, removals and settings); the last two weeks of them stay on the server.")}</p>
       <div class="set-row"><span><b>${T("Last copy")}</b><em id="bk-last">&hellip;</em></span><a class="pill" href="${R("/api/backup")}" download>${icon("share")}<span class="pl">${T("Download one now")}</span></a></div>
       <div class="set-row"><span><b>${T("Restore")}</b><em>${T("from a downloaded backup: it replaces what's here (removed albums are added to the list)")}</em></span><label class="pill bk-restore">${T("Choose a file")}<input type="file" accept=".json,application/json" hidden></label></div>`))}
     ${inTab("device", section(T("This device only"), T("This device"), `
@@ -3136,15 +3136,15 @@ function drawSettings(el) {
     ask({ kicker: T("Backups"), title: T("Restore from {file}?", { file: esc(f.name) }), note: T("What it holds replaces what is here now."), ok: T("Restore"), danger: true }).then(ok => { if (!ok) { file.value = ""; return; }
     const rd = new FileReader();
     rd.onload = () => { let data; try { data = JSON.parse(rd.result); } catch (e) { return toast(T("That isn't a Soundsquatch backup")); }
-      api("/api/import", data).then(r => { if (r.error) return toast(r.error); toast(`Restored: ${r.marks} marks, ${r.stations} stations, ${r.bans} bans`); loadMarks(); loadStations().catch(() => {}); VIEWS.settings(current.el); }).catch(() => toast(T("The server didn't take it"))); };
+      api("/api/import", data).then(r => { if (r.error) return toast(r.error); toast(`Restored: ${r.marks} marks, ${r.stations} stations, ${r.bans} blocked`); loadMarks(); loadStations().catch(() => {}); VIEWS.settings(current.el); }).catch(() => toast(T("The server didn't take it"))); };
     rd.readAsText(f); });
   });
   api("/api/bans").then(r => {
     const box = $("#set-bans", el); if (!box) return;
-    const row = b => `<span class="ban"><span>${icon("ban")} ${esc(b.label)}</span><button data-act="banLift" data-v="${esc(b.key)}" data-kind="${b.kind}" aria-label="${T("Unban")}">${icon("close")}</button></span>`;
+    const row = b => `<span class="ban"><span>${icon("ban")} ${esc(b.label)}</span><button data-act="banLift" data-v="${esc(b.key)}" data-kind="${b.kind}" aria-label="${T("Unblock")}">${icon("close")}</button></span>`;
     const arts = r.bans.filter(b => b.kind === "artist"), tracks = r.bans.filter(b => b.kind === "track");
-    box.outerHTML = section(T("For every device in the house"), `${T("Ban")} <span class="count-inline">${r.bans.length}</span>`,
-      `<p class="plan-note">${T("{Mix} and stations skip these; music you play yourself still plays in full. Ban from Now Playing or a track's menu; unban here.", { mix: MIX(), Mix: MIX(1) })}</p>
+    box.outerHTML = section(T("For every device in the house"), `${T("Squatchblock")} <span class="count-inline">${r.bans.length}</span>`,
+      `<p class="plan-note">${T("{Mix} and stations skip these; music you play yourself still plays in full. Squatchblock from Now Playing or a track's menu; unblock here.", { mix: MIX(), Mix: MIX(1) })}</p>
       ${arts.length ? `<div class="kicker ban-h">${T("Artists")}</div><div class="bans">${arts.map(row).join("")}</div>` : ""}${tracks.length ? `<div class="kicker ban-h">${T("Tracks")}</div><div class="bans">${tracks.map(row).join("")}</div>` : ""}`);
   }).catch(() => {});
   drawLeans(el); drawApRooms(el);
@@ -3621,7 +3621,7 @@ document.addEventListener("change", ev => {
 const ctxAttr = ctx => esc(JSON.stringify(ctx));
 const addToBtn = (ctx, big) => `<button class="${big ? "btn ghost " : ""}add-to" data-act="addTo" data-v="${ctxAttr(ctx)}">${icon("plus")}<span>${T("Add to…")}</span></button>`;
 // never play, or take it off the shelves: one quiet button, its menu what applies here
-const banBtn = (ctx, big) => `<button class="${big ? "btn ghost " : ""}ban-of" data-act="banMenu" data-v="${ctxAttr(ctx)}" aria-label="${T("Ban, or remove")}">${icon("ban")}</button>`;
+const banBtn = (ctx, big) => `<button class="${big ? "btn ghost " : ""}ban-of" data-act="banMenu" data-v="${ctxAttr(ctx)}" aria-label="${T("Squatchblock, or remove")}">${icon("ban")}</button>`;
 const moreOfBtn = (ctx, big) => `<button class="${big ? "btn ghost " : ""}more-of" data-act="moreOf" data-v="${ctxAttr(ctx)}" aria-label="${T("More")}">${icon("more")}</button>`;
 function ctxOf(ctx) { // what the sheets need: artist, title, whether it's on the shelves, and its id there
   if (ctx.k === "album") { const a = A.byId.get(+ctx.id) || []; return { artist: a[2] || "", title: a[1] || "", id: +ctx.id, kept: +ctx.id > 0 }; }
@@ -4000,7 +4000,7 @@ const ACT = {
     const b = (act, val, ic, words, ghost) => `<button class="btn${ghost ? " ghost" : ""}" data-act="${act}" data-v="${val}">${icon(ic)} ${words}</button>`;
     openSheet(`<div data-away-track="${+v}"><div class="kicker">${esc(r.artist)}</div><h3>${esc(s.title)}</h3><div class="dim">${esc(r.album)}</div>
       <div class="acts col">${b("awayTrackDo", "play", "play", T("Spin from here"))}${s.url ? b("awayTrackDo", "next", "next_up", T("Spin it next"), 1) + b("awayTrackDo", "queue", "queue", T("Add to the queue"), 1) + b("awayTrackDo", "playlist", "list", T("Add to a playlist"), 1) : ""}
-      <button class="btn ghost" data-act="banDo" data-v="track" data-artist="${esc(r.artist)}" data-title="${esc(s.title)}">${icon("ban")} ${T("Ban this track")}</button></div></div>`);
+      <button class="btn ghost" data-act="banDo" data-v="track" data-artist="${esc(r.artist)}" data-title="${esc(s.title)}">${icon("ban")} ${T("Squatchblock this track")}</button></div></div>`);
   },
   awayTrackDo: (v, t) => {
     const r = current && current.el.away, s = r && r.tracks[+t.closest("[data-away-track]").dataset.awayTrack]; if (!s) return;
@@ -4104,7 +4104,7 @@ const ACT = {
     const b = (val, ic, words, ghost) => `<button class="btn${ghost ? " ghost" : ""}" data-act="topDo" data-v="${val}">${icon(ic)} ${words}</button>`;
     openSheet(`<div data-top="${esc(v)}"><div class="kicker">${esc(who)}</div><h3>${esc(s.title)}</h3><div class="dim">${esc(s.album)}${s.mine ? T(" &middot; in your library") : ""}</div>
       <div class="acts col">${b("play", "play", T("Spin it"))}${b("next", "next_up", T("Spin it next"), 1)}${b("queue", "queue", T("Add to the queue"), 1)}${b("playlist", "list", T("Add to a playlist"), 1)}${s.album ? b("album", "disc", T("Go to the album"), 1) : ""}
-      <button class="btn ghost" data-act="banDo" data-v="track" data-artist="${esc(who)}" data-title="${esc(s.title)}">${icon("ban")} ${T("Ban this track")}</button></div></div>`);
+      <button class="btn ghost" data-act="banDo" data-v="track" data-artist="${esc(who)}" data-title="${esc(s.title)}">${icon("ban")} ${T("Squatchblock this track")}</button></div></div>`);
   },
   topDo: (v, t, at) => {
     const ref = typeof at === "string" ? at : t.closest("[data-top]").dataset.top, got = topSong(ref), s = got[0]; if (!s) return;
@@ -4332,13 +4332,13 @@ const ACT = {
     if (ctx.k === "artist") return ACT.artistBan(ctx.artist); // an artist: only they can be kept out
     const c = ctxOf(ctx), who = splitArtist(c.artist || ""), shelf = ctx.k === "album" ? (+ctx.id > 0 ? +ctx.id : 0) : ctx.k === "np" ? +ctx.lib || 0 : 0;
     const row = (act, val, ic, words, extra) => `<button class="btn ghost ${extra && extra.cls || ""}" data-act="${act}" data-v="${esc(String(val))}"${extra && extra.attrs || ""}${extra && extra.off ? " disabled" : ""}>${icon(ic)} ${words}</button>`;
-    openSheet(`<div><div class="kicker">${T("Ban, or remove")}</div><h3>${esc(ctx.k === "np" ? ctx.song || c.title : c.title)}</h3><div class="dim">${esc(c.artist || "")}</div>
+    openSheet(`<div><div class="kicker">${T("Squatchblock, or remove")}</div><h3>${esc(ctx.k === "np" ? ctx.song || c.title : c.title)}</h3><div class="dim">${esc(c.artist || "")}</div>
       <div class="acts col">
       ${row("removeAsk", shelf, "trash", shelf ? T("Remove from the library") : `${T("Remove from the library")} <span class="dim">${T("(not in your library)")}</span>`, { cls: shelf ? "danger" : "", off: !shelf })}
-      ${who ? row("artistBan", who, "ban", `Ban ${esc(who)}`) : ""}
-      ${ctx.k === "np" && ctx.song ? row("banDo", "track", "ban", T("Ban this track"), { attrs: ` data-artist="${esc(c.artist || "")}" data-title="${esc(ctx.song)}"` }) : ""}
+      ${who ? row("artistBan", who, "ban", `Squatchblock ${esc(who)}`) : ""}
+      ${ctx.k === "np" && ctx.song ? row("banDo", "track", "ban", T("Squatchblock this track"), { attrs: ` data-artist="${esc(c.artist || "")}" data-title="${esc(ctx.song)}"` }) : ""}
       ${ctx.k === "np" && ctx.song ? leanRows(c.artist || "", ctx.song) : ""}</div>
-      <p class="plan-note">${T("{Mix} and stations will skip it in every room. Music you play yourself still plays in full. Unban it in Settings.", { mix: MIX(), Mix: MIX(1) })}</p></div>`);
+      <p class="plan-note">${T("{Mix} and stations will skip it in every room. Music you play yourself still plays in full. Unblock it in Settings, Squatchblock.", { mix: MIX(), Mix: MIX(1) })}</p></div>`);
   },
   banDo: (v, t) => {
     closeSheet();
@@ -4347,7 +4347,7 @@ const ACT = {
       toast(v === "artist" ? `The squatch will steer well clear of ${t.dataset.artist}` : `The squatch will steer well clear of "${t.dataset.title}"`); setTimeout(poll, 600);
     }).catch(() => toast(T("The server didn't answer")));
   },
-  banLift: (v, t) => { api("/api/ban", { kind: t.dataset.kind, lift: v }).then(() => { loadBans(); t.closest(".ban").remove(); toast(T("Unbanned")); }); },
+  banLift: (v, t) => { api("/api/ban", { kind: t.dataset.kind, lift: v }).then(() => { loadBans(); t.closest(".ban").remove(); toast(T("Unblocked")); }); },
   setFeat: v => { const f = {}; f[v] = !A.cfg.features[v];
     if (v === "write_files" && f[v] && !A.askedFiles) return ask({ kicker: T("Settings"), title: T("Let Soundsquatch change your music files?"), note: T("Genres, titles and covers are written into them (what they had before is kept, to put back), and Remove from the library moves an album's files to music-removed. Nothing is ever deleted."), ok: T("Let it") })
       .then(ok => { if (ok) { A.askedFiles = true; ACT.setFeat(v); A.askedFiles = false; } });
@@ -4438,13 +4438,13 @@ const ACT = {
   artistBan: v => {
     api("/api/bans").then(r => {
       const on = (r.bans || []).find(b => b.kind === "artist" && norm(b.label) === norm(v));
-      openSheet(`<div class="kicker">${apOn() ? T("Ban, less often, more often") : T("Ban")}</div><h3>${esc(v)}</h3>
-        <p class="plan-note">${on ? T("They're banned: {mix} and the stations skip them.", { mix: MIX(), Mix: MIX(1) }) : T("{Mix} and the stations will skip them in every room from now on, and anything of theirs {mix} has queued goes. If they're playing in this room now, it skips ahead. Albums of theirs you put on yourself later still play.", { mix: MIX(), Mix: MIX(1) })}</p>
-        <div class="acts col">${on ? `<button class="btn" data-act="banLiftArtist" data-v="${esc(on.key)}">${T("Take them off the list")}</button>` : `<button class="btn" data-act="banDo" data-v="artist" data-artist="${esc(v)}">${icon("ban")} ${T("Ban")} ${esc(v)}</button>${leanRows(v)}`}
+      openSheet(`<div class="kicker">${apOn() ? T("Squatchblock, less often, more often") : T("Squatchblock")}</div><h3>${esc(v)}</h3>
+        <p class="plan-note">${on ? T("They're on Squatchblock: {mix} and the stations skip them.", { mix: MIX(), Mix: MIX(1) }) : T("{Mix} and the stations will skip them in every room from now on, and anything of theirs {mix} has queued goes. If they're playing in this room now, it skips ahead. Albums of theirs you put on yourself later still play.", { mix: MIX(), Mix: MIX(1) })}</p>
+        <div class="acts col">${on ? `<button class="btn" data-act="banLiftArtist" data-v="${esc(on.key)}">${T("Take them off the list")}</button>` : `<button class="btn" data-act="banDo" data-v="artist" data-artist="${esc(v)}">${icon("ban")} ${T("Squatchblock")} ${esc(v)}</button>${leanRows(v)}`}
         <button class="btn ghost" data-act="closeSheet">${T("Not now")}</button></div>`);
     }).catch(() => toast(T("The server didn't answer")));
   },
-  banLiftArtist: v => { closeSheet(); api("/api/ban", { kind: "artist", lift: v }).then(() => { loadBans(); toast(T("Unbanned")); }).catch(() => toast(T("The server didn't answer"))); },
+  banLiftArtist: v => { closeSheet(); api("/api/ban", { kind: "artist", lift: v }).then(() => { loadBans(); toast(T("Unblocked")); }).catch(() => toast(T("The server didn't answer"))); },
   lrRate: (v, t) => { // a star on an album rated through Ratings Light: every track gets it, once the house says so
     const box = t.closest(".lr-stars"), r = box.lr || { tracks: 0, rated: 0, stars: 0 }, id = box.dataset.album, n = +v === r.stars && r.rated === r.tracks ? 0 : +v;
     const word = n ? `${nn(n, "star")}` : T("no stars");
@@ -4587,7 +4587,7 @@ const ACT = {
   shuffleSet: v => send(["playlist", "shuffle", v]),
   queueClear: () => openSheet(`<div class="kicker">${T("The queue")}</div><h3>${T("Clear it?")}</h3><div class="dim">Everything in ${esc(roomName(A.room))}'s queue goes, the song playing too.</div>
     <div class="acts col"><button class="btn danger-solid" data-act="queueClearDo">${icon("trash")} ${T("Clear the queue")}</button><button class="btn ghost" data-act="closeSheet">${T("Keep it")}</button></div>`),
-  queueClearDo: () => { closeSheet(); send(["playlist", "clear"]); toast(T("Queue cleared")); },
+  queueClearDo: () => { closeSheet(); qDo("clear"); },
   queueAll: () => { // the whole queue, not only what Now Playing shows
     openSheet(`<div class="kicker">${T("The queue")}</div><h3>${esc(roomName(A.room))}</h3><div class="nx-all">${gathering("small")}</div>`);
     lms(A.room, ["status", 0, 1000, "tags:aAlKcdjJNtyeu"]).then(st => { const box = $("#sheet .nx-all"); if (box) box.innerHTML = (st.playlist_loop || []).map(x => nxRow(x).replace('class="nx"', `class="nx ${+x["playlist index"] === +st.playlist_cur_index ? "now" : ""}"`)).join(""); }).catch(noAnswer);
@@ -4943,7 +4943,7 @@ const ACT = {
   next: () => send(["playlist", "index", "+1"]),
   prev: () => send(A.st && A.st.time > 6 ? ["time", 0] : ["playlist", "index", "-1"]),
   jump: v => send(["playlist", "index", v]),
-  drop: v => send(["playlist", "delete", v]),
+  drop: v => qDo("remove", { indexes: [+v] }),
   // a song in the queue, as the playing one has: ban it or its artist (and out of the queue), a station, next, Lyrion's menu
   queueSong: (v, t) => {
     const x = { artist: t.dataset.artist, title: t.dataset.title };
@@ -4953,12 +4953,12 @@ const ACT = {
       <div class="acts col">
       ${+v > cur + 1 ? row("queueNext", v, "next_up", T("Spin next")) : ""}
       ${on("features", "stations") && who ? row("seedSheet", who, "radio_plus", `${T("A station")} <span class="dim">(${esc(who)})</span>`) : ""}
-      ${who ? row("queueBan", "artist", "ban", `Ban ${esc(who)}`, ` data-artist="${esc(who)}"`) : ""}
-      ${x.title ? row("queueBan", "track", "ban", T("Ban this track"), ` data-artist="${esc(x.artist || "")}" data-title="${esc(x.title)}"`) : ""}
+      ${who ? row("queueBan", "artist", "ban", `Squatchblock ${esc(who)}`, ` data-artist="${esc(who)}"`) : ""}
+      ${x.title ? row("queueBan", "track", "ban", T("Squatchblock this track"), ` data-artist="${esc(x.artist || "")}" data-title="${esc(x.title)}"`) : ""}
       ${songLeans(x)}
       ${row("queueDrop", v, "close", T("Take it out of the queue"))}
       ${isMA() ? "" : row("lmInfo", "queue:" + v, "apps", T("More from Lyrion"))}</div>
-      <p class="plan-note">${T("A ban takes it out of the queue too, and {mix} and stations skip it in every room. Unban it in Settings.", { mix: MIX(), Mix: MIX(1) })}</p></div>`);
+      <p class="plan-note">${T("Squatchblock takes it out of the queue too, and {mix} and stations skip it in every room. Unblock it in Settings, Squatchblock.", { mix: MIX(), Mix: MIX(1) })}</p></div>`);
   },
   // a song in History: spin it again, a station, ban it or its artist (Less often / More often where autoplay is)
   histSong: (v, t) => {
@@ -4969,14 +4969,14 @@ const ACT = {
       <div class="acts col">
       ${x.src && !isMA() ? row("histSpin", "next", "next_up", T("Spin it next"), src) + row("histSpin", "queue", "queue", T("Add to the queue"), src) : ""}
       ${on("features", "stations") && who ? row("seedSheet", who, "radio_plus", `${T("A station")} <span class="dim">(${esc(who)})</span>`) : ""}
-      ${who ? row("banDo", "artist", "ban", `Ban ${esc(who)}`, ` data-artist="${esc(who)}"`) : ""}
-      ${row("banDo", "track", "ban", T("Ban this track"), ` data-artist="${esc(x.artist)}" data-title="${esc(x.title)}"`)}
+      ${who ? row("banDo", "artist", "ban", `Squatchblock ${esc(who)}`, ` data-artist="${esc(who)}"`) : ""}
+      ${row("banDo", "track", "ban", T("Squatchblock this track"), ` data-artist="${esc(x.artist)}" data-title="${esc(x.title)}"`)}
       ${songLeans(x)}</div>
-      <p class="plan-note">${T("{Mix} and stations will skip it in every room. Music you play yourself still plays in full. Unban it in Settings.", { mix: MIX(), Mix: MIX(1) })}</p></div>`);
+      <p class="plan-note">${T("{Mix} and stations will skip it in every room. Music you play yourself still plays in full. Unblock it in Settings, Squatchblock.", { mix: MIX(), Mix: MIX(1) })}</p></div>`);
   },
   histSpin: (v, t) => { closeSheet(); send(["playlist", v === "next" ? "insert" : "add", t.dataset.src], v === "next" ? `${t.dataset.title} plays next` : `${t.dataset.title} is queued`); },
   queueNext: v => { closeSheet(); const cur = +((A.st || {}).playlist_cur_index || 0); send(["playlist", "move", v, cur + 1]); toast(T("Next up")); },
-  queueDrop: v => { closeSheet(); send(["playlist", "delete", v]); },
+  queueDrop: v => { closeSheet(); qDo("remove", { indexes: [+v] }); },
   queueBan: (v, t) => {
     const i = $("#sheet [data-queue]").dataset.queue;
     closeSheet();
@@ -4985,7 +4985,7 @@ const ACT = {
       // out of the queue: the song itself, and for an artist every song of theirs still to come
       const cur = +((A.st || {}).playlist_cur_index || 0), q = (A.st || {}).playlist_loop || [];
       const gone = v === "artist" ? q.filter(y => +y["playlist index"] > cur && splitArtist(y.artist || "") === t.dataset.artist).map(y => +y["playlist index"]) : [+i];
-      gone.sort((a, b) => b - a).reduce((go, n) => go.then(() => send(["playlist", "delete", n])), Promise.resolve()).then(() => setTimeout(poll, 600));
+      qDo("remove", { indexes: gone });
       toast(v === "artist" ? `The squatch will steer well clear of ${t.dataset.artist}` : `The squatch will steer well clear of "${t.dataset.title}"`);
     }).catch(() => toast(T("The server didn't answer")));
   },
@@ -5110,7 +5110,7 @@ function openTrackMenu(v) {
     openSheet(`<div data-track="${esc(v)}"><div class="kicker">${esc(t.artist || d.artist)}</div><h3>${esc(t.title)}</h3><div class="dim">${esc(d.album)}</div>
       <div class="acts col"><button class="btn" data-act="trackDo" data-v="play">${icon("play")} ${T("Spin from here")}</button><button class="btn ghost" data-act="trackDo" data-v="next">${icon("next_up")} ${T("Spin it next")}</button>
       <button class="btn ghost" data-act="trackDo" data-v="queue">${icon("queue")} ${T("Add to the queue")}</button><button class="btn ghost" data-act="addToPlaylist" data-v="track:${t.id}">${icon("list")} ${T("Add to a playlist")}</button>
-      ${on("features", "stations") ? `<button class="btn ghost" data-act="seedSheet" data-v="${esc(splitArtist(t.artist || d.artist))}">${icon("radio_plus")} ${T("A station")} <span class="dim">(${esc(splitArtist(t.artist || d.artist))})</span></button>` : ""}<button class="btn ghost" data-act="banDo" data-v="track" data-artist="${esc(t.artist || d.artist)}" data-title="${esc(t.title)}">${icon("ban")} ${T("Ban this track")}</button>${songLeans({ artist: t.artist || d.artist, title: t.title })}<button class="btn ghost" data-act="trackDo" data-v="radio">${icon("radio")} ${T("Start a radio from it")}</button>${on("features", "write_files") ? `<button class="btn ghost" data-act="titleEdit" data-v="${t.id}" data-album="${esc(p[0])}">${icon("edit")} ${T("Fix the title")}</button>` : ""}</div>
+      ${on("features", "stations") ? `<button class="btn ghost" data-act="seedSheet" data-v="${esc(splitArtist(t.artist || d.artist))}">${icon("radio_plus")} ${T("A station")} <span class="dim">(${esc(splitArtist(t.artist || d.artist))})</span></button>` : ""}<button class="btn ghost" data-act="banDo" data-v="track" data-artist="${esc(t.artist || d.artist)}" data-title="${esc(t.title)}">${icon("ban")} ${T("Squatchblock this track")}</button>${songLeans({ artist: t.artist || d.artist, title: t.title })}<button class="btn ghost" data-act="trackDo" data-v="radio">${icon("radio")} ${T("Start a radio from it")}</button>${on("features", "write_files") ? `<button class="btn ghost" data-act="titleEdit" data-v="${t.id}" data-album="${esc(p[0])}">${icon("edit")} ${T("Fix the title")}</button>` : ""}</div>
       ${isMA() ? "" : `<button class="lm-more-open" data-act="lmInfo" data-v="track:${t.id}">${icon("more")} ${T("More from Lyrion")}</button>`}<div id="lm-sheet"></div></div>`);
   });
 }
@@ -5911,9 +5911,228 @@ function upNext() {
   if (apOn() && Date.now() - (A.apWhyAt || 0) > 20000) { A.apWhyAt = Date.now(); api("/api/autoplay").then(r => { A.apWhy = r.why || {}; }).catch(() => {}); } // shown from the next redraw
   const st = A.st || {}, list = (st.playlist_loop || []).slice(1), total = +st.playlist_tracks || 0, cur = +st.playlist_cur_index || 0, left = Math.max(0, total - cur - 1), sh = +st["playlist shuffle"] || 0;
   const ctl = total ? `<div class="nx-ctl"><span>${left ? `${left} to come` : T("The last song")}</span><span class="seg">${[T("Off"), T("Song"), T("Album")].map((w, i) => `<button class="${sh === i ? "on" : ""}" data-act="shuffleSet" data-v="${i}">${i ? "Shuffle " + w.toLowerCase() + "s" : T("In order")}</button>`).join("")}</span>
-    ${left > list.length ? `<button class="pill" data-act="queueAll">All ${left}</button>` : ""}<button class="pill" data-act="queueClear">${T("Clear")}</button></div>` : "";
-  return ctl + (list.length ? list.map(nxRow).join("") : `<p class="dim">${T("The queue ends here.")}</p>`);
+    ${left > list.length ? `<button class="pill" data-act="queueAll">All ${left}</button>` : ""}<button class="pill" data-act="qOpen">${T("Manage")}</button><button class="pill" data-act="queueClear">${T("Clear")}</button></div>` : "";
+  // an album's name above its songs, as the queue page keeps them: a run of one album under one heading (not over the album playing)
+  const albKey = x => (+x.album_id > 0 ? "i" + x.album_id : "n" + (x.album || "") + "|" + (x.artist || "")), now0 = (st.playlist_loop || [])[0];
+  let last = now0 ? albKey(now0) : "";
+  const rows = list.map(x => { const k = albKey(x), h = k !== last && x.album ? `<div class="nx-alb"><b>${esc(x.album)}</b><em>${esc(x.artist || "")}</em></div>` : ""; last = k; return h + nxRow(x); }).join("");
+  return ctl + (list.length ? rows : `<p class="dim">${T("The queue ends here.")}</p>`);
 }
+/* ───────────────────────── the queue, as albums ─────────────────────────
+   #/queue: a room's queue in album blocks (the server's queue_mgr.py makes them): each with its cover, its songs, when it
+   starts; drag an album to a new place, take it out whole, move it next or to the end, keep it, swap it for the better copy,
+   sort the albums, gather scattered songs, remove duplicates, drop what the radio added, search, select songs for any of
+   that, and put back what was taken out. Up next (Now Playing) shows the same album headers and opens this page. */
+ICONS.pin = '<path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v7"/>';
+A.qSel = new Set(); A.qSelect = false; A.qFind = ""; A.qOpen = null; A.qPlayed = false; A.qSig = ""; A.qSt = null; A.qAt = 0; A.qEl = null;
+const qBid = b => b.key + "|" + (b.rows[0].url || b.rows[0]["playlist index"]);
+const qIdx = r => +r["playlist index"];
+const qBlockOf = bid => (A.qSt ? A.qSt.blocks : []).find(b => qBid(b) === bid);
+const qRowAt = i => { const bs = A.qSt ? A.qSt.blocks : []; for (let k = 0; k < bs.length; k++) { const r = bs[k].rows.find(x => qIdx(x) === i); if (r) return [r, bs[k]]; } return null; };
+function qClock(ms) { try { return new Date(ms).toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } }
+function qSpan(s) { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? T("{h} h {m} min", { h: h, m: m }) : T("{m} min", { m: Math.max(1, m) }); }
+function qAgo(at) { const m = Math.round((Date.now() / 1000 - at) / 60); return m < 1 ? T("just now") : m < 60 ? T("{m} min ago", { m: m }) : T("{h} h ago", { h: Math.round(m / 60) }); }
+// when each song still to come starts, and when it all ends: from what is left of the song playing, each song's length
+function qTimes(st) {
+  const playing = st.mode === "play", spent = playing ? (Date.now() - A.qAt) / 1000 : 0, map = {};
+  let t = Date.now() + Math.max(0, st.dur - st.time - spent) * 1000;
+  st.blocks.forEach(b => b.rows.forEach(r => { if (qIdx(r) > st.cur) { map[qIdx(r)] = t; t += (+r.duration || 0) * 1000; } }));
+  return { map: map, end: t, playing: playing };
+}
+const qWhen = (tm, ms) => tm.playing ? qClock(ms) : T("in {m} min", { m: Math.max(1, Math.round((ms - Date.now()) / 60000)) });
+const qMatch = (r, b, q) => ((r.title || "") + " " + (r.artist || "") + " " + (b.album || "")).toLowerCase().indexOf(q) >= 0;
+
+function qRow(r, b, tm, st) {
+  const i = qIdx(r), played = i < st.cur, now = i === st.cur, sel = A.qSel.has(i), same = (r.artist || "") === (b.artist || "");
+  const ck = A.qSelect && !played ? `<button class="qs-ck ${sel ? "on" : ""}" data-act="qPick" data-v="${i}" aria-label="${T("Select")}">${icon("check")}</button>` : "";
+  const why = r._why ? `<i class="nx-why">${esc(r._why)}</i>` : r._src === "radio" ? `<i class="nx-why">${T("Added by the radio")}</i>` : "";
+  return `<div class="qs ${played ? "played" : ""} ${now ? "now" : ""} ${sel ? "sel" : ""}" data-i="${i}">${ck}<button class="qs-go" data-act="jump" data-v="${i}"><span class="qs-n">${now ? icon("play") : (+r.tracknum || "")}</span><span class="qs-w"><b>${esc(r.title || "")}</b>${same ? "" : `<em>${esc(r.artist || "")}</em>`}${why}</span></button>
+    ${r._keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}<span class="qs-d">${mmss(r.duration)}</span><span class="qs-t">${!played && !now && tm.map[i] ? qWhen(tm, tm.map[i]) : ""}</span>
+    <button class="nx-x" data-act="qsMore" data-v="${i}" aria-label="${T("More")}">${icon("more")}</button></div>`;
+}
+function qBlock(b, st, tm, open) {
+  const bid = qBid(b), q = (A.qFind || "").trim().toLowerCase(), first = b.rows.find(r => qIdx(r) > st.cur), when = first ? tm.map[qIdx(first)] : 0;
+  let rows = q ? b.rows.filter(r => qMatch(r, b, q)) : b.rows; if (!open && b.state === "now" && !q) rows = rows.filter(r => qIdx(r) === st.cur); // closed, the album playing still shows the song playing
+  const art = trackArt(b.art, 120), up = b.rows.filter(r => qIdx(r) > st.cur);
+  const ck = A.qSelect && up.length ? `<button class="qs-ck ${up.every(r => A.qSel.has(qIdx(r))) ? "on" : ""}" data-act="qPickBlock" data-v="${esc(bid)}" aria-label="${T("Select the album")}">${icon("check")}</button>` : "";
+  const grip = b.state === "next" && !A.qSelect ? `<span class="qb-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : "";
+  return `<div class="qb ${b.state} ${b.keep ? "kept" : ""} ${open ? "open" : ""}" data-b="${esc(bid)}" data-start="${b.start}" data-end="${b.end}">
+    <div class="qb-h">${ck}${grip}<button class="qb-t" data-act="qbToggle" data-v="${esc(bid)}">${art ? `<img class="qb-art" loading="lazy" src="${esc(art)}" alt="">` : `<span class="qb-art noimg"></span>`}<span class="qb-w"><b>${esc(b.album || b.rows[0].title || "")}</b><em>${[esc(b.artist), nn(b.n, "song"), qSpan(b.dur)].join(" &middot; ")}</em></span></button>
+      ${b.better ? `<span class="qb-better">${T("Better copy")}</span>` : ""}${b.keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}${when && b.state === "next" ? `<span class="qs-t">${qWhen(tm, when)}</span>` : ""}
+      <button class="nx-x" data-act="qbMore" data-v="${esc(bid)}" aria-label="${T("More")}">${icon("more")}</button><button class="nx-x qb-chev" data-act="qbToggle" data-v="${esc(bid)}" aria-label="${T("Show the songs")}">${icon("down")}</button></div>
+    <div class="qb-songs" ${open || b.state === "now" ? "" : "hidden"}>${rows.map(r => qRow(r, b, tm, st)).join("")}</div></div>`;
+}
+const qUndoWords = u => {
+  const w = u.albums > 1 ? nn(u.albums, "album") : nn(u.n, "song");
+  return ({ remove: () => T("Removed {what}", { what: w }), remove_artist: () => T("Removed {what}", { what: nn(u.n, "song") }), clear: () => T("Cleared {what}", { what: w }),
+    move: () => T("Moved {what}", { what: w }), sort: () => T("Albums sorted"), gather: () => T("Albums gathered and in track order"), dedupe: () => T("Removed {what} that were doubled", { what: nn(u.n, "song") }),
+    drop_radio: () => T("Dropped {what} the radio added", { what: nn(u.n, "song") }), swap: () => T("Swapped to the better copy"), copy_to: () => T("Sent to another room"),
+    swap_with: () => T("Swapped with another room"), from_room: () => T("Replaced by another room's queue") }[u.kind] || (() => T("A change")))();
+};
+function qSaid(what, r) {
+  const n = r.n || 0, al = r.albums || 0, w = al > 1 ? nn(al, "album") : nn(n, "song");
+  return ({ remove: () => T("Removed {what}", { what: w }), remove_artist: () => T("Removed {what}", { what: nn(n, "song") }), clear: () => T("Queue cleared"), move: () => T("Moved {what}", { what: w }),
+    sort: () => r.same ? T("Already in that order") : T("Albums sorted"), gather: () => r.same ? T("Already in order") : T("Albums gathered and in track order"),
+    dedupe: () => n ? T("Removed {what} that were doubled", { what: nn(n, "song") }) : T("No duplicates"), drop_radio: () => n ? T("Dropped {what} the radio added", { what: nn(n, "song") }) : T("The radio added nothing here"),
+    swap: () => n ? T("Swapped {what} to the better copy", { what: nn(n, "song") }) : T("Nothing to swap"), add_url: () => T("Added"), to_playlist: () => T("Added {what} to the playlist", { what: nn(n, "song") }),
+    copy_to: () => T("Sent to the other room"), swap_with: () => T("Swapped with the other room"), undo: () => T("Put back") }[what] || (() => ""))();
+}
+function qBodyDraw() {
+  const el = A.qEl, st = A.qSt; if (!el || !st) return;
+  const box = $(".qm-body", el); if (!box) return;
+  if (!A.qOpen) A.qOpen = new Set(st.blocks.filter(b => b.state !== "played").slice(0, 3).map(qBid));
+  const tm = qTimes(st), q = (A.qFind || "").trim().toLowerCase(), hit = b => !q || b.rows.some(r => qMatch(r, b, q));
+  const open = b => q ? true : A.qOpen.has(qBid(b));
+  const played = st.blocks.filter(b => b.state === "played"), now = st.blocks.filter(b => b.state === "now"), next = st.blocks.filter(b => b.state === "next" && hit(b));
+  const sel = A.qSelect ? `<div class="qm-selbar"><span>${nn(A.qSel.size, "song")}</span>${[["next", T("Spin next")], ["end", T("To the end")], ["keep", T("Keep")], ["playlist", T("Add to…")], ["remove", T("Remove")]].map(x => `<button class="pill" data-act="qSelAct" data-v="${x[0]}" ${A.qSel.size ? "" : "disabled"}>${x[1]}</button>`).join("")}<button class="pill on" data-act="qSelect">${T("Done")}</button></div>` : "";
+  const playedHTML = played.length && !q ? `<div class="qm-played"><button class="qm-sec" data-act="qPlayedToggle">${icon(A.qPlayed ? "down" : "chev")} ${T("Played")} <span>${nn(played.reduce((s, b) => s + b.n, 0), "song")}</span></button>${A.qPlayed ? played.map(b => qBlock(b, st, tm, open(b))).join("") : ""}</div>` : "";
+  const undo = st.undo.length ? `<div class="qm-undo"><div class="kicker">${T("Earlier queues")}</div>${st.undo.map(u => `<div class="qm-u"><span><b>${esc(qUndoWords(u))}</b><em>${qAgo(u.at)} &middot; ${nn(u.count, "song")}</em></span><button class="pill" data-act="qUndo" data-v="${esc(u.id)}">${T("Put back")}</button></div>`).join("")}</div>` : "";
+  box.innerHTML = st.total ? `${playedHTML}${now.map(b => qBlock(b, st, tm, open(b))).join("")}${next.length ? `<div class="qm-list">${next.map(b => qBlock(b, st, tm, open(b))).join("")}</div>` : q ? `<p class="dim">${T("Nothing in the queue matches.")}</p>` : ""}${sel}${undo}`
+    : `<p class="dim qm-empty">${T("The queue is empty.")}</p>${undo}`;
+  const left = Math.max(0, st.total - st.cur - 1), lines = [`<button class="lnk" data-act="rooms">${icon("speaker")} ${esc(roomName(st.player))}</button>`];
+  if (st.total) lines.push(`${nn(next.length + now.length, "album")} &middot; ${left ? T("{n} to come", { n: left }) : T("The last song")}`);
+  if (st.total && tm.end > Date.now() + 1000) lines.push(tm.playing ? `${qSpan((tm.end - Date.now()) / 1000)} &middot; ${T("ends {time}", { time: qClock(tm.end) })}` : T("{span} left", { span: qSpan((tm.end - Date.now()) / 1000) }));
+  const ml = $(".mast-line", el); if (ml) ml.innerHTML = lines.map(l => `<span>${l}</span>`).join("");
+  const ma = $(".mast-acts", el); if (ma) ma.innerHTML = st.total ? `<button class="pill ${A.qSelect ? "on" : ""}" data-act="qSelect">${A.qSelect ? T("Done") : T("Select")}</button><button class="pill" data-act="qTools">${T("Tools")}</button>` : "";
+  const modes = $(".qm-modes", el); if (modes) modes.innerHTML = st.total ? `<span class="seg">${[T("Off"), T("Song"), T("Album")].map((w, i) => `<button class="${st.shuffle === i ? "on" : ""}" data-act="shuffleSet" data-v="${i}">${i ? "Shuffle " + w.toLowerCase() + "s" : T("In order")}</button>`).join("")}</span>` : "";
+}
+function qApply(st) {
+  if (A.qSt && A.qSt.player !== st.player) { A.qSel.clear(); A.qOpen = null; }
+  A.qSt = st; A.qAt = Date.now(); A.qSig = qSig(st);
+  qBodyDraw();
+}
+// what makes a redraw worth it: the queue itself, the song playing, play or pause (a paused queue's "in 12 min" moves by the minute)
+const qSig = st => JSON.stringify([st.player, st.cur, st.mode, st.shuffle, st.total, st.mode === "play" ? 0 : Math.floor(Date.now() / 60000), st.undo.length, st.blocks.map(b => b.key + b.n + (b.keep ? "k" : "") + b.radio)]);
+function qLoad(el) {
+  const room = A.room;
+  if (!room) { clearTimeout(A.qT); A.qT = setTimeout(() => { if (current && current.el === el) qLoad(el); }, 700); return; } // the room isn't known yet on a first open
+  api("/api/queue?player=" + encodeURIComponent(room)).then(st => {
+    if (st.error) { if (!A.qSt) $(".qm-body", el).innerHTML = `<p class="dim">${T("The server isn't answering.")}</p>`; return; }
+    if (!A.dragging && qSig(st) !== A.qSig) qApply(st);
+  }).catch(() => {}).then(() => { clearTimeout(A.qT); if (current && current.el === el) A.qT = setTimeout(() => qLoad(el), 4000); });
+}
+VIEWS.queue = function (el) {
+  A.qEl = el; A.qSt = null; A.qSig = ""; A.qSel.clear(); A.qSelect = false; A.qFind = ""; A.qOpen = null;
+  el.innerHTML = `${pageBar(T("The queue"), [], "", true)}<div class="qm"><div class="qm-tools"><input class="qm-find" type="search" placeholder="${T("Search the queue")}" aria-label="${T("Search the queue")}" autocomplete="off"><span class="qm-modes"></span></div><div class="qm-body">${gathering("small")}</div></div>`;
+  qLoad(el);
+};
+document.addEventListener("input", e => { const t = e.target; if (t && t.classList && t.classList.contains("qm-find")) { A.qFind = t.value; qBodyDraw(); } });
+
+// one change, asked of the server (which keeps what was before for Put back); the page is drawn from its answer
+function qDo(what, extra) {
+  const room = A.room;
+  return api("/api/queue-do", Object.assign({ player: room, what: what }, extra || {})).then(r => {
+    if (r.error) { toast(r.error === "gone" ? T("That earlier queue has gone") : T("Couldn't do that")); return r; }
+    A.qSel.clear();
+    if (r.state && A.qEl && current && current.el === A.qEl) qApply(r.state);
+    const said = qSaid(what, r);
+    if (r.undo && what !== "undo") toastAct(said, T("Put back"), () => qDo("undo", { id: r.undo })); else if (said) toast(said);
+    setTimeout(poll, 300);
+    return r;
+  }).catch(noAnswer);
+}
+function toastAct(msg, label, fn) {
+  const t = $("#toast"); t.innerHTML = `<span>${esc(msg)}</span><button class="toast-act" data-act="toastDo">${esc(label)}</button>`;
+  t.hidden = false; t.classList.add("on"); clearTimeout(toastT); A.toastFn = fn;
+  toastT = setTimeout(() => { t.classList.remove("on"); setTimeout(() => { t.hidden = true; }, 300); A.toastFn = null; }, 9000);
+}
+const qUp = b => b.rows.filter(r => qIdx(r) > A.qSt.cur).map(qIdx);
+const qRowBtn = (act, val, ic, words, cls) => `<button class="btn ghost ${cls || ""}" data-act="${act}" data-v="${esc(String(val))}">${icon(ic)} ${words}</button>`;
+Object.assign(ACT, {
+  toastDo: () => { const f = A.toastFn; A.toastFn = null; $("#toast").classList.remove("on"); if (f) f(); },
+  qOpen: () => { closeNp(); location.hash = "#/queue"; },
+  qSelect: () => { A.qSelect = !A.qSelect; A.qSel.clear(); qBodyDraw(); },
+  qPick: v => { const i = +v; if (A.qSel.has(i)) A.qSel.delete(i); else A.qSel.add(i); qBodyDraw(); },
+  qPickBlock: v => { const b = qBlockOf(v); if (!b) return; const ix = qUp(b), all = ix.every(i => A.qSel.has(i)); ix.forEach(i => (all ? A.qSel.delete(i) : A.qSel.add(i))); qBodyDraw(); },
+  qbToggle: v => { if (A.qOpen.has(v)) A.qOpen.delete(v); else A.qOpen.add(v); qBodyDraw(); },
+  qPlayedToggle: () => { A.qPlayed = !A.qPlayed; qBodyDraw(); },
+  qUndo: v => qDo("undo", { id: v }),
+  qSelAct: v => {
+    const ix = Array.from(A.qSel).sort((a, b) => a - b); if (!ix.length) return;
+    if (v === "next" || v === "end") return qDo("move", { indexes: ix, to: v });
+    if (v === "keep") return qDo("keep", { indexes: ix, on: true }).then(() => toast(T("Kept: the radio, sort and duplicates leave them alone")));
+    if (v === "remove") return qDo("remove", { indexes: ix });
+    if (v === "playlist") { A.plUrls = ix.map(i => (qRowAt(i) || [{}])[0].url).filter(Boolean); A.qSel.clear(); return openPlaylistPicker("urls"); }
+  },
+  // an album's menu
+  qbMore: v => {
+    const b = qBlockOf(v); if (!b) return; const ix = qUp(b), st = A.qSt, who = b.artist;
+    const same = st.blocks.reduce((n, x) => n + (x.state !== "played" && x.artist === who ? qUp(x).length : 0), 0);
+    openSheet(`<div data-qb="${esc(v)}"><div class="kicker">${T("In the queue")}</div><h3>${esc(b.album || b.rows[0].title || "")}</h3><div class="dim">${esc(who)} &middot; ${nn(b.n, "song")} &middot; ${qSpan(b.dur)}</div><div class="acts col">
+      ${ix.length && b.state === "next" && b.start > st.cur + 1 ? qRowBtn("qbDo", "next", "next_up", T("Spin it next")) : ""}${ix.length && b.state === "next" ? qRowBtn("qbDo", "end", "move", T("To the end")) : ""}
+      ${ix.length ? qRowBtn("qbDo", b.keep ? "unkeep" : "keep", "pin", b.keep ? T("Let it go") : T("Keep it")) : ""}${b.better && ix.length ? qRowBtn("qbDo", "swap", "up", b.better.source === "local" ? T("Swap to my copy") : T("Swap to the better copy")) : ""}
+      ${qRowBtn("qbDo", "playlist", "plus", T("Add to a playlist"))}${b.lib ? `<a class="btn ghost" href="${albumHref(b.lib)}" data-act="closeSheet">${icon("disc")} ${T("The album's page")}</a>` : ""}
+      ${same > ix.length ? qRowBtn("qbDo", "artist", "close", T("Everything by {name} (not Squatchblocked)", { name: esc(who) })) : ""}
+      ${ix.length ? qRowBtn("qbDo", "remove", "trash", b.state === "now" ? T("Take the rest out") : T("Take it out of the queue"), "danger") : ""}</div></div>`);
+  },
+  qbDo: (v, t) => {
+    const b = qBlockOf(t.closest("[data-qb]").dataset.qb); if (!b) return; closeSheet(); const ix = qUp(b);
+    if (v === "next" || v === "end") return qDo("move", { indexes: ix, to: v });
+    if (v === "keep" || v === "unkeep") return qDo("keep", { indexes: ix, on: v === "keep" }).then(() => toast(v === "keep" ? T("Kept: the radio, sort and duplicates leave it alone") : T("Let go")));
+    if (v === "swap") return qDo("swap", { indexes: ix });
+    if (v === "remove") return qDo("remove", { indexes: ix });
+    if (v === "artist") return qDo("remove_artist", { artist: b.artist });
+    if (v === "playlist") { A.plUrls = b.rows.map(r => r.url).filter(Boolean); return openPlaylistPicker("urls"); }
+  },
+  // a song's menu in the page
+  qsMore: v => {
+    const i = +v, got = qRowAt(i); if (!got) return; const r = got[0], cur = A.qSt.cur, up = i > cur;
+    openSheet(`<div data-qs="${i}"><div class="kicker">${T("In the queue")}</div><h3>${esc(r.title || "")}</h3><div class="dim">${esc(r.artist || "")}</div><div class="acts col">
+      ${up && i > cur + 1 ? qRowBtn("qsDo", "next", "next_up", T("Spin it next")) : ""}${up ? qRowBtn("qsDo", "end", "move", T("To the end")) : ""}${up ? qRowBtn("qsDo", r._keep ? "unkeep" : "keep", "pin", r._keep ? T("Let it go") : T("Keep it")) : ""}
+      ${qRowBtn("qsDo", "remove", "trash", T("Take it out of the queue"), "danger")}
+      <button class="btn ghost" data-act="queueSong" data-v="${i}" data-artist="${esc(r.artist || "")}" data-title="${esc(r.title || "")}">${icon("more")} ${T("More")}</button></div></div>`);
+  },
+  qsDo: (v, t) => {
+    const i = +t.closest("[data-qs]").dataset.qs; closeSheet();
+    if (v === "next" || v === "end") return qDo("move", { indexes: [i], to: v });
+    if (v === "keep" || v === "unkeep") return qDo("keep", { indexes: [i], on: v === "keep" });
+    if (v === "remove") return qDo("remove", { indexes: [i] });
+  },
+  // the whole queue's tools
+  qTools: () => {
+    const st = A.qSt || {}, radio = (st.blocks || []).some(b => b.radio && b.state !== "played");
+    openSheet(`<div class="kicker">${T("The queue")}</div><h3>${esc(roomName(A.room))}</h3><div class="acts col">
+      ${qRowBtn("qSortSheet", "", "list", T("Sort the albums…"))}${qRowBtn("qTool", "gather", "queue", T("Gather and order the albums"))}${qRowBtn("qTool", "dedupe", "close", T("Remove duplicates"))}
+      ${radio ? qRowBtn("qTool", "drop_radio", "radio", T("Drop what the radio added")) : ""}${qRowBtn("qLink", "", "link", T("Add a link"))}${(A.rooms || []).length > 1 ? qRowBtn("qRoomSheet", "", "speaker", T("Send it to another room…")) : ""}
+      ${qRowBtn("saveQueue", "", "plus", T("Save the queue as a playlist"))}${qRowBtn("queueClear", "", "trash", T("Clear the queue"), "danger")}</div>
+      <p class="plan-note">${T("Everything here can be put back from Earlier queues, at the foot of the page.")}</p>`);
+  },
+  qTool: v => { closeSheet(); qDo(v); },
+  qSortSheet: () => openSheet(`<div class="kicker">${T("The queue")}</div><h3>${T("Sort the albums")}</h3><div class="dim">${T("Each album keeps its songs together. The album playing stays first, and kept ones hold their places.")}</div><div class="acts col">
+    ${[["artist", T("By artist")], ["year", T("By year")], ["title", T("By title")], ["length", T("By length")], ["random", T("In a new random order")], ["reverse", T("Backwards")]].map(x => `<button class="btn ghost" data-act="qSort" data-v="${x[0]}">${x[1]}</button>`).join("")}</div>`),
+  qSort: v => { closeSheet(); qDo("sort", { by: v }); },
+  qLink: () => { closeSheet(); ask({ kicker: T("The queue"), title: T("Add a link"), note: T("A web address of a song or a stream: it joins the end of the queue."), fields: [{ label: T("Web address"), max: 500 }], ok: T("Add") }).then(a => { if (a && a[0]) qDo("add_url", { url: a[0], how: "end" }); }); },
+  qRoomSheet: () => {
+    const others = (A.rooms || []).filter(p => p.playerid !== A.room);
+    openSheet(`<div class="kicker">${T("The queue")}</div><h3>${T("To another room")}</h3><div class="dim">${T("Send copies it there, at the same song and place; Swap trades the two rooms' queues.")}</div>
+      ${others.map(p => `<div class="qm-room"><b>${esc(roomName(p.playerid))}</b><span><button class="pill" data-act="qRoom" data-v="copy_to:${esc(p.playerid)}">${T("Send")}</button><button class="pill" data-act="qRoom" data-v="swap_with:${esc(p.playerid)}">${T("Swap")}</button></span></div>`).join("")}`);
+  },
+  qRoom: v => { const k = v.indexOf(":"); closeSheet(); qDo(v.slice(0, k), { to: v.slice(k + 1) }); }
+});
+// an album dragged by its grip to a new place among the albums to come (a song's own drag is Up next's)
+document.addEventListener("pointerdown", e => {
+  const g = e.target.closest && e.target.closest(".qb-grip"); if (!g) return;
+  e.preventDefault();
+  const blk = g.closest(".qb"), list = blk.parentNode, blks = Array.prototype.slice.call(list.children).filter(x => x.classList.contains("qb"));
+  const from = blks.indexOf(blk), top = blks.map(b => b.offsetTop), hh = blks.map(b => b.offsetHeight), H = hh[from], y0 = e.clientY;
+  let to = from; A.dragging = true; blk.classList.add("dragging");
+  const move = ev => {
+    const dy = ev.clientY - y0, c = top[from] + H / 2 + dy; blk.style.transform = "translateY(" + dy + "px)"; to = from;
+    for (let i = 0; i < from; i++) { if (c < top[i] + hh[i] / 2) { to = i; break; } }
+    if (to === from) for (let i = blks.length - 1; i > from; i--) { if (c > top[i] + hh[i] / 2) { to = i; break; } }
+    blks.forEach((b, i) => { if (b !== blk) b.style.transform = from < to && i > from && i <= to ? "translateY(" + (-H) + "px)" : from > to && i < from && i >= to ? "translateY(" + H + "px)" : ""; });
+  };
+  const up = () => {
+    document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up);
+    blks.forEach(b => { b.style.transform = ""; }); blk.classList.remove("dragging"); A.dragging = false;
+    if (to === from) return;
+    const tgt = to > from ? blks[to + 1] : blks[to], s = +blk.dataset.start, en = +blk.dataset.end, ix = [];
+    for (let i = s; i <= en; i++) ix.push(i);
+    list.insertBefore(blk, tgt || null); // at once; the server's answer redraws it
+    qDo("move", { indexes: ix, to: tgt ? { before: +tgt.dataset.start } : "end" });
+  };
+  document.addEventListener("pointermove", move); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
+});
 // a format in words: DSD by its rate (DSD64 is 64 × 44.1 kHz), lossless by bits and rate, the rest by bitrate
 const LOSSLESS_TYPES = ["flc", "wav", "aif", "alc", "wvp", "ape", "pcm"], DSD_TYPES = ["dsf", "dff", "dsd"];
 /* ───────────────────────── the sound of an album ─────────────────────────

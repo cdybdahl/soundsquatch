@@ -81,6 +81,7 @@ import genres as house_genres  # noqa: E402
 import turntable  # noqa: E402
 import autoplay  # noqa: E402
 import sound  # noqa: E402
+import queue_mgr  # noqa: E402  (the queue as albums, and its tools)
 from PIL import Image  # noqa: E402  (python3-pil, already on the server)
 
 LMS = os.environ.get("LMS_URL", "http://127.0.0.1:9000")  # where it looks first; found on the network when not there (find_lms). LMS_URL is deprecated (Settings holds the address); kept so a house that set it starts as before
@@ -8020,6 +8021,22 @@ def autoplay_preview(req):
             "songs": [{k: x.get(k) for k in ("artist", "title", "album", "why", "outside", "cover", "track_id", "url")} for x in picks]}
 
 
+def queue_ctx():
+    """What queue_mgr borrows of the server (looked up as called, so each is the current one)."""
+    with lib_lock:
+        albums = list(library["albums"])
+    return queue_mgr.Ctx(rpc, kv_get, kv_set, albums=lambda: albums, radio=lambda p: set(radio_added.get(p) or ()),
+                         why=lambda: kv_get("autoplay_why", {}) or {}, playlist_add=playlist_add)
+
+
+def queue_do(req):
+    """A room's queue changed as albums (queue_mgr.do): moved, removed, sorted, gathered, kept, swapped, put back."""
+    p = req.get("player") or ""
+    if not lms_qobuz.PLAYER.match(p):
+        return {"error": "no room"}
+    return queue_mgr.do(queue_ctx(), dict(req, player=p))
+
+
 def room_radio(req):
     """A room's radio (autoplay when its queue runs low): read, or turned on or off."""
     p = req.get("player") or ""
@@ -10071,6 +10088,14 @@ class Handler(BaseHTTPRequestHandler):
                 w = int(qs.get("w") or 0)
                 got = picture(qs.get("u", ""), w if w in PICTURE_WIDTHS else None)
                 return self.reply(*got, "max-age=31536000, immutable") if got else self.reply(b"", "text/plain", "no-store", 404)
+            if url.path == "/api/queue":
+                p = qs.get("player") or PLAYER
+                if not lms_qobuz.PLAYER.match(p or ""):
+                    return self.reply({"error": "no room"})
+                try:
+                    return self.reply(queue_mgr.state(queue_ctx(), p))
+                except Exception as e:
+                    return self.reply({"error": f"{type(e).__name__}: {e}"[:200]})
             if url.path == "/api/library":
                 if not library["albums"]:
                     load_library()
@@ -10275,7 +10300,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/queue-do": queue_do, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:
