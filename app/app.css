@@ -152,7 +152,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; margin: 0; letter-sp
 .spot .meta { font: 600 12px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); margin-bottom: 16px; }
 .spot p, .story p, .review p { font: 19px/1.62 var(--serif); color: rgba(242, 236, 226, .88); margin: 0 0 1em; -webkit-user-select: text; user-select: text; }
 p.dc::first-letter { float: left; font: 700 4.2em/.8 var(--display); padding: .06em .1em 0 0; color: var(--accent); }
-.mini { display: flex; gap: 10px; margin-top: 18px; }
+.mini { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; } /* up to six covers: a second line on a phone, not past its edge */
 .mini img { width: 72px; height: 72px; border-radius: 4px; object-fit: cover; }
 .links { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 16px; }
 .link { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 20px 16px; border: 1px solid var(--rule); border-radius: 10px; background: var(--bg2); }
