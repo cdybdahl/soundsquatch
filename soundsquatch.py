@@ -5052,6 +5052,10 @@ def qobuz(req):
         with db() as c:
             keys = {(k, kk) for k, kk in c.execute("select kind, k from bans")}
         return {"songs": [x for x in svc().songs(term, player) if not (keys and banned({"artist": x["artist"], "title": x["title"]}, keys))]}
+    if action in ("queue", "aqueue"):  # at the end of what you chose: before the radio's picks yet to play
+        out = {}
+        placed = queue_mgr.add_next(queue_ctx(), player, lambda: out.update(svc().act(dict(req, term=term), player)), "end")
+        return out if out else placed
     out = svc().act(dict(req, term=term), player)
     if action in ("keep", "akeep") and out.get("result") == "added":  # on the shelves now, not after Lyrion's scan
         joining(out.get("artist") or "", out.get("album") or "", req.get("year"), req.get("cover"))
@@ -6554,9 +6558,8 @@ def away_queue(req):
     if req.get("how") == "next":  # after the song playing and what was sent next before (queue_mgr.add_next)
         r = queue_mgr.add_next(queue_ctx(), player, lambda: [rpc(player, "playlist", "add", u) for u in urls], "album" if req.get("unit") == "album" else "song")
         return dict(r, queued=r.get("n", 0)) if r.get("ok") else r
-    for u in urls:
-        rpc(player, "playlist", "add", u)
-    return {"ok": True, "queued": len(urls)}
+    r = queue_mgr.add_next(queue_ctx(), player, lambda: [rpc(player, "playlist", "add", u) for u in urls], "end")  # before the radio's picks yet to play
+    return dict(r, queued=r.get("n", 0)) if r.get("ok") else r
 
 
 def playlist_add(req):
@@ -8392,7 +8395,7 @@ def queue_next(req):
     """Music sent "next" (queue_mgr.add_next): a library album or songs (by Lyrion's add command, which must be one), or
     songs by their addresses. An album goes after the album playing (unit "album"), a song after the song playing;
     both after what was sent next before."""
-    p, unit = req.get("player") or "", "album" if req.get("unit") == "album" else "song"
+    p, unit = req.get("player") or "", req.get("unit") if req.get("unit") in ("album", "end") else "song"
     if not lms_qobuz.PLAYER.match(p):
         return {"error": "no room"}
     cmd, urls = [str(c) for c in (req.get("cmd") or [])][:8], song_urls(req) if (req.get("urls") or req.get("url")) else []

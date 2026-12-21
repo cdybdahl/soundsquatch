@@ -194,5 +194,35 @@ class PutBackKeepsPlaying(unittest.TestCase):
         self.assertEqual((lyr.urls(ME), lyr.q[ME][lyr.cur[ME]], lyr.time[ME]), (["f/a1", "f/a2", "f/b1"], "f/a2", 40.0))
 
 
+class EndBeforeTheRadio(unittest.TestCase):
+    """Music sent to the end of the queue goes before the radio's picks yet to play: what you chose ahead of what the squatch
+    chose (2026-12-21: a Maybeshewill album landed behind five Squatchmix songs added while it was being looked for)."""
+
+    def setUp(self):
+        self.lyr = Lyrion()
+        self.lyr.load(ME, ["f/a1", "f/a2", "f/c1", "f/c2"], cur=0)  # First playing; Third the radio's, still to come
+        self.ctx = ctx_for(self.lyr, radio={"f/c1", "f/c2"})
+
+    def test_an_album_added_goes_before_the_radios_picks(self):
+        qm.add_next(self.ctx, ME, adder(self.lyr, "f/b1", "f/b2"), "end", sleep=lambda s: None)
+        self.assertEqual(self.lyr.urls(ME), ["f/a1", "f/a2", "f/b1", "f/b2", "f/c1", "f/c2"])
+
+    def test_with_no_radio_picks_it_simply_goes_last(self):
+        lyr = Lyrion()
+        lyr.load(ME, ["f/a1", "f/a2"], cur=0)
+        qm.add_next(ctx_for(lyr), ME, adder(lyr, "f/b1"), "end", sleep=lambda s: None)
+        self.assertEqual(lyr.urls(ME), ["f/a1", "f/a2", "f/b1"])
+
+    def test_moved_to_the_end_lands_before_them_too(self):
+        self.lyr.load(ME, ["f/a1", "f/b1", "f/a2", "f/c1", "f/c2"], cur=0)
+        qm.do(self.ctx, {"player": ME, "what": "move", "indexes": [1], "to": "end"})
+        self.assertEqual(self.lyr.urls(ME), ["f/a1", "f/a2", "f/b1", "f/c1", "f/c2"])
+
+    def test_a_pick_already_playing_is_not_waited_behind(self):
+        self.lyr.load(ME, ["f/a1", "f/c1", "f/c2"], cur=1)  # the radio's first pick playing
+        qm.add_next(self.ctx, ME, adder(self.lyr, "f/b1"), "end", sleep=lambda s: None)
+        self.assertEqual(self.lyr.urls(ME), ["f/a1", "f/c1", "f/b1", "f/c2"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3904,6 +3904,10 @@ function nextWords(title, r) { return r && r.after ? T("{title} plays after “{
 function queueNext(body, title) {
   return inOrder().then(() => api("/api/queue-next", Object.assign({ player: A.room }, body))).then(r => { if (r.error) return toast(r.error); toast(nextWords(title, r)); setTimeout(poll, 250); return r; }).catch(noAnswer);
 }
+// music sent to the end of the queue: the end of what you chose, before the radio's picks yet to play (queue_mgr.add_next "end")
+function queueEnd(body, title) {
+  return api("/api/queue-next", Object.assign({ player: A.room, unit: "end" }, body)).then(r => { if (r.error) return toast(r.error); toast(`${title} is queued`); setTimeout(poll, 250); return r; }).catch(noAnswer);
+}
 function inOrder() { return A.st && +A.st["playlist shuffle"] ? lms(A.room, ["playlist", "shuffle", 0]) : Promise.resolve(); }
 // a song's own rows in a queue menu (a station of its artist, Squatchblock, less or more often): in the same sheet as
 // moving it, not behind a More that opened a second one (Chad, 2026-12-20: "why the extra click?")
@@ -3980,7 +3984,7 @@ const ACT = {
   back: () => back(),
   playAlbum: v => { const a = A.byId.get(+v); if (+v < 0) return a && ACT.awayChip(JSON.stringify([a[2], a[1], a[4] || ""])); inOrder().then(() => send(["playlistcontrol", "cmd:load", "album_id:" + v], `Spinning ${a ? a[1] : T("the album")} in ${roomName(A.room)}`)); },
   nextAlbum: v => { const a = A.byId.get(+v); queueNext({ cmd: ["playlistcontrol", "cmd:add", "album_id:" + v], unit: "album" }, a ? a[1] : T("The album")); },
-  queueAlbum: v => { const a = A.byId.get(+v); if (+v < 0) return toast(T("Still joining your library: a moment")); send(["playlistcontrol", "cmd:add", "album_id:" + v], `${a ? a[1] : T("The album")} is queued`); },
+  queueAlbum: v => { const a = A.byId.get(+v); if (+v < 0) return toast(T("Still joining your library: a moment")); queueEnd({ cmd: ["playlistcontrol", "cmd:add", "album_id:" + v] }, a ? a[1] : T("The album")); },
   playTrack: v => { const p = v.split(":"); inOrder().then(() => send(["playlistcontrol", "cmd:load", "album_id:" + p[0], "play_index:" + p[1]])); },
   playSong: v => send(["playlistcontrol", "cmd:load", "track_id:" + v], T("Playing")),
   // a connection's songs, in order: each found on its album by title (by its number when the title differs; a
@@ -5061,7 +5065,7 @@ const ACT = {
       const tr = d.tracks[+p[1]]; closeSheet();
       if (v === "play") ACT.playTrack(p.join(":"));
       else if (v === "next") queueNext({ cmd: ["playlistcontrol", "cmd:add", "track_id:" + tr.id], unit: "song" }, tr.title);
-      else if (v === "queue") send(["playlistcontrol", "cmd:add", "track_id:" + tr.id], `${tr.title} is queued`);
+      else if (v === "queue") queueEnd({ cmd: ["playlistcontrol", "cmd:add", "track_id:" + tr.id] }, tr.title);
       else if (v === "radio") startRadio(tr.id, `Radio from ${tr.title}`);
     });
   },
@@ -5126,7 +5130,7 @@ const ACT = {
       ${songLeans(x)}</div>
       <p class="plan-note">${T("{Mix} and stations will skip it in every room. Music you play yourself still plays in full. Unblock it in Settings, Squatchblock.", { mix: MIX(), Mix: MIX(1) })}</p></div>`);
   },
-  histSpin: (v, t) => { closeSheet(); if (v === "next") return queueNext({ urls: [t.dataset.src], unit: "song" }, t.dataset.title); send(["playlist", "add", t.dataset.src], `${t.dataset.title} is queued`); },
+  histSpin: (v, t) => { closeSheet(); if (v === "next") return queueNext({ urls: [t.dataset.src], unit: "song" }, t.dataset.title); queueEnd({ urls: [t.dataset.src] }, t.dataset.title); },
   queueBan: (v, t) => {
     const i = $("#sheet [data-queue]").dataset.queue;
     closeSheet();

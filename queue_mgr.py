@@ -351,6 +351,10 @@ def run(ctx, player, what, req):
         if not movers:
             return {"error": "nothing to move"}
         to = req.get("to")
+        if to == "end":  # the end of what you chose: before the radio's picks yet to play
+            tail = radio_tail(loop, cur, ctx.radio(player), set(movers))
+            if tail is not None:
+                to = {"before": tail}
         order = place(n, cur, movers, to if to in ("next", "end") or isinstance(to, dict) else "next")
         if order == list(range(n)):
             return {"ok": True}
@@ -585,6 +589,20 @@ def next_spot(loop, cur, movers, unit, nexts):
     return i if i in by_i else None
 
 
+def radio_tail(loop, cur, radio, skip=()):
+    """Where the queue's trailing run of the radio's picks yet to play begins (the index), or None: music added to the end
+    goes before it, what you chose ahead of what the squatch chose (Chad, 2026-12-21)."""
+    start = None
+    for t in sorted(loop, key=idx, reverse=True):
+        i = idx(t)
+        if i in skip:
+            continue
+        if i <= cur or t.get("url") not in radio:
+            break
+        start = i
+    return start
+
+
 def add_next(ctx, player, add, unit="song", wait=10.0, sleep=time.sleep):
     """Music sent "next": added at the end by add() (Lyrion's, a plugin's), then moved to its place (next_spot). A
     plugin may add its songs a moment later, so the queue is read until it stops growing. {"ok", "n", "after"}:
@@ -611,14 +629,15 @@ def add_next(ctx, player, add, unit="song", wait=10.0, sleep=time.sleep):
         allk = ctx.kv_get(NEXTS, {}) or {}
         upcoming = {t.get("url") for t in loop if idx(t) > cur}
         nexts = [u for u in (allk.get(player) or []) if u in upcoming]  # what played, or went, is forgotten
-        before = next_spot(loop, cur, set(movers), unit, set(nexts))
+        before = radio_tail(loop, cur, ctx.radio(player), set(movers)) if unit == "end" else next_spot(loop, cur, set(movers), unit, set(nexts))
         if before is not None:
             rest = [i for i in range(len(loop)) if i not in set(movers)]
             pos = rest.index(before)
             apply_order(ctx, player, rest[:pos] + movers + rest[pos:])
         by_i = {idx(t): t for t in loop}
-        allk[player] = (nexts + [by_i[i].get("url") for i in movers if by_i[i].get("url")])[-300:]
-        ctx.kv_set(NEXTS, allk)
+        if unit != "end":  # only what was sent next holds its place for the next one sent
+            allk[player] = (nexts + [by_i[i].get("url") for i in movers if by_i[i].get("url")])[-300:]
+            ctx.kv_set(NEXTS, allk)
         prev = by_i.get((before if before is not None else n0) - 1)  # what plays just before them
         playing = by_i.get(cur)
         if not prev or idx(prev) == cur:
