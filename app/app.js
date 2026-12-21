@@ -1073,7 +1073,7 @@ function plugCard(p, it) {
   const n = plugName(it.name), own = plugOwned(n);
   if (own) return albumCard(own, "q");
   const img = plugPic(it.image), mine = n.artist && onShelves(n.artist);
-  return `<a class="card q" href="${awayHref(n.artist, n.title, img)}"><div class="art">${img ? `<img loading="lazy" decoding="async" src="${esc(img)}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}<button class="chip" data-act="plugPlay" data-v="${esc(JSON.stringify({ tag: p.tag, id: it.id, name: n.title }))}" aria-label="${T("Spin it")}">${icon("play")}</button>
+  return `<a class="card q" href="${awayHref(n.artist, n.title, img)}"><div class="art">${img ? `<img loading="lazy" decoding="async" src="${esc(img)}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`}<button class="chip" data-act="plugPlay" data-v="${esc(JSON.stringify({ tag: p.tag, id: it.id, name: n.title }))}" aria-label="${T("Spin it")}">${icon("play")}</button>${n.artist && n.title ? `<button class="chip chip-add" data-act="awayAddTo" data-v="${esc(JSON.stringify([n.artist, n.title, img || ""]))}" aria-label="${T("Add to…")}">${icon("queue")}</button>` : ""}
     ${mine && p.badge ? `<span class="badge">${T("Your artist")}</span>` : p.badge ? `<span class="badge">${p.badge}</span>` : ""}</div><div class="t">${esc(n.title)}</div><div class="s">${esc(n.artist)}${n.year ? " &middot; " + n.year : ""}</div></a>`;
 }
 // a plugin's shelf as drawn, marked so it can be drawn again where it is (an empty one leaves a hidden marker): what
