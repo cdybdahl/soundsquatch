@@ -1401,5 +1401,7 @@
  "The squatch suggests": "De squatch raadt aan",
  "You are here": "Je bent hier",
  "Queue retention": "Bewaren in de wachtrij",
- "The queue shows this many songs after they've played. Full history is always retained on the History page.": "De wachtrij toont zoveel nummers nadat ze gespeeld zijn. De volledige geschiedenis blijft altijd bewaard op de pagina Geschiedenis."
+ "The queue shows this many songs after they've played. Full history is always retained on the History page.": "De wachtrij toont zoveel nummers nadat ze gespeeld zijn. De volledige geschiedenis blijft altijd bewaard op de pagina Geschiedenis.",
+ "Rated {n} of 5": "Gewaardeerd: {n} van 5",
+ "Rating cleared": "Waardering gewist"
 }

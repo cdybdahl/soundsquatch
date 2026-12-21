@@ -3792,6 +3792,26 @@ def rate_album(req):
     return dict(album_ratings(int(req.get("album_id") or 0)), count=int(got.get("count") or 0), scanning=bool(got.get("scanning")))
 
 
+def rate_track(req):
+    """One song rated in Lyrion through Ratings Light (stars 0-5, halves allowed; 0 unrates), wherever it shows: by its
+    id, or (History's plays) by its artist and title among the library's songs. Chad, 2026-12-21: rate tracks wherever
+    they show."""
+    if not HAVE.get("ratings"):
+        return {"error": "Ratings Light isn't installed"}
+    tid = int(req.get("id") or 0)
+    if tid <= 0 and req.get("title"):
+        want_a, want_t = key(req.get("artist") or ""), track_word(req.get("title") or "")
+        for t in rpc("", "titles", "0", "50", "search:" + str(req["title"])[:200], "tags:au").get("titles_loop") or []:
+            if (t.get("url") or "").startswith("file:") and track_word(t.get("title") or "") == want_t and (not want_a or key(t.get("artist") or "") == want_a or want_a in [key(x) for x in split_artists(t.get("artist") or "")]):
+                tid = int(t["id"])
+                break
+    if tid <= 0:
+        return {"error": "that song isn't in your library"}
+    stars = max(0.0, min(5.0, round(float(req.get("stars") or 0) * 2) / 2))
+    rpc("", "ratingslight", "setratingpercentnoclient", str(tid), str(int(stars * 20)))
+    return {"ok": True, "id": tid, "rating": int(stars * 20)}
+
+
 def ratings_ready():
     """Album stars are Lyrion's (Ratings Light's) once the house's own have gone over to it, or when there were none."""
     if kv_get("ratings-carried"):
@@ -10644,7 +10664,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/save": lambda r: (backend_ma.config_save(r.get("kind"), r.get("id"), r.get("values") or {}), {"ok": True})[1] if backend_ma.ON else {"error": "not Music Assistant"},
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
-                  "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
+                  "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/rate-track": rate_track, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
                   "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/track-titles": track_titles_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/queue-do": queue_do, "/api/queue-next": queue_next, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}

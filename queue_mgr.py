@@ -21,7 +21,7 @@ import time
 import match
 
 LOCK = threading.Lock()
-TAGS = "aAlKcdjJNtyeui"  # artist, album artist, album, artwork, cover, duration, track art, remote title, track no., year, album id, url, disc
+TAGS = "aAlKcdjJNtyeuiR"  # artist, album artist, album, artwork, cover, duration, track art, remote title, track no., year, album id, url, disc, rating (Ratings Light, 0-100)
 KEEPS, UNDO, LOOSE = "queue-keeps", "queue-undo", "queue-loose"  # loose: songs of an album shown each on its own (split into songs)
 UNDO_KEEP, UNDO_HOURS = 8, 24
 SORTS = ("artist", "year", "title", "length", "random", "reverse")

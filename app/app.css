@@ -2377,3 +2377,14 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .qm-jump { position: sticky; bottom: 14px; z-index: 5; display: flex; align-items: center; gap: 8px; margin: 12px 0 0 auto; height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--accent); background: var(--bg2); color: var(--accent); font: 600 13px var(--sans); box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
 .qm-jump[hidden] { display: none; }
 .qm-jump .ic { width: 14px; height: 14px; }
+/* a song's rating wherever it shows: small on a row, the whole row in its menu and in Now Playing */
+.tr-rate { display: inline-flex; align-items: center; gap: 1px; flex: none; }
+.tr-rate .star { width: 22px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--faint); }
+.tr-rate .star.on { color: var(--accent); }
+.tr-rate .star .ic { width: 14px; height: 14px; }
+.tr-rate.full .star { width: 36px; height: 40px; }
+.tr-rate.full .star .ic { width: 20px; height: 20px; }
+.tr-rate-row { display: flex; align-items: center; gap: 12px; margin: 14px 0 4px; font: 600 12px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+.np-info > .tr-rate { margin: 2px 0 6px -6px; }
+.trk-rate { display: inline-flex; margin-left: auto; margin-right: 10px; }
+.trk-rate:empty { display: none; }
