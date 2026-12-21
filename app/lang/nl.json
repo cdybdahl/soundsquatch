@@ -1368,9 +1368,7 @@
  "Hear the show": "Luister naar het concert",
  "All {n} songs": "Alle {n} nummers",
  "{n} of Lyrion's own mixers": "{n} van Lyrions eigen mixers",
- "Heard it through": "Helemaal beluisterd",
  "New to you": "Nieuw voor jou",
- "Spinning {title} in {room}": "{title} draait in {room}",
  "Named by their files": "Genoemd naar hun bestand",
  "Songs with file names for titles": "Nummers met een bestandsnaam als titel",
  "Their files carry no title, so Lyrion shows the file's name. Look over the titles below (change any), then write them into the files.": "Hun bestanden hebben geen titel, dus toont Lyrion de bestandsnaam. Kijk de titels hieronder na (pas aan wat nodig is) en schrijf ze dan in de bestanden.",
@@ -1397,5 +1395,8 @@
  "Songs, selected by the squatch. Inspired by what's playing now.": "Nummers, gekozen door de squatch. Geïnspireerd door wat er nu speelt.",
  "Whole albums, selected by the squatch. Inspired by what's playing now.": "Hele albums, gekozen door de squatch. Geïnspireerd door wat er nu speelt.",
  "Change the room": "Kies een andere kamer",
- "Squatchblock this album": "Squatchblock dit album"
+ "Squatchblock this album": "Squatchblock dit album",
+ "played {n} times": "{n} keer gespeeld",
+ "Squatchmix's finds you keep letting play": "Vondsten van Squatchmix die je steeds laat spelen",
+ "Worth a closer look": "Het bekijken waard"
 }

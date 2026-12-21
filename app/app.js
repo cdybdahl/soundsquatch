@@ -1036,7 +1036,7 @@ function drawDiscover(el) {
   }
   $("#d-body", el).innerHTML = discOrder(false).filter(k => parts[k]).map(k => parts[k]).join("");
   becauseFill(el, "#d-because", html => html);
-  heardFill(el, "#d-heard", (k, h, body) => section(k, h, body, `<a class="all" href="#/history">${T("History")}</a>`));
+  heardFill(el, "#d-heard", (k, h, body) => section(k, h, body));
   PLUG_SHELVES.forEach(p => { if ($("#d-" + p.k, el)) plugShelf(p).then(html => { const box = $("#d-" + p.k, el); if (box) box.outerHTML = plugMark(p, html); }); });
   if ($("#d-spot", el)) profile(h.spotlight).then(p => { const box = $("#d-spot", el); if (box) box.outerHTML = spotlightHtml(p); }).catch(() => {});
 }
@@ -1234,16 +1234,15 @@ function becauseFill(el, sel, wrap) {
     return profile(who).then(p => { const b = $(sel, el); if (!b) return; const html = becauseHtml(p); if (html) b.outerHTML = wrap(html); else b.remove(); });
   }).catch(() => {});
 }
-// songs from beyond the library heard right through lately, their albums not kept yet: one tap keeps the album or
-// spins the song again (QA 2026-12-20: 62 new artists heard in a week, 5 kept; keeping meant digging through History)
+// Worth a closer look: albums by artists from beyond the library you've let play again and again this month (the server
+// counts: two or more heard right through), each a cover with Spin it and the queue's button (Your library keeps it)
 function heardFill(el, sel, wrap) {
   api("/api/heard-new").then(r => {
     const box = $(sel, el); if (!box) return;
-    const xs = (r.songs || []).filter(x => !A.artistInfo.get(ak(splitArtist(x.artist))) && !isBanned(splitArtist(x.artist))).slice(0, 8);
+    const xs = (r.albums || []).filter(x => !A.artistInfo.get(ak(splitArtist(x.artist))) && !isBanned(splitArtist(x.artist))).slice(0, 12);
     if (!xs.length) return box.remove();
-    const row = x => `<div class="heard-row"><a href="${artistHref(splitArtist(x.artist))}"><b>${esc(x.title)}</b><em>${esc(x.artist)}${x.album ? " &middot; " + esc(x.album) : ""}</em>${x.why ? `<i>${esc(x.why)}</i>` : ""}</a>
-      <span class="heard-acts"><button class="pill" data-act="heardSpin" data-v="${esc(x.src)}" data-title="${esc(x.title)}" aria-label="${T("Spin it")}">${icon("play")}</button><button class="pill keep-log" data-act="keepLog" data-v="${esc(x.url)}" data-k="${esc(norm(x.artist + "|" + x.album))}">${icon("plus")}<span class="pl">${T("Add to library")}</span></button></span></div>`;
-    box.outerHTML = wrap(T("New to you"), T("Heard it through"), `<div class="heard-list">${xs.map(row).join("")}</div>`);
+    const card = x => qCard({ artist: x.artist, album: x.album, cover: x.cover }).replace(`<div class="s">${esc(x.artist)}</div>`, `<div class="s">${esc(x.artist)} &middot; ${T("played {n} times", { n: x.n })}</div>`);
+    box.outerHTML = wrap(T("Squatchmix's finds you keep letting play"), T("Worth a closer look"), shelf(xs.map(card)));
   }).catch(() => { const b = $(sel, el); if (b) b.remove(); });
 }
 function becauseHtml(p) {
@@ -1748,7 +1747,7 @@ VIEWS.front = function (el) {
       const a = $(".fp-story.lead > a", el), img = p.hero || p.thumb; if (a && img && !a.querySelector("img")) a.innerHTML = `<figure><img src="${esc(pic(img, 1600))}" alt=""></figure>`;
     }).catch(() => {});
     becauseFill(el, "#fp-because", html => html.replace('<section class="sec', '<section class="sec fp-sec'));
-    heardFill(el, "#fp-heard", (k, h, body) => sec(k, `${h} <a class="fp-all" href="#/history">${T("History")}</a>`, body));
+    heardFill(el, "#fp-heard", (k, h, body) => sec(k, h, body));
     if (h.spotlight) profile(h.spotlight).then(p => {
       const box = $("#fp-artist", el); if (!box) return;
       const text = (p.qobuz && p.qobuz.bio) || (p.wiki && p.wiki.extract) || "";
@@ -3035,7 +3034,7 @@ const PLUGIN_FOR = { archive: "ArchiveLMA", stations: "Don't Stop the Music and 
 /* Discover's order: each look its own until the house drags one into Settings' list, then both follow it (each skipping
    what it doesn't draw); a section added since takes its place after the one it follows in the look's own order.
    The cover stories (the classic page's top, the front's lead) aren't in it: the page starts with them. */
-// what finds new music near the top (Beyond your library, Heard it through, By ear): it had sat second to last (QA 2026-12-20)
+// what finds new music near the top (Beyond your library, Worth a closer look, By ear): it had sat second to last (QA 2026-12-20)
 const DISC_CLASSIC = ["a1001", "stations", "because", "beyond", "heard", "sounds", "rotation", "back", "new", "listenlater", "lbfresh", "pitchfork", "spotlight", "vinyl", "found", "fresh", "rediscover", "connections", "archive", "kexp", "loved", "round", "decade", "genre", "explored"];
 const DISC_FRONT = ["a1001", "found", "fresh", "beyond", "heard", "sounds", "vinyl", "stations", "spotlight", "rotation", "new", "back", "listenlater", "lbfresh", "pitchfork", "round", "because", "archive", "kexp", "rediscover", "connections", "decade", "genre", "loved", "explored"];
 function discOrder(mag) {
@@ -3046,7 +3045,7 @@ function discOrder(mag) {
 }
 const DISC = [["cover", T("Cover stories")], ["stations", T("Stations")], ["because", T("Kindred spirits")], ["rotation", T("On rotation")], ["back", T("Back to it")], ["new", T("New from your artists")],
   ["spotlight", T("Artist of the day")], ["fresh", T("New in your library")], ["found", T("Found by the squatch")], ["rediscover", T("Rediscover")], ["loved", T("Rated the highest")], ["archive", T("Live in your library")], ["listenlater", T("Listen later")], ["lbfresh", T("Fresh releases (ListenBrainz)")], ["pitchfork", T("Highly rated (Pitchfork)")],
-  ["connections", T("Connections")], ["beyond", T("Beyond your library")], ["round", T("Round numbers")], ["decade", T("A decade")], ["genre", T("Genre of the day")], ["vinyl", T("From the record shelf")], ["kexp", T("Live on KEXP")], ["sounds", T("Sounds like what you've played")], ["heard", T("Heard it through")], ["a1001", T("1001 Albums")], ["explored", T("Recently explored")]];
+  ["connections", T("Connections")], ["beyond", T("Beyond your library")], ["round", T("Round numbers")], ["decade", T("A decade")], ["genre", T("Genre of the day")], ["vinyl", T("From the record shelf")], ["kexp", T("Live on KEXP")], ["sounds", T("Sounds like what you've played")], ["heard", T("Worth a closer look")], ["a1001", T("1001 Albums")], ["explored", T("Recently explored")]];
 const toggle = (act, v, isOn, label, note) => `<button class="set-row toggle ${isOn ? "on" : ""}" data-act="${act}" data-v="${v}"><span><b>${label}</b>${note ? `<em>${note}</em>` : ""}</span><i class="sw"></i></button>`;
 VIEWS.settings = function (el, arg) {
   if (SET_TABS.some(t => t[0] === arg)) device.set("settab", arg);
@@ -4504,7 +4503,6 @@ const ACT = {
   setZoom: v => { device.set("zoom", +v); applyDevice(); if (current && current.kind === "settings") drawSettings(current.el); },
   setNpViz: () => { device.set("npviz", !npVizOn()); applyDevice(); if (!$("#np").hidden) drawNp(); if (current && current.kind === "settings") drawSettings(current.el); },
   setDev: v => { device.set(v, !device.get(v, false)); applyDevice(); if (current && current.kind === "settings") drawSettings(current.el); },
-  heardSpin: (v, t) => inOrder().then(() => send(["playlist", "play", v], T("Spinning {title} in {room}", { title: t.dataset.title, room: roomName(A.room) }))),
   keepLog: (v, t) => {
     const k = t.dataset.k, row = t.closest(".hist") || document;
     t.disabled = true;

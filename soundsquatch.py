@@ -5062,22 +5062,45 @@ def history(days):
     return {"plays": out}
 
 
-def heard_new(days=14):
-    """Songs from beyond the library heard right through lately, their album still not kept: the newest of each artist
-    (Discover's "Heard it through"). The squatch's finds that stuck with you, a tap from the shelves (QA 2026-12-20:
-    62 new artists heard in a week, 5 kept; keeping meant digging through History)."""
-    seen, out = set(), []
+def heard_new(days=30):
+    """Discover's "Worth a closer look": artists from beyond the library you've let play right through two or more times
+    in the last month, each as the album of theirs heard most, with its cover. A song not skipped once is no
+    recommendation; one artist let play again and again is (Chad, 2026-12-21: albums, not songs, and a stronger signal)."""
+    by = {}
     for x in history(days)["plays"]:
-        a = key(x["artist"])
-        if not x["url"] or x["library"] or x["outcome"] != "finished" or not a or a in seen:
+        if not x["url"] or x["library"] or x["outcome"] != "finished" or not x["artist"] or not x["album"]:
             continue
         if x["duration"] and x["played"] < 0.8 * x["duration"]:
             continue
-        seen.add(a)
-        out.append({k: x[k] for k in ("t", "title", "artist", "album", "url", "why", "src")})
-        if len(out) == 24:
+        e = by.setdefault(key(x["artist"]), {"artist": x["artist"], "n": 0, "last": 0, "albums": Counter(), "url": {}})
+        e["n"] += 1
+        e["last"] = max(e["last"], x["t"])
+        e["albums"][x["album"]] += 1
+        e["url"].setdefault(x["album"], x["url"])
+    out = []
+    for e in sorted(by.values(), key=lambda e: (-e["n"], -e["last"])):
+        if e["n"] < 2:
+            continue
+        alb = e["albums"].most_common(1)[0][0]
+        out.append({"artist": e["artist"], "album": alb, "n": e["n"], "cover": heard_cover(e["url"][alb])})
+        if len(out) == 16:
             break
-    return {"songs": out}
+    return {"albums": out}
+
+
+def heard_cover(url):
+    """A streamed song's cover, as Lyrion has it (kept: a cover doesn't change)."""
+    k = "heard-cover:" + url
+    got = kv_get(k)
+    if got is not None:
+        return got
+    try:
+        rows = rpc("", "songinfo", "0", "100", "url:" + url, "tags:K").get("songinfo_loop") or []
+        art = next((r["artwork_url"] for r in rows if isinstance(r, dict) and r.get("artwork_url")), "")
+    except Exception:
+        return ""
+    kv_set(k, art)
+    return art
 
 
 def ap_whys(rows):

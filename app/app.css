@@ -2284,16 +2284,6 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .qm-modes .seg button { white-space: nowrap; }
 .qm-np-line { letter-spacing: .06em; }
 @media (max-width: 760px) { .np-next .w-long { display: none; } .np-next .w-short, .np-next .qm-shuf { display: inline; } }
-/* Heard it through (Discover): songs from beyond the library heard right through, a tap from keeping their album */
-.heard-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 28px; }
-.heard-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); min-width: 0; }
-.heard-row > a { flex: 1; min-width: 0; color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: 2px; }
-.heard-row b { font: 600 15px/1.3 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.heard-row em { font-size: 13.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.heard-row i { font: italic 13px/1.3 var(--serif); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.heard-acts { display: flex; gap: 8px; flex: none; }
-.heard-acts .pill { min-height: 40px; min-width: 40px; justify-content: center; }
-@media (max-width: 760px) { .heard-list { grid-template-columns: minmax(0, 1fr); } .heard-acts .pl { display: none; } }
 /* the front page under 900px (an iPad upright, a phone): the column beside the lead falls under it, so its stories go
    small, two across, then a list with a picture at the side, and the lead's picture stops short of a whole screen, so
    the shelves begin within a screen or two, not four and a half (QA 2026-12-20) */
