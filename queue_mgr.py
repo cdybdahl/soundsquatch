@@ -488,3 +488,79 @@ def put(ctx, player, q):
             ctx.rpc(player, "time", str(int(q["time"])))
         if q["mode"] != "play":
             ctx.rpc(player, "pause", "1")
+
+
+# ───────────────────────── a queue replaced, kept first ─────────────────────────
+def save_before_replace(ctx, player):
+    """Before music replaces a room's queue (Spin it, a song tapped, a station, a playlist): the queue as it was, kept
+    among its earlier queues to put back. Only one worth keeping: two songs or more. Its id, or None."""
+    st, loop = read(ctx, player)
+    if len(loop) < 2:
+        return None
+    return snapshot(ctx, player, "replace", len(loop), len({block_key(t) for t in loop}), st, loop, names_of(loop, [idx(t) for t in loop]))
+
+
+# ───────────────────────── next: after the album playing, after what was sent next before ─────────────────────────
+NEXTS = "queue-nexts"  # player → the addresses sent "next" that haven't played yet (each later one goes after them)
+
+
+def next_spot(loop, cur, movers, unit, nexts):
+    """Where songs sent "next" go, as the index (in loop) they go before, or None for the end. After the song playing;
+    for an album (unit "album"), after the rest of the album playing too, so it isn't split. Either way after what was
+    sent next before and hasn't played (first sent, first played)."""
+    by_i = {idx(t): t for t in loop}
+    playing = by_i.get(cur)
+    here = block_key(playing) if playing else None
+    i = cur + 1
+    while i in by_i:
+        t = by_i[i]
+        if i in movers or (t.get("url") in nexts) or (unit == "album" and here and block_key(t) == here):
+            i += 1
+            continue
+        break
+    return i if i in by_i else None
+
+
+def add_next(ctx, player, add, unit="song", wait=10.0, sleep=time.sleep):
+    """Music sent "next": added at the end by add() (Lyrion's, a plugin's), then moved to its place (next_spot). A
+    plugin may add its songs a moment later, so the queue is read until it stops growing. {"ok", "n", "after"}:
+    after is the album the songs were placed after ("" when straight after the song playing)."""
+    with LOCK:
+        st, loop = read(ctx, player)
+        n0 = len(loop)
+        add()
+        waited, n1, still = 0.0, n0, 0
+        while waited < wait:
+            st, loop = read(ctx, player)
+            if len(loop) > n1:
+                n1, still = len(loop), 0
+            elif len(loop) > n0:
+                still += 1
+                if still >= 2:
+                    break
+            sleep(0.3)
+            waited += 0.3
+        if len(loop) <= n0:
+            return {"error": "nothing was added"}
+        cur = num(st.get("playlist_cur_index"))
+        movers = list(range(n0, len(loop)))
+        allk = ctx.kv_get(NEXTS, {}) or {}
+        upcoming = {t.get("url") for t in loop if idx(t) > cur}
+        nexts = [u for u in (allk.get(player) or []) if u in upcoming]  # what played, or went, is forgotten
+        before = next_spot(loop, cur, set(movers), unit, set(nexts))
+        if before is not None:
+            rest = [i for i in range(len(loop)) if i not in set(movers)]
+            pos = rest.index(before)
+            apply_order(ctx, player, rest[:pos] + movers + rest[pos:])
+        by_i = {idx(t): t for t in loop}
+        allk[player] = (nexts + [by_i[i].get("url") for i in movers if by_i[i].get("url")])[-300:]
+        ctx.kv_set(NEXTS, allk)
+        prev = by_i.get((before if before is not None else n0) - 1)  # what plays just before them
+        playing = by_i.get(cur)
+        if not prev or idx(prev) == cur:
+            after = ""
+        elif playing and block_key(prev) == block_key(playing) and (playing.get("album") or ""):
+            after = playing["album"]
+        else:
+            after = prev.get("album") if not block_key(prev).startswith("one:") and prev.get("album") else (prev.get("title") or "")
+        return {"ok": True, "n": len(movers), "after": after}

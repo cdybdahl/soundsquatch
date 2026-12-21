@@ -189,7 +189,7 @@ NOT_ARTISTS = {"various artists", "various", "unknown artist", "unknown", "", "a
 
 # ───────────────────────── settings: settings.json beside the script, today's values the defaults ─────────────────────────
 SETTINGS_FILE = os.environ.get("SETTINGS_FILE", os.path.join(DATA, "settings.json"))
-DISCOVER_SECTIONS = ["cover", "stations", "because", "rotation", "back", "new", "spotlight", "fresh", "rediscover", "loved", "archive", "listenlater", "lbfresh", "pitchfork", "connections", "beyond", "round", "decade", "genre", "vinyl", "kexp", "sounds", "a1001", "explored", "found"]
+DISCOVER_SECTIONS = ["cover", "stations", "because", "rotation", "back", "new", "spotlight", "fresh", "rediscover", "loved", "archive", "listenlater", "lbfresh", "pitchfork", "connections", "beyond", "round", "decade", "genre", "vinyl", "kexp", "sounds", "a1001", "explored", "found", "heard"]
 DEFAULTS = {
     "connections": {"lms_url": LMS, "ha_url": HA_URL, "listening_db": LOG_DB, "lms_user": "", "lms_password": "", "ma_url": os.environ.get("MA_URL", "")},  # a login only for a Lyrion that asks for one
     "features": {"home_assistant": bool(HA_URL), "squatches": True, "stations": True, "archive": True, "history": True, "credits": True, "lyrics": True,
@@ -948,6 +948,7 @@ def put_profile(name, data, complete):
 
 # ───────────────────────── Lyrion ─────────────────────────
 def rpc(player, *cmd, timeout=30):
+    before_replace(player, cmd)
     if backend_ma.ON:  # Music Assistant: a command it refused or never answered is raised, as Lyrion's not answering is
         got = backend_ma.lms(player, cmd)
         if got.get("_error"):
@@ -958,6 +959,35 @@ def rpc(player, *cmd, timeout=30):
     req = urllib.request.Request(LMS + "/jsonrpc.js", body, {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.load(r).get("result") or {}
+
+
+# ───────────────────────── a queue replaced: kept first, to put back ─────────────────────────
+# Lyrion's commands that empty a room's queue to put other music in: Spin it, a song tapped, a playlist, a station, an
+# album off the shelves played now (a plugin's "playlist play"), the turntable
+REPLACES = re.compile(r"^(playlistcontrol cmd:load\b|playlist (play|load|loadalbum|playalbum|loadtracks|resume)\b|\S+ playlist (play|load)\b|qobuz playalbum\b)")
+REQ = threading.local()  # this request's: the queue it kept (its id goes back as X-Queue-Undo), and quiet inside the queue's own tools
+replaced_at = {}  # player → when its queue was last kept before a replace (a station's few commands are one change)
+
+
+def before_replace(player, cmd):
+    """Before any command that replaces a room's queue, from anywhere (the app's own Lyrion calls pass through here
+    too): the queue as it was kept among its earlier queues (QA 2026-12-20: a card's play button wiped a 23-song queue
+    with nothing to put back). The queue's own tools keep theirs themselves."""
+    if not player or getattr(REQ, "quiet", False) or not REPLACES.match(" ".join(str(c) for c in cmd)) or not lms_qobuz.PLAYER.match(player):
+        return
+    now = time.time()
+    if now - replaced_at.get(player, 0) < 5:
+        return
+    replaced_at[player] = now
+    REQ.quiet = True
+    try:
+        sid = queue_mgr.save_before_replace(queue_ctx(), player)
+        if sid:
+            REQ.undo = sid
+    except Exception as e:
+        note_error("queue kept before a replace: %s" % e)
+    finally:
+        REQ.quiet = False
 
 
 # ───────────────────────── genres: the house's own, found for every album ─────────────────────────
@@ -1165,7 +1195,7 @@ def track_title_info(track_id):
     return {"title": t.get("title") or "", "local": bool(files), "original": json.loads(row[0]) if row else None}
 
 
-def track_title_edit(req):
+def track_title_edit(req, rescan=True):
     """A track's title put right in its files (every copy of it), the old title kept so it can be put back; its heart and
     stars follow it to the new title, and Lyrion looks again. Streamed tracks have no files to change."""
     t, files = track_files(req.get("id") or 0)
@@ -1200,7 +1230,7 @@ def track_title_edit(req):
             c.execute("update or replace marks set k = ? where kind = 'track' and k = ?", (base + track_word(new), base + track_word(old)))
     with db_lock, db() as c:
         c.execute("delete from tracks where data like ?", (f'%"id": {int(t["id"])},%',))  # its album's track list asked of Lyrion again
-    if written:
+    if written and rescan:
         rpc("", "rescan")
     return {"ok": True, "title": new, "written": written, "problems": problems[:5]}
 
@@ -1443,6 +1473,55 @@ def title_year(title):
     return 0
 
 
+FILE_EXT = re.compile(r"\.(mp3|flac|m4a|aac|ogg|opus|wav|aiff?|wma|ape|wv|alac)\s*$", re.I)
+
+
+def title_from_file(name, artist):
+    """A title for a song Lyrion named by its file ("01 - Fourth of July.mp3"): without the extension, the track number
+    and the artist in front. Offered for the house to look over, never written unasked."""
+    t = FILE_EXT.sub("", name or "").strip()
+    t = re.sub(r"^\s*(?:\d{1,2}[-.]\s?)?\d{1,3}(?:\s*[-._)]\s*|\s+)", "", t, count=1)
+    if artist:
+        t = re.sub(r"^\s*" + re.escape(artist) + r"\s*[-–:]\s*", "", t, count=1, flags=re.I)
+    return t.strip() or (name or "")
+
+
+def file_named_songs():
+    """Songs on the shelves whose title is their file's name (their files carry no title tag), by album, each with the
+    title Soundsquatch would give it. QA 2026-12-20: 108 at the house (Galaxie 500, Tom Zé), in search as
+    "Mogwai - Like Herod.mp3"."""
+    found = {}
+    for ext in ("mp3", "flac", "m4a", "ogg", "wav", "aif", "wma"):
+        try:
+            got = rpc("", "titles", "0", "2000", "search:." + ext, "tags:aluei").get("titles_loop") or []
+        except Exception:
+            continue
+        for t in got:
+            if FILE_EXT.search(t.get("title") or "") and str(t.get("url") or "").startswith("file:"):
+                found[t["id"]] = t
+    albums = {}
+    for t in sorted(found.values(), key=lambda t: (t.get("album") or "", int(t.get("tracknum") or 0) if str(t.get("tracknum") or "").isdigit() else 0, t.get("title") or "")):
+        a = albums.setdefault(t.get("album_id") or 0, {"id": t.get("album_id") or 0, "album": t.get("album") or "", "artist": t.get("artist") or "", "songs": []})
+        a["songs"].append({"id": t["id"], "now": t.get("title") or "", "title": title_from_file(t.get("title"), t.get("artist"))})
+    return list(albums.values())
+
+
+def track_titles_edit(req):
+    """Several songs' titles put right at once (Fixes: songs named by their file), Lyrion asked to look again once."""
+    edits = [e for e in (req.get("edits") or []) if isinstance(e, dict)][:500]
+    done, problems = 0, []
+    for e in edits:
+        r = track_title_edit({"id": e.get("id"), "title": e.get("title")}, rescan=False)
+        if r.get("error"):
+            problems.append(r["error"])
+        else:
+            done += 1
+            problems += r.get("problems") or []
+    if done:
+        rpc("", "rescan")
+    return {"ok": True, "done": done, "problems": problems[:5]}
+
+
 def fixes():
     """What's wrong in the library's data, each with the fix it needs: artists spelled two ways, albums in pieces (a disc
     each), albums with no year or copies whose years disagree, no cover, placeholder names. The house picks each fix;
@@ -1505,6 +1584,7 @@ def fixes():
     names = {copies(a[2], a[1]) + "|" + str(a[9]): (a[2], a[1]) for a in albums}
     out["year_overlays"] = [{"k": k, "year": y, "artist": names.get(k, ("", ""))[0], "album": names.get(k, ("", ""))[1]}
                             for k, y in (kv_get("year-overlays", {}) or {}).items()]
+    out["filenames"] = file_named_songs()
     out["ready"] = bool(shelves)  # just after a start the shelves aren't in yet: nothing found isn't nothing wrong
     out["writes"] = bool(settings["features"]["write_files"])
     return out
@@ -3738,8 +3818,10 @@ def away_play(req):
         return {"error": "no such player or record"}
     if not svc():
         return {"error": "no streaming service"}
-    return svc().play_release(term, int(req.get("index") or 0), int(req["track"]) if req.get("track") is not None else None,
-                              req.get("how") if req.get("how") in ("play", "insert") else "play", player, qid=str(req.get("qid") or "")[:40] or None)
+    track, qid = int(req["track"]) if req.get("track") is not None else None, str(req.get("qid") or "")[:40] or None
+    if req.get("how") in ("insert", "next"):  # next: after the album playing and what was sent next before (queue_mgr.add_next)
+        return queue_mgr.add_next(queue_ctx(), player, lambda: svc().play_release(term, int(req.get("index") or 0), track, "add", player, qid=qid), "album" if track is None else "song")
+    return svc().play_release(term, int(req.get("index") or 0), track, "play", player, qid=qid)
 
 
 def review(album_id, again=False):
@@ -4382,6 +4464,21 @@ def released_on(a, rgs, md):
     return first["date"] if first and first["date"][5:] == md else None
 
 
+MONTHS = {m: i + 1 for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"])}
+
+
+def says_other_day(text, date):
+    """Whether an album's write-up names another release day in the same year as date ("released on December 27,
+    1979" against MusicBrainz's 1979-12-20): then "this day" isn't sure, and the cover tells another album's. The
+    write-up's day said under the headline had contradicted it (QA 2026-12-20)."""
+    days = set()
+    for m in re.finditer(r"\b(january|february|march|april|may|june|july|august|september|october|november|december) (\d{1,2}),? (\d{4})\b|\b(\d{1,2}) (january|february|march|april|may|june|july|august|september|october|november|december),? (\d{4})\b", (text or "").lower()):
+        mon, day, yr = (m.group(1), m.group(2), m.group(3)) if m.group(1) else (m.group(5), m.group(4), m.group(6))
+        if yr == date[:4]:
+            days.add("%s-%02d-%02d" % (yr, MONTHS[mon], int(day)))
+    return bool(days) and date not in days
+
+
 def cover_stories():
     """Discover's cover, a new one each day: an album on the shelves released on this date (MusicBrainz's dates, from the
     profiles), a show in the Archive collections recorded on this date, and a record not heard lately. Each is drawn so
@@ -4409,15 +4506,19 @@ def cover_stories():
         date = released_on(a, d.get("rgs") or [], md)
         if date:
             dated.append((a, date))
-    if dated:
-        dated.sort(key=lambda x: (not x[0][4], x[1]))  # with a cover first
-        a, date = rng.choice([x for x in dated if x[0][4]] or dated)
+    dated.sort(key=lambda x: (not x[0][4], x[1]))  # with a cover first
+    pool = [x for x in dated if x[0][4]] or dated
+    while pool:
+        a, date = pool.pop(rng.randrange(len(pool)))
         try:
             review = review_of(a[2], a[1], album_id=a[0]) or ""  # fetched now if the background pass has not reached it
         except Exception:
             review = ""
+        if says_other_day(review, date):  # its own write-up says another day: another album's day, if there is one
+            continue
         stories.append({"kind": "day", "album_id": a[0], "title": a[1], "artist": a[2], "art": a[4], "date": date, "years": int(today[:4]) - int(date[:4]),
                         "text": review.split("\n\n")[0][:600] if review else "", "others": len(dated) - 1})
+        break
     # the shelves' people: a birthday, or the day one of them died
     try:
         st = people_story(md, today, rng)
@@ -4961,6 +5062,24 @@ def history(days):
     return {"plays": out}
 
 
+def heard_new(days=14):
+    """Songs from beyond the library heard right through lately, their album still not kept: the newest of each artist
+    (Discover's "Heard it through"). The squatch's finds that stuck with you, a tap from the shelves (QA 2026-12-20:
+    62 new artists heard in a week, 5 kept; keeping meant digging through History)."""
+    seen, out = set(), []
+    for x in history(days)["plays"]:
+        a = key(x["artist"])
+        if not x["url"] or x["library"] or x["outcome"] != "finished" or not a or a in seen:
+            continue
+        if x["duration"] and x["played"] < 0.8 * x["duration"]:
+            continue
+        seen.add(a)
+        out.append({k: x[k] for k in ("t", "title", "artist", "album", "url", "why", "src")})
+        if len(out) == 24:
+            break
+    return {"songs": out}
+
+
 def ap_whys(rows):
     """Why autoplay chose each play it chose: the reason kept when it put that song in a queue, the latest put in before
     the play began and within a day of it. Plays autoplay didn't choose have none."""
@@ -5333,7 +5452,10 @@ def kexp_play(req):
     player, url = req.get("player") or "", req.get("url") or ""
     if not lms_qobuz.PLAYER.match(player) or not re.match(r"^https://", url):
         return {"error": "no such room or session"}
-    rpc(player, "playlist", "insert" if req.get("how") == "insert" else "play", url, (req.get("title") or "Live on KEXP")[:200])
+    title = (req.get("title") or "Live on KEXP")[:200]
+    if req.get("how") == "insert":  # next: after the song playing and what was sent next before
+        return dict(queue_mgr.add_next(queue_ctx(), player, lambda: rpc(player, "playlist", "add", url, title), "song"), result="next")
+    rpc(player, "playlist", "play", url, title)
     return {"ok": True}
 
 
@@ -6309,8 +6431,11 @@ def away_queue(req):
         for u in urls[1:]:
             rpc(player, "playlist", "add", u)
         return {"ok": True, "queued": len(urls)}
-    for u in (reversed(urls) if req.get("how") == "next" else urls):  # inserted last first, so they play in order
-        rpc(player, "playlist", "insert" if req.get("how") == "next" else "add", u)
+    if req.get("how") == "next":  # after the song playing and what was sent next before (queue_mgr.add_next)
+        r = queue_mgr.add_next(queue_ctx(), player, lambda: [rpc(player, "playlist", "add", u) for u in urls], "album" if req.get("unit") == "album" else "song")
+        return dict(r, queued=r.get("n", 0)) if r.get("ok") else r
+    for u in urls:
+        rpc(player, "playlist", "add", u)
     return {"ok": True, "queued": len(urls)}
 
 
@@ -8034,7 +8159,31 @@ def queue_do(req):
     p = req.get("player") or ""
     if not lms_qobuz.PLAYER.match(p):
         return {"error": "no room"}
-    return queue_mgr.do(queue_ctx(), dict(req, player=p))
+    REQ.quiet = True  # its tools keep the queue themselves (Put back undoes them, and a put-back mustn't be kept again)
+    try:
+        return queue_mgr.do(queue_ctx(), dict(req, player=p))
+    finally:
+        REQ.quiet = False
+
+
+ADD_CMD = re.compile(r"^(playlistcontrol cmd:add|playlist add)\b")
+
+
+def queue_next(req):
+    """Music sent "next" (queue_mgr.add_next): a library album or songs (by Lyrion's add command, which must be one), or
+    songs by their addresses. An album goes after the album playing (unit "album"), a song after the song playing;
+    both after what was sent next before."""
+    p, unit = req.get("player") or "", "album" if req.get("unit") == "album" else "song"
+    if not lms_qobuz.PLAYER.match(p):
+        return {"error": "no room"}
+    cmd, urls = [str(c) for c in (req.get("cmd") or [])][:8], song_urls(req) if (req.get("urls") or req.get("url")) else []
+    if cmd and ADD_CMD.match(" ".join(cmd)):
+        add = lambda: rpc(p, *cmd)
+    elif urls:
+        add = lambda: [rpc(p, "playlist", "add", u) for u in urls]
+    else:
+        return {"error": "nothing to queue"}
+    return queue_mgr.add_next(queue_ctx(), p, add, unit)
 
 
 def room_radio(req):
@@ -9951,6 +10100,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         for h, v in (extra or {}).items():
             self.send_header(h, v)
+        if getattr(REQ, "undo", None):  # this request replaced a queue: the one it kept, for the app's Put back
+            self.send_header("X-Queue-Undo", REQ.undo)
+            REQ.undo = None
         if etag:
             self.send_header("ETag", etag)
         if zipped:
@@ -10014,6 +10166,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(b"", "text/plain", "no-store", 502)
 
     def do_GET(self):
+        REQ.undo, REQ.quiet = None, False
         url = urllib.parse.urlparse(self.path)
         qs = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         if url.path == LYRION_WEB or url.path.startswith(LYRION_WEB + "/"):
@@ -10254,6 +10407,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(archive_artist(qs.get("name", "")[:200]))
             if url.path == "/api/archive/search":
                 return self.reply(archive_search(qs.get("q", "")))
+            if url.path == "/api/heard-new":
+                return self.reply(heard_new(min(60, int(qs.get("days") or 14))))
             if url.path == "/api/history":
                 return self.reply(history(min(90, int(qs.get("days") or 14))))
             if url.path == "/api/diagnostics":
@@ -10267,6 +10422,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(b"", "text/plain", "no-store", 404)
 
     def do_POST(self):
+        REQ.undo, REQ.quiet = None, False
         size = int(self.headers.get("Content-Length") or 0)
         if size > 25 * 1024 ** 2:  # a picture sent from a device is the largest thing asked for
             self.close_connection = True
@@ -10288,8 +10444,13 @@ class Handler(BaseHTTPRequestHandler):
                 except backend_ma.Trouble as e:  # the app is told: Music Assistant's reason, or that it isn't answering
                     return self.reply({"error": str(e)[:200], "said": e.said, "refused": bool(e.said)}, status=502)
                 return self.reply({"id": 1, "result": got}, extra={"X-Shelves": library.get("etag") or ""})
+            try:
+                q = json.loads(body or b"{}").get("params") or ["", []]
+                before_replace(q[0] or "", q[1] if len(q) > 1 and isinstance(q[1], list) else [])
+            except (ValueError, AttributeError, TypeError):
+                pass
             return self.pass_to_lms("POST", body)
-        guarded = {"/api/ma/config/save", "/api/ma/config/action", "/api/settings", "/api/import", "/api/album-genres", "/api/track-title", "/api/art", "/api/remove", "/api/restore", "/api/artist-photo",
+        guarded = {"/api/ma/config/save", "/api/ma/config/action", "/api/settings", "/api/import", "/api/album-genres", "/api/track-title", "/api/track-titles", "/api/art", "/api/remove", "/api/restore", "/api/artist-photo",
                    "/api/ban", "/api/lean", "/api/station-edit", "/api/artist-tags", "/api/artist-who", "/api/story-pick"}  # what changes the house for everyone: settings, files, never-play, stations
         if self.path in guarded and not pin_ok(self.headers.get("X-Soundsquatch-PIN")):
             return self.reply({"error": "pin", "pin": True}, status=403)
@@ -10300,7 +10461,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/queue-do": queue_do, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/track-titles": track_titles_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/queue-do": queue_do, "/api/queue-next": queue_next, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:

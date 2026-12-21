@@ -40,6 +40,9 @@ img { display: block; }
 #rail a .srv1 { display: block; font-style: normal; margin-bottom: 3px; }
 #rail a.on { color: var(--ink); background: rgba(255, 255, 255, .06); }
 #rail a.on .ic { color: var(--accent); }
+#rail a.rail-phone { display: none; } /* Search, Queue and More: the phone's tab bar only */
+.more-list a.badged { position: relative; }
+.more-list a.badged::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); margin-left: auto; }
 
 /* ── the page ── */
 #main { position: fixed; left: var(--rail); right: 0; top: 0; bottom: calc(var(--barh) + var(--safe-b)); overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
@@ -124,6 +127,8 @@ h1, h2, h3 { font-family: var(--display); font-weight: 700; margin: 0; letter-sp
 .chip { position: absolute; right: 8px; bottom: 8px; width: 40px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; color: #fff;
   background: rgba(13, 12, 11, .55); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .chip .ic { width: 17px; height: 17px; margin-left: 2px; }
+.chip.chip-add { right: 54px; } /* beside Spin it: next or at the end, from any cover, not only the album's page (QA 2026-12-20) */
+.chip.chip-add .ic { margin-left: 0; }
 .noart { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font: italic 600 64px var(--display); color: var(--faint); background: linear-gradient(135deg, var(--bg3), var(--bg2)); }
 .noart.big { font-size: 160px; }
 .badge { position: absolute; left: 8px; top: 8px; padding: 3px 8px; border-radius: 4px; background: rgba(13, 12, 11, .7); font: 700 10px var(--sans); letter-spacing: .12em; text-transform: uppercase; }
@@ -376,6 +381,10 @@ input[type=range].vol::-webkit-slider-thumb { -webkit-appearance: none; width: 2
   #rail { justify-content: space-between; padding: 0 4px var(--safe-b); }
   #rail a { flex: 1; width: auto; min-width: 0; padding: 9px 0 7px; gap: 4px; border-radius: 10px; font: 600 9.5px/1 var(--sans); letter-spacing: 0; text-transform: none; }
   #rail a .ic { width: 23px; height: 23px; }
+  /* six tabs, each a finger wide with a word you can read: Discover, Albums, Artists, Search, Queue, More (the rest) */
+  #rail a[data-tab="vinyl"], #rail a[data-tab="genres"], #rail a[data-tab="playlists"], #rail a[data-tab="stations"], #rail a[data-tab="spoken"], #rail a[data-tab="history"], #rail a[data-tab="radio"] { display: none; }
+  #rail a.rail-phone { display: flex; }
+  #rail a { font-size: 10.5px; }
   #rail a .srv1 { display: none; }
   #rail a.on { background: none; }
   #main { bottom: calc(var(--barh) + 64px + var(--safe-b)); }
@@ -1525,7 +1534,12 @@ html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
   .mag-al .al-open { grid-template-columns: minmax(0, 1fr); gap: 22px; }
   .mag-al .mag-cover { max-width: 520px; }
   .al-acts button span { display: none; }
-  .al-acts .al-spin span { display: inline; }
+  .al-acts .al-spin span, .al-acts .add-to span { display: inline; } /* "Add to…" said, not a bare + (QA 2026-12-20) */
+  /* Spin it within the first screen: the buttons straight under the title, the standfirst and particulars after them */
+  .mag-al .al-head { display: flex; flex-direction: column; }
+  .mag-al .al-head .al-acts { order: 1; margin-top: 14px; }
+  .mag-al .al-head .mag-deck, .mag-al .al-head .mag-by, .mag-al .al-head .al-heard { order: 2; }
+  .mag-al .al-head .al-marks { order: 3; }
   .al-marks > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 .mag-al .mag-review h4.sub + h4.sub { border-top: 0; padding-top: 0; margin-top: -.2em; color: var(--accent); }
@@ -2231,7 +2245,8 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
   .ar-tabs button.on::after, .rec-tabs button.on::after { bottom: 0; }
 }
 @media (min-width: 761px) and (max-width: 1100px) { /* an iPad either way up: the queue's bar has room for its words and its line (room, what's left) */
-  .v-queue .mast-line { display: flex; }
+  .v-queue .mast-line { display: flex; white-space: normal; }
+  .v-queue .mast-line span { letter-spacing: .1em; overflow: visible; } /* the whole line read, not "11 T…" (QA 2026-12-20) */
   .v-queue .mast-acts .pl { display: inline; }
   .v-queue .mast-acts .pill { width: auto; height: 38px; padding: 0 14px; border-radius: 19px; }
 }
@@ -2269,3 +2284,50 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .qm-modes .seg button { white-space: nowrap; }
 .qm-np-line { letter-spacing: .06em; }
 @media (max-width: 760px) { .np-next .w-long { display: none; } .np-next .w-short, .np-next .qm-shuf { display: inline; } }
+/* Heard it through (Discover): songs from beyond the library heard right through, a tap from keeping their album */
+.heard-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 28px; }
+.heard-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); min-width: 0; }
+.heard-row > a { flex: 1; min-width: 0; color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: 2px; }
+.heard-row b { font: 600 15px/1.3 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.heard-row em { font-size: 13.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.heard-row i { font: italic 13px/1.3 var(--serif); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.heard-acts { display: flex; gap: 8px; flex: none; }
+.heard-acts .pill { min-height: 40px; min-width: 40px; justify-content: center; }
+@media (max-width: 760px) { .heard-list { grid-template-columns: minmax(0, 1fr); } .heard-acts .pl { display: none; } }
+/* the front page under 900px (an iPad upright, a phone): the column beside the lead falls under it, so its stories go
+   small, two across, then a list with a picture at the side, and the lead's picture stops short of a whole screen, so
+   the shelves begin within a screen or two, not four and a half (QA 2026-12-20) */
+.fp-story.lead figure img { max-height: 58vh; }
+@media (max-width: 900px) {
+  .fp-also { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 20px; }
+  .fp-also .fp-story h2 { font-size: 21px; }
+  .fp-also .fp-story figure img { aspect-ratio: 3 / 2; }
+  .fp-story.lead figure img { max-height: 46vh; }
+  .fp-story.lead figure.sq img { width: auto; max-width: 100%; margin: 0 auto; }
+}
+@media (max-width: 560px) {
+  .fp-also { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .fp-also .fp-story { display: grid; grid-template-columns: 92px minmax(0, 1fr); column-gap: 14px; align-items: start; padding: 12px 0; border-top: 1px solid var(--rule); }
+  .fp-also .fp-story > a:first-child { grid-row: 1 / span 5; }
+  .fp-also .fp-story figure { margin: 0; }
+  .fp-also .fp-story figure img, .fp-also .fp-story figure.sq img { aspect-ratio: 1; object-fit: cover; }
+  .fp-also .fp-story .mag-dept { margin-top: 0; }
+  .fp-also .fp-story h2 { font-size: 19px; margin: 2px 0 2px; }
+  .fp-also .fp-story .fp-spin { margin-top: 4px; }
+}
+/* Squatchblock-or-remove stands apart from Spin it at the row's far end, quiet: not one more button beside play (QA 2026-12-20) */
+.al-acts .ban-of, .acts .ban-of { margin-left: auto; border-color: transparent; }
+.al-acts .ban-of .ic, .acts .ban-of .ic { color: rgba(236, 228, 214, .45); }
+/* the Magazine artist page's buttons, a finger's size on any narrow screen; Squatchblock after a gap */
+@media (max-width: 760px) { .mag-tabs .mag-actbar button { min-height: 44px; } }
+@media (pointer: coarse) { .mag-tabs .mag-actbar button { min-height: 44px; } }
+.mag-actbar button[data-act="banMenu"] { margin-left: 18px; color: rgba(236, 228, 214, .6); }
+/* a title of one long word ("INHOSPITABLE/HOSPITAL") breaks inside the column, not cut off at its edge (QA 2026-12-20) */
+.np-info h1 { word-break: break-word; overflow-wrap: anywhere; }
+/* Fixes: songs named by their files, each title in a field to look over before it's written */
+.fn-list { display: grid; gap: 6px; margin-top: 10px; }
+.fn-song { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 12px; align-items: center; font-size: 13px; }
+.fn-song .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-song input { height: 36px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg2, rgba(255, 255, 255, .04)); color: inherit; font: 14px var(--sans); min-width: 0; }
+.fn-album { align-items: flex-start; }
+@media (max-width: 760px) { .fn-song { grid-template-columns: minmax(0, 1fr); gap: 4px; } }

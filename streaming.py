@@ -136,8 +136,8 @@ class Qobuz:
 
     def play_release(self, term, i, track, how, player, qid=None):
         qid = qid if re.fullmatch(r"[A-Za-z0-9]{1,40}", qid or "") else None
-        if qid and track is None and how == "play":
-            return self.play_album(qid, "play", player)
+        if qid and track is None and how in ("play", "add"):
+            return self.play_album(qid, how, player)
         found = lms_qobuz.releases(term, player)[1] if term else []
         if qid:  # the release by its id in the search as it is now, not by its place when the page was made
             i = next((n for n, r in enumerate(found) if lms_qobuz.album_id(r[2]) == qid), len(found))
