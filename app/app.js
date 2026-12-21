@@ -5222,7 +5222,15 @@ function openTrackMenu(v) {
       ${isMA() ? "" : `<button class="lm-more-open" data-act="lmInfo" data-v="track:${t.id}">${icon("more")} ${T("More from Lyrion")}</button>`}<div id="lm-sheet"></div></div>`);
   });
 }
-function openSheet(html, cls) { const s = $("#sheet"); clearTimeout(s.closing); s.innerHTML = `<div class="sheet-bg" data-act="closeSheet"></div><div class="sheet-card${cls ? " " + cls : ""}">${html}</div>`; s.hidden = false; requestAnimationFrame(() => s.classList.add("on")); }
+// a sheet that plays or queues something says the room it goes to, and changes it in a tap (Chad, 2026-12-21: "how do I
+// know WHICH ROOM I am adding it to")
+const QUEUES = /^(addToDo|awayAddDo|awayTrackDo|topDo|qbDo|qsDo|kexpPlay|stationGo|histSpin|trackDo|awayAct|qobuz|spokenPlay)$/;
+function sheetRoom(card) {
+  if (!A.room || card.querySelector(".sheet-room")) return;
+  const plays = Array.from(card.querySelectorAll("[data-act]")).some(b => QUEUES.test(b.dataset.act) && !(b.dataset.act === "addToDo" && !/^(next|queue)$/.test(b.dataset.v || "")) && b.dataset.v !== "keep" || playsHere(b.dataset.act, b.dataset.v));
+  if (plays) card.insertAdjacentHTML("afterbegin", `<button class="sheet-room" data-act="rooms" aria-label="${T("Change the room")}">${icon("speaker")} <span>${esc(groupLabel())}</span>${icon("down")}</button>`);
+}
+function openSheet(html, cls) { const s = $("#sheet"); clearTimeout(s.closing); s.innerHTML = `<div class="sheet-bg" data-act="closeSheet"></div><div class="sheet-card${cls ? " " + cls : ""}">${html}</div>`; sheetRoom($(".sheet-card", s)); s.hidden = false; requestAnimationFrame(() => s.classList.add("on")); }
 // the page drawn afresh (after an edit to what it shows)
 function redraw() {
   const h = location.hash || "#/", view = A.views.get(h);

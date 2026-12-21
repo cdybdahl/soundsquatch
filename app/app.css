@@ -1767,8 +1767,8 @@ html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
 .lm-switch .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 11px; background: var(--ink); transition: transform .2s; }
 .lm-switch.on .sw { background: var(--accent); }
 .lm-switch.on .sw::after { transform: translateX(18px); }
-.lm-more-open { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 8px 0; color: var(--dim); font: 600 12px var(--sans); letter-spacing: .1em; text-transform: uppercase; }
-.lm-more-open .ic { width: 16px; height: 16px; }
+.lm-more-open:not(.btn) { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 8px 0; color: var(--dim); font: 600 12px var(--sans); letter-spacing: .1em; text-transform: uppercase; }
+.lm-more-open:not(.btn) .ic { width: 16px; height: 16px; } /* a sheet's own row (btn) looks like its neighbours */
 /* rows: a picture only where the item has one; a quiet chevron where it opens further; "Label: value" as a fact */
 .lm-go > .ic, .lm-row.lm-go > .ic { width: 16px; height: 16px; flex: none; color: var(--faint); }
 .lm-row.lm-go { gap: 14px; padding: 8px 0; color: inherit; }
@@ -2361,3 +2361,8 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .np-extra { flex-wrap: wrap; row-gap: 8px; }
 .np-extra .np-break { flex-basis: 100%; height: 0; }
 .qm .qm-tools, .qm .qm-np-head { scroll-margin-top: 14px; } /* opened here, the tools whole, not shaved by the page's edge */
+/* the room a sheet's music goes to, top right: tap to change it */
+.sheet-card { position: relative; }
+.sheet-room { position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 17px; font: 600 12px var(--sans); letter-spacing: .06em; color: var(--accent); background: none; z-index: 1; max-width: 55%; }
+.sheet-room span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-room .ic { width: 14px; height: 14px; flex: none; }
