@@ -213,7 +213,7 @@ def run(base, house, port):
                         b.js("document.querySelector('#np .np-tabs button[data-v=next]').click()")
                         time.sleep(2)
                         sheets = {"Playing through": "document.querySelector('#np .np-q').click()", "each room's volume (rooms played together only)": "volEachSheet()",
-                                  "a song's menu": "document.querySelector('#np .nx-more').click()"}  # only sheets that change nothing by opening
+                                  "a song's menu": "document.querySelector('#np .qm .qb [data-act=qbMore]').click()", "an album's menu in the queue": "(document.querySelector('#np .qm .qb:not(.single) [data-act=qbMore]') || document.querySelector('#np .qm .qb [data-act=qbMore]')).click()"}  # only sheets that change nothing by opening
                         for what, opener in sheets.items():
                             b.js(f"try {{ {opener} }} catch (e) {{}}")
                             time.sleep(2.5)
