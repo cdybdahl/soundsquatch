@@ -120,6 +120,10 @@ PAGE_STATE = r"""(function () {
 TOO_WIDE = r"""(function (root) {
   const vw = document.documentElement.clientWidth, out = [];
   if (document.documentElement.scrollWidth > vw + 1) out.push("the page scrolls sideways (" + document.documentElement.scrollWidth + "px on a " + vw + "px screen)");
+  // a layer of its own (Now Playing) can scroll sideways while the page doesn't: its blurred backdrop did, on an iPhone
+  if (root !== document.documentElement && root.scrollWidth > root.clientWidth + 1 && getComputedStyle(root).overflowX !== "hidden")
+    out.push(name0(root) + " scrolls sideways (" + root.scrollWidth + "px in " + root.clientWidth + "px)");
+  const name0 = e => e.tagName.toLowerCase() + (e.id ? "#" + e.id : "");
   const name = e => e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + (typeof e.className === "string" && e.className.trim() ? "." + e.className.trim().split(/\s+/).slice(0, 3).join(".") : "");
   const walk = (e, l, r, inside) => {  // art cropped by its box (a blurred backdrop, a hero) is meant: only content is counted
     for (const c of e.children) {
