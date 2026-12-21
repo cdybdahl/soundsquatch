@@ -2241,3 +2241,31 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .gm img:only-child { grid-column: 1 / -1; grid-row: 1 / -1; }
 .gm img:first-child:nth-last-child(2), .gm img:first-child:nth-last-child(2) ~ img { grid-row: 1 / -1; }
 .gm img:first-child:nth-last-child(3) { grid-row: 1 / -1; }
+
+/* the queue in Now Playing's Up next: the queue page's own component, a touch tighter */
+.np-next .qm { padding: 0; max-width: none; }
+.np-next .qm-tools { margin-bottom: 10px; }
+.np-next .qm-find { height: 36px; min-width: 140px; font-size: 14px; }
+.qm-np-line { font: 600 11px/1.4 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin: 2px 0 10px; }
+.qm-acts { display: flex; gap: 8px; margin-left: auto; }
+.qm-acts .pill .ic { width: 15px; height: 15px; }
+@media (max-width: 1000px) { .qm-acts .pill .pl { display: inline; } }
+.qm-np-head { display: flex; align-items: baseline; gap: 12px; margin: 2px 0 10px; }
+.qm-np-head .qm-np-line { flex: 1; min-width: 0; margin: 0; }
+.qm-np-head .lnk { flex: none; display: inline-flex; align-items: center; gap: 4px; font: 600 12px var(--sans); color: var(--accent); }
+.qm-np-head .lnk .ic { width: 13px; height: 13px; }
+/* in Now Playing the queue's bar is one line: shuffle, Select, Tools (searching is on the whole page) */
+.np-next .qm-find { display: none; }
+.np-next .qm-tools { flex-wrap: nowrap; gap: 8px; }
+.np-next .qm-modes .seg button { padding: 0 10px; font-size: 12px; }
+@media (max-width: 760px) {
+  .np-next .qm-acts .pl { display: none; }
+  .np-next .qm-acts .pill { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 18px; }
+  .np-next .qm-modes .seg button { padding: 0 8px; font-size: 11.5px; }
+}
+.qm-modes { display: flex; align-items: center; gap: 6px; }
+.qm-shuf, .w-short { display: none; }
+.qm-shuf .ic { width: 17px; height: 17px; color: var(--dim); }
+.qm-modes .seg button { white-space: nowrap; }
+.qm-np-line { letter-spacing: .06em; }
+@media (max-width: 760px) { .np-next .w-long { display: none; } .np-next .w-short, .np-next .qm-shuf { display: inline; } }

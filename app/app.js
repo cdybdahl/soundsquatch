@@ -4603,10 +4603,7 @@ const ACT = {
   queueClear: () => openSheet(`<div class="kicker">${T("The queue")}</div><h3>${T("Clear it?")}</h3><div class="dim">Everything in ${esc(roomName(A.room))}'s queue goes, the song playing too.</div>
     <div class="acts col"><button class="btn danger-solid" data-act="queueClearDo">${icon("trash")} ${T("Clear the queue")}</button><button class="btn ghost" data-act="closeSheet">${T("Keep it")}</button></div>`),
   queueClearDo: () => { closeSheet(); qDo("clear"); },
-  queueAll: () => { // the whole queue, not only what Now Playing shows
-    openSheet(`<div class="kicker">${T("The queue")}</div><h3>${esc(roomName(A.room))}</h3><div class="nx-all">${gathering("small")}</div>`);
-    lms(A.room, ["status", 0, 1000, "tags:aAlKcdjJNtyeu"]).then(st => { const box = $("#sheet .nx-all"); if (box) box.innerHTML = (st.playlist_loop || []).map(x => nxRow(x).replace('class="nx"', `class="nx ${+x["playlist index"] === +st.playlist_cur_index ? "now" : ""}"`)).join(""); }).catch(noAnswer);
-  },
+
   lmChoice: v => {
     const p = v.split(":"), j = +p.pop(), got = lmItem(p.join(":")), x = got[0]; if (!x) return;
     const c = x.actions.do.choices[j]; if (!c) return;
@@ -5921,17 +5918,18 @@ function whoIs(full) {
 }
 // a song in the queue: jump to it, drag it, take it out, or Lyrion's own menu for it
 const songLeans = x => leanRows(x.artist || "", x.title || ""); // Less often / More often for a song (where autoplay is on)
-const nxRow = x => `<div class="nx" data-i="${x["playlist index"]}"><span class="grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span><button class="nx-go" data-act="jump" data-v="${x["playlist index"]}">${trackArt(x, 100) ? `<img loading="lazy" src="${esc(trackArt(x, 100))}" alt="">` : `<span class="noimg"></span>`}<span><b>${esc(x.title)}</b><em>${esc(x.artist || "")}</em>${A.apWhy && A.apWhy[x.url] ? `<i class="nx-why">${esc(A.apWhy[x.url])}</i>` : ""}</span></button><button class="nx-x nx-more" data-act="queueSong" data-v="${x["playlist index"]}" data-artist="${esc(x.artist || "")}" data-title="${esc(x.title || "")}" aria-label="${T("More")}">${icon("more")}</button><button class="nx-x" data-act="drop" data-v="${x["playlist index"]}" aria-label="${T("Remove")}">${icon("close")}</button></div>`;
-function upNext() {
-  if (apOn() && Date.now() - (A.apWhyAt || 0) > 20000) { A.apWhyAt = Date.now(); api("/api/autoplay").then(r => { A.apWhy = r.why || {}; }).catch(() => {}); } // shown from the next redraw
-  const st = A.st || {}, list = (st.playlist_loop || []).slice(1), total = +st.playlist_tracks || 0, cur = +st.playlist_cur_index || 0, left = Math.max(0, total - cur - 1), sh = +st["playlist shuffle"] || 0;
-  const ctl = total ? `<div class="nx-ctl"><span>${left ? `${left} to come` : T("The last song")}</span><span class="seg">${[T("Off"), T("Song"), T("Album")].map((w, i) => `<button class="${sh === i ? "on" : ""}" data-act="shuffleSet" data-v="${i}">${i ? "Shuffle " + w.toLowerCase() + "s" : T("In order")}</button>`).join("")}</span>
-    ${left > list.length ? `<button class="pill" data-act="queueAll">All ${left}</button>` : ""}<button class="pill" data-act="qOpen">${T("Manage")}</button><button class="pill" data-act="queueClear">${T("Clear")}</button></div>` : "";
-  // an album's name above its songs, as the queue page keeps them: a run of one album under one heading (not over the album playing)
-  const albKey = x => (+x.album_id > 0 ? "i" + x.album_id : "n" + (x.album || "") + "|" + (x.artist || "")), now0 = (st.playlist_loop || [])[0];
-  let last = now0 ? albKey(now0) : "";
-  const rows = list.map((x, n) => { const k = albKey(x), h = k !== last && x.album && n + 1 < list.length && albKey(list[n + 1]) === k ? `<div class="nx-alb"><b><span class="qb-kind">${icon("disc")}</span>${esc(x.album)}</b><em>${esc(x.artist || "")}</em></div>` : ""; last = k; return h + nxRow(x); }).join("");
-  return ctl + (list.length ? rows : `<p class="dim">${T("The queue ends here.")}</p>`);
+// Now Playing's Up next: the queue itself (the same component as the queue page), asked for again every few seconds
+// while it shows, the page's own room line beneath the tabs
+function npQueue() {
+  qNpTick();
+  return `<div class="qm-np-head"><div class="qm-np-line"></div><button class="lnk" data-act="qOpen">${T("The whole page")} ${icon("chev")}</button></div>${qShell()}`;
+}
+function qNpTick() {
+  if (A.qNpBusy || !A.room) return;
+  if (A.qSt && A.qSt.player === A.room && Date.now() - A.qAt < 4000) return;
+  A.qNpBusy = true;
+  api("/api/queue?player=" + encodeURIComponent(A.room)).then(st => { if (!st.error && !A.dragging && (qSig(st) !== A.qSig || !A.qSt || A.qSt.player !== st.player)) qApply(st); else if (!st.error) A.qAt = Date.now(); })
+    .catch(() => {}).then(() => { A.qNpBusy = false; });
 }
 /* ───────────────────────── the queue, as albums ─────────────────────────
    #/queue: a room's queue in album blocks (the server's queue_mgr.py makes them): each with its cover, its songs, when it
@@ -6007,8 +6005,13 @@ function qSaid(what, r) {
     swap: () => n ? T("Swapped {what} to the better copy", { what: nn(n, "song") }) : T("Nothing to swap"), add_url: () => T("Added"), to_playlist: () => T("Added {what} to the playlist", { what: nn(n, "song") }),
     copy_to: () => T("Sent to the other room"), swap_with: () => T("Swapped with the other room"), undo: () => T("Put back") }[what] || (() => ""))();
 }
+// the queue, wherever it's mounted: the queue page and Now Playing's Up next are one interface, drawn by one function
+const qShell = () => `<div class="qm" data-q><div class="qm-tools"><input class="qm-find" type="search" placeholder="${T("Search the queue")}" aria-label="${T("Search the queue")}" autocomplete="off"><span class="qm-modes"></span><span class="qm-acts"></span></div><div class="qm-body">${gathering("small")}</div></div>`;
 function qBodyDraw() {
-  const el = A.qEl, st = A.qSt; if (!el || !st) return;
+  const st = A.qSt; if (!st) return;
+  document.querySelectorAll(".qm[data-q]").forEach(c => qDrawInto(c, st));
+}
+function qDrawInto(el, st) {
   const box = $(".qm-body", el); if (!box) return;
   if (!A.qOpen) A.qOpen = new Set(st.blocks.filter(b => b.state !== "played").slice(0, 3).map(qBid));
   const tm = qTimes(st), q = (A.qFind || "").trim().toLowerCase(), hit = b => !q || b.rows.some(r => qMatch(r, b, q));
@@ -6023,10 +6026,11 @@ function qBodyDraw() {
   const left = Math.max(0, st.total - st.cur - 1), lines = [`<button class="lnk" data-act="rooms">${icon("speaker")} ${esc(roomName(st.player))}</button>`];
   if (st.total) lines.push(`${nn(next.length + now.length, "album")} &middot; ${left ? T("{n} to come", { n: left }) : T("The last song")}`);
   if (st.total && tm.end > Date.now() + 1000) lines.push(tm.playing ? `${qSpan((tm.end - Date.now()) / 1000)} &middot; ${T("ends {time}", { time: qClock(tm.end) })}` : T("{span} left", { span: qSpan((tm.end - Date.now()) / 1000) }));
-  const ml = $(".mast-line", el); if (ml) ml.innerHTML = lines.map(l => `<span>${l}</span>`).join("");
+  const page = el.closest(".view"), ml = page && $(".mast-line", page); if (ml) ml.innerHTML = lines.map(l => `<span>${l}</span>`).join("");
+  const np = $(".qm-np-line", el.parentNode); if (np) np.innerHTML = lines.slice(1).map(l => `<span>${l}</span>`).join(" &middot; ");
   // as every page's bar: an icon with its word, the word left out where the bar is narrow (an iPad in split view)
-  const ma = $(".mast-acts", el); if (ma) ma.innerHTML = st.total ? `<button class="pill ${A.qSelect ? "on" : ""}" data-act="qSelect" aria-label="${A.qSelect ? T("Done") : T("Select")}">${icon("check")}<span class="pl">${A.qSelect ? T("Done") : T("Select")}</span></button><button class="pill" data-act="qTools" aria-label="${T("Tools")}">${icon("apps")}<span class="pl">${T("Tools")}</span></button>` : "";
-  const modes = $(".qm-modes", el); if (modes) modes.innerHTML = st.total ? `<span class="seg">${[T("Off"), T("Song"), T("Album")].map((w, i) => `<button class="${st.shuffle === i ? "on" : ""}" data-act="shuffleSet" data-v="${i}">${i ? "Shuffle " + w.toLowerCase() + "s" : T("In order")}</button>`).join("")}</span>` : "";
+  const ma = $(".qm-acts", el); if (ma) ma.innerHTML = st.total ? `<button class="pill ${A.qSelect ? "on" : ""}" data-act="qSelect" aria-label="${A.qSelect ? T("Done") : T("Select")}">${icon("check")}<span class="pl">${A.qSelect ? T("Done") : T("Select")}</span></button><button class="pill" data-act="qTools" aria-label="${T("Tools")}">${icon("apps")}<span class="pl">${T("Tools")}</span></button>` : "";
+  const modes = $(".qm-modes", el); if (modes) modes.innerHTML = st.total ? `<span class="qm-shuf">${icon("shuffle")}</span><span class="seg">${[T("Off"), T("Song"), T("Album")].map((w, i) => `<button class="${st.shuffle === i ? "on" : ""}" data-act="shuffleSet" data-v="${i}"><span class="w-long">${i ? "Shuffle " + w.toLowerCase() + "s" : T("In order")}</span><span class="w-short">${i ? w + "s" : T("In order")}</span></button>`).join("")}</span>` : "";
 }
 function qApply(st) {
   if (A.qSt && A.qSt.player !== st.player) { A.qSel.clear(); A.qOpen = null; }
@@ -6045,7 +6049,8 @@ function qLoad(el) {
 }
 VIEWS.queue = function (el) {
   A.qEl = el; A.qSt = null; A.qSig = ""; A.qSel.clear(); A.qSelect = false; A.qFind = ""; A.qOpen = null;
-  el.innerHTML = `${pageBar(T("The queue"), [], "", true)}<div class="qm"><div class="qm-tools"><input class="qm-find" type="search" placeholder="${T("Search the queue")}" aria-label="${T("Search the queue")}" autocomplete="off"><span class="qm-modes"></span></div><div class="qm-body">${gathering("small")}</div></div>`;
+  el.innerHTML = `${pageBar(T("The queue"), [], "", true)}${qShell()}`;
+  if (A.qSt && A.qSt.player === A.room) qBodyDraw(); // what Up next already has, at once
   qLoad(el);
 };
 document.addEventListener("input", e => { const t = e.target; if (t && t.classList && t.classList.contains("qm-find")) { A.qFind = t.value; qBodyDraw(); } });
@@ -6056,7 +6061,7 @@ function qDo(what, extra) {
   return api("/api/queue-do", Object.assign({ player: room, what: what }, extra || {})).then(r => {
     if (r.error) { toast(r.error === "gone" ? T("That earlier queue has gone") : T("Couldn't do that")); return r; }
     A.qSel.clear();
-    if (r.state && A.qEl && current && current.el === A.qEl) qApply(r.state);
+    if (r.state) qApply(r.state);
     const said = qSaid(what, r);
     if (r.undo && what !== "undo") toastAct(said, T("Put back"), () => qDo("undo", { id: r.undo })); else if (said) toast(said);
     setTimeout(poll, 300);
@@ -6320,7 +6325,7 @@ function paintNp() {
   const vol = $(".vol", np); if (vol && !vol.dragging) vol.value = Math.abs(+st["mixer volume"] || 0);
   const sh = $(".shuf", np); if (sh) sh.classList.toggle("on", !!+st["playlist shuffle"]);
   const rp = $(".rep", np), r = +st["playlist repeat"] || 0; if (rp) { rp.classList.toggle("on", r > 0); $("i", rp).textContent = r === 1 ? "1" : ""; }
-  if (A.npTab === "next" && !A.dragging) { const tr = curTrack(), nx = $(".np-next", np), html = tr && tr.turntable ? ttTracklist(A.tt || {}) || upNext() : upNext(); if (nx && nx.dataset.h !== html) { nx.innerHTML = html; nx.dataset.h = html; } }
+  if (A.npTab === "next" && !A.dragging) { const tr = curTrack(), nx = $(".np-next", np), html = tr && tr.turntable ? ttTracklist(A.tt || {}) || npQueue() : npQueue(); if (nx && nx.dataset.h !== html) { nx.innerHTML = html; nx.dataset.h = html; if (A.qSt && A.qSt.player === A.room) qBodyDraw(); } }
 }
 // the side of Now Playing: what is next, or the words
 function drawNpSide() {
@@ -6329,7 +6334,7 @@ function drawNpSide() {
   np.querySelectorAll(".np-tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === A.npTab));
   box.dataset.h = "";
   box.classList.toggle("lyr", A.npTab === "lyrics");
-  np.querySelector(".np-save").hidden = A.npTab !== "next";
+  np.querySelector(".np-save").hidden = true; // saving the queue is in Up next's Tools now, as on the queue page
   if (A.npTab === "next") { paintNp(); return; }
   const t = curTrack(); if (!t) return;
   if (t.turntable && !(A.tt && A.tt.song)) { box.innerHTML = `<p class="dim">${T("Nothing on the turntable is named yet.")}</p>`; return; } // not a song called "The turntable"

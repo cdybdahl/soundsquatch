@@ -198,7 +198,6 @@
  "Chosen for this room in Lyrion": "Voor deze kamer gekozen in Lyrion",
  "Classic": "Klassiek",
  "Classic, or set like a printed music magazine": "Klassiek, of opgemaakt als een gedrukt muziektijdschrift",
- "Clear": "Wissen",
  "Clear every track's rating?": "De beoordeling van elk nummer wissen?",
  "Clear it?": "Wissen?",
  "Clear the dig": "De zoektocht wissen",
@@ -802,7 +801,6 @@
  "The presses jammed.": "De persen liepen vast.",
  "The pressing": "De persing",
  "The queue": "De wachtrij",
- "The queue ends here.": "Hier eindigt de wachtrij.",
  "The radio": "De radio",
  "The record": "De plaat",
  "The record or the artist": "De plaat of de artiest",
@@ -1355,7 +1353,6 @@
  "in {m} min": "over {m} min",
  "{n} to come": "nog {n}",
  "{span} left": "nog {span}",
- "Manage": "Beheren",
  "Squatchblock this track": "Squatchblock dit nummer",
  "Squatchblock {who}": "Squatchblock {who}",
  "Squatchblock, or remove": "Squatchblock, of verwijderen",
@@ -1373,5 +1370,6 @@
  "Fewer": "Minder",
  "Show all {n}": "Alle {n} tonen",
  "“{first}” and {n} more": "“{first}” en nog {n}",
- "Cleared the queue ({what})": "De wachtrij gewist ({what})"
+ "Cleared the queue ({what})": "De wachtrij gewist ({what})",
+ "The whole page": "De hele pagina"
 }
