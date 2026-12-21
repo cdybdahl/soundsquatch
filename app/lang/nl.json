@@ -1399,7 +1399,7 @@
  "played {n} times": "{n} keer gespeeld",
  "Worth a closer look": "Het bekijken waard",
  "The squatch suggests": "De squatch raadt aan",
- "Played songs to keep": "Gespeelde nummers bewaren",
- "older ones leave each room's queue as new ones play": "oudere verdwijnen uit de wachtrij van elke kamer terwijl nieuwe spelen",
- "You are here": "Je bent hier"
+ "You are here": "Je bent hier",
+ "Queue retention": "Bewaren in de wachtrij",
+ "The queue shows this many songs after they've played. Full history is always retained on the History page.": "De wachtrij toont zoveel nummers nadat ze gespeeld zijn. De volledige geschiedenis blijft altijd bewaard op de pagina Geschiedenis."
 }
