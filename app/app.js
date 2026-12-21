@@ -6024,7 +6024,8 @@ function qBodyDraw() {
   if (st.total) lines.push(`${nn(next.length + now.length, "album")} &middot; ${left ? T("{n} to come", { n: left }) : T("The last song")}`);
   if (st.total && tm.end > Date.now() + 1000) lines.push(tm.playing ? `${qSpan((tm.end - Date.now()) / 1000)} &middot; ${T("ends {time}", { time: qClock(tm.end) })}` : T("{span} left", { span: qSpan((tm.end - Date.now()) / 1000) }));
   const ml = $(".mast-line", el); if (ml) ml.innerHTML = lines.map(l => `<span>${l}</span>`).join("");
-  const ma = $(".mast-acts", el); if (ma) ma.innerHTML = st.total ? `<button class="pill ${A.qSelect ? "on" : ""}" data-act="qSelect">${A.qSelect ? T("Done") : T("Select")}</button><button class="pill" data-act="qTools">${T("Tools")}</button>` : "";
+  // as every page's bar: an icon with its word, the word left out where the bar is narrow (an iPad in split view)
+  const ma = $(".mast-acts", el); if (ma) ma.innerHTML = st.total ? `<button class="pill ${A.qSelect ? "on" : ""}" data-act="qSelect" aria-label="${A.qSelect ? T("Done") : T("Select")}">${icon("check")}<span class="pl">${A.qSelect ? T("Done") : T("Select")}</span></button><button class="pill" data-act="qTools" aria-label="${T("Tools")}">${icon("apps")}<span class="pl">${T("Tools")}</span></button>` : "";
   const modes = $(".qm-modes", el); if (modes) modes.innerHTML = st.total ? `<span class="seg">${[T("Off"), T("Song"), T("Album")].map((w, i) => `<button class="${st.shuffle === i ? "on" : ""}" data-act="shuffleSet" data-v="${i}">${i ? "Shuffle " + w.toLowerCase() + "s" : T("In order")}</button>`).join("")}</span>` : "";
 }
 function qApply(st) {

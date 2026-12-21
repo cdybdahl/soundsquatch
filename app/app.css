@@ -2230,3 +2230,8 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
   .ar-tabs button, .rec-tabs button { flex: none; white-space: nowrap; letter-spacing: .16em; }
   .ar-tabs button.on::after, .rec-tabs button.on::after { bottom: 0; }
 }
+@media (min-width: 761px) and (max-width: 1100px) { /* an iPad either way up: the queue's bar has room for its words and its line (room, what's left) */
+  .v-queue .mast-line { display: flex; }
+  .v-queue .mast-acts .pl { display: inline; }
+  .v-queue .mast-acts .pill { width: auto; height: 38px; padding: 0 14px; border-radius: 19px; }
+}

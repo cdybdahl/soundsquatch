@@ -43,7 +43,7 @@ KINDS = ["discover", "albums", "album", "away", "artist", "artists", "genres", "
 FAILING = re.compile(r"Couldn't reach|Couldn't load|presses jammed|didn't answer|isn't answering|went wrong|knocked twice", re.I)
 # a link that names nothing: "#/artist/", "#/album/undefined", "#/genre/null"
 EMPTY_LINK = re.compile(r"^#/(artist|album|genre|label|person|show|record|playlist|away|podcast)/(undefined|null|NaN)?$")
-SIZES = [("desktop", 1400, 1000, False), ("phone", 390, 844, True)]
+SIZES = [("desktop", 1400, 1000, False), ("ipad portrait", 820, 1180, True), ("ipad landscape", 1180, 820, True), ("phone", 390, 844, True)]  # the iPad both ways: it sits between the desktop and the phone, where the narrower layouts begin
 
 
 class Browser:
@@ -241,7 +241,7 @@ def main():
         print("WRONG", w)
     if missed:
         print("not reached (nothing on the shelves leads there):", ", ".join(missed))
-    print(f"{len(wrong)} wrong" if wrong else "every page reached opened cleanly, in both looks, at both sizes")
+    print(f"{len(wrong)} wrong" if wrong else "every page reached opened cleanly, in both looks, at every size")
     sys.exit(1 if wrong else 0)
 
 
