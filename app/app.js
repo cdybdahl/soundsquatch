@@ -4006,7 +4006,7 @@ const ACT = {
     api(kind === "review" ? "/api/review?again=1&id=" + encodeURIComponent(what) : "/api/story?again=1&name=" + encodeURIComponent(what))
       .then(done).catch(() => done({ why: "failed" }));
   },
-  rpMore: (v, t) => { t.nextElementSibling.hidden = false; t.remove(); },
+  rpMore: (v, t) => { const box = t.nextElementSibling, open = box.hidden; box.hidden = !open; t.setAttribute("aria-expanded", open ? "true" : "false"); t.lastElementChild.outerHTML = icon(open ? "up" : "down"); }, // folds back the way it opened
   unfold: (v, t) => { t.previousElementSibling.hidden = false; t.remove(); },
   unfoldAbout: (v, t) => { const head = t.parentNode.querySelector(".fp-about-head"), rest = t.previousElementSibling; if (head && rest.firstElementChild && rest.firstElementChild.textContent.indexOf(head.textContent.replace(/…$/, "").slice(0, 40)) === 0) head.remove(); rest.hidden = false; t.remove(); }, // the cut paragraph whole in its place
   qobuzSheet: v => openQobuz(JSON.parse(v)),
@@ -5163,7 +5163,7 @@ function radioSheet() {
   const fam = f => f.vs.length === 1 ? row(f.vs[0].v, f.name, esc(f.vs[0].label)) : `<div class="rp-row rp-fam ${f.vs.some(x => x.v === cur) ? "on" : ""}"><span><b>${esc(f.name)}</b>
     <span class="rp-vars">${f.vs.map(x => `<button class="pill ${x.v === cur ? "on" : ""}" data-act="radioPick" data-v="${esc(x.v)}">${esc(x.label || T("Any"))}</button>`).join("")}</span></span></div>`;
   const draw = list => `<div class="kicker">${T("When the queue runs out")}</div><h3>${esc(roomName(room))}</h3><div class="rp-list">
-    ${apOn() ? row("sq", "Squatchmix", T("artists like what's playing, from your library and beyond it, each saying why")) + row("sqa", T("Squatchmix albums"), T("the same, a whole record at a time, in its order")) : ""}
+    ${apOn() ? row("sq", "Squatchmix", T("artists like what's playing, from your library and beyond it, each saying why")) + row("sqa", T("Squatchmix albums"), T("whole albums by artists like what's playing")) : ""}
     ${row("", T("Nothing"), T("the music stops at the end of the queue"))}
     ${list.length ? lyrionMixers(list) : ""}</div>`;
   // Lyrion's own mixers, folded into one row while the room isn't using one: twenty-odd Ratings Light variants had
@@ -5171,7 +5171,7 @@ function radioSheet() {
   const lyrionMixers = list => {
     const fams = dstmFamilies(list), open = !apOn() || list.some(x => x.v === cur);
     const body = `<div class="kicker ban-h">${T("Lyrion's Don't Stop the Music")}</div>${fams.map(fam).join("")}`;
-    return open ? body : `<button class="rp-row" data-act="rpMore"><span><b>${T("Lyrion's Don't Stop the Music")}</b><em>${T("{n} of Lyrion's own mixers", { n: list.length })}</em></span>${icon("down")}</button><div hidden>${body}</div>`;
+    return open ? body : `<button class="rp-row" data-act="rpMore" aria-expanded="false"><span><b>${T("Lyrion's Don't Stop the Music")}</b><em>${T("{n} of Lyrion's own mixers", { n: list.length })}</em></span>${icon("down")}</button><div class="rp-fold" hidden>${body.replace(`<div class="kicker ban-h">${T("Lyrion's Don't Stop the Music")}</div>`, "")}</div>`;
   };
   openSheet(draw(A.dstm || []));
   if (!A.dstm) dstmList(room).then(list => { if (A.room === room && $("#sheet .rp-list")) openSheet(draw(list)); }).catch(() => {});
