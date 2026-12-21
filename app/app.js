@@ -6037,7 +6037,7 @@ function qNpTick() {
    sort the albums, gather scattered songs, remove duplicates, drop what the radio added, search, select songs for any of
    that, and put back what was taken out. Up next (Now Playing) shows the same album headers and opens this page. */
 ICONS.pin = '<path d="M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v7"/>';
-A.qSel = new Set(); A.qSelect = false; A.qFind = ""; A.qOpen = null; A.qPlayed = false; A.qSig = ""; A.qSt = null; A.qAt = 0; A.qEl = null;
+A.qSel = new Set(); A.qSelect = false; A.qFind = ""; A.qOpen = null; A.qSig = ""; A.qSt = null; A.qAt = 0; A.qEl = null;
 const qBid = b => b.key + "|" + (b.rows[0].url || b.rows[0]["playlist index"]);
 const qIdx = r => +r["playlist index"];
 const qBlockOf = bid => (A.qSt ? A.qSt.blocks : []).find(b => qBid(b) === bid);
@@ -6078,7 +6078,7 @@ function qSingle(b, st, tm) {
 function qBlock(b, st, tm, open) {
   if (b.n === 1) return qSingle(b, st, tm);
   const bid = qBid(b), q = (A.qFind || "").trim().toLowerCase(), first = b.rows.find(r => qIdx(r) > st.cur), when = first ? tm.map[qIdx(first)] : 0;
-  let rows = q ? b.rows.filter(r => qMatch(r, b, q)) : b.rows; if (!open && b.state === "now" && !q) rows = rows.filter(r => qIdx(r) === st.cur); // closed, the album playing still shows the song playing
+  let rows = q ? b.rows.filter(r => qMatch(r, b, q)) : b.rows; if (!open && b.state === "now" && !q) rows = rows.filter(r => qIdx(r) <= st.cur); // closed, the album playing still shows what of it has played and the song playing
   const art = trackArt(b.art, 120), up = b.rows.filter(r => qIdx(r) > st.cur);
   const ck = A.qSelect && up.length ? `<button class="qs-ck ${up.every(r => A.qSel.has(qIdx(r))) ? "on" : ""}" data-act="qPickBlock" data-v="${esc(bid)}" aria-label="${T("Select the album")}">${icon("check")}</button>` : "";
   const grip = b.state === "next" ? `<span class="qb-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : A.qSelect ? "" : `<span class="qb-grip ph"></span>`;
@@ -6118,18 +6118,17 @@ function qDrawInto(el, st) {
   const open = b => q ? true : A.qOpen.has(qBid(b));
   const played = st.blocks.filter(b => b.state === "played"), now = st.blocks.filter(b => b.state === "now"), next = st.blocks.filter(b => b.state === "next" && hit(b));
   const sel = A.qSelect ? `<div class="qm-selbar"><span>${nn(A.qSel.size, "song")}</span>${[["next", T("Spin next")], ["end", T("End of the queue")], ["keep", T("Keep")], ["playlist", T("Add to…")], ["remove", T("Remove")]].map(x => `<button class="pill" data-act="qSelAct" data-v="${x[0]}" ${A.qSel.size ? "" : "disabled"}>${x[1]}</button>`).join("")}<button class="pill on" data-act="qSelect">${T("Done")}</button></div>` : "";
-  // what just played, always in sight above what's playing (the last three songs, dimmed; a tap plays from there on, as
-  // when you were out of the room for them: Chad's tester, 2026-12-21, went back to Material for it); the rest folded
-  const playing = now[0], playedRows = [].concat.apply([], played.map(b => b.rows.map(r => [r, b])))
-    .concat(playing && playing.n > 1 ? playing.rows.filter(r => qIdx(r) < st.cur).map(r => [r, playing]) : []); // the album playing shows its own when open
-  const shownInAlbum = x => x[1] === playing && open(playing); // the album playing, opened, already lists its own played songs
-  const pool = playedRows.filter(x => !shownInAlbum(x)), recent = q ? [] : pool.slice(-3), earlier = playedRows.filter(x => x[1] !== playing).length - recent.filter(x => x[1] !== playing).length;
-  const playedHTML = playedRows.length && !q ? `<div class="qm-played">${earlier > 0 ? `<button class="qm-sec" data-act="qPlayedToggle">${icon(A.qPlayed ? "down" : "chev")} ${T("Played earlier")} <span>${nn(earlier, "song")}</span></button>${A.qPlayed ? played.map(b => qBlock(b, st, tm, open(b))).join("") : ""}` : ""}
-    ${recent.length && !A.qPlayed ? `<div class="kicker qm-just">${T("Just played")}</div><div class="qb-songs qm-recent">${recent.map(x => qRow(x[0], x[1], tm, st)).join("")}</div>` : ""}</div>` : "";
+  // everything played stays above what's playing, as in Material: scroll back as far as it goes, tap a song to play it
+  // again and on from there (a tester walked out and missed three songs, 2026-12-21; three was his example, not a limit)
+  const playedHTML = played.length && !q ? `<div class="qm-played"><div class="kicker qm-just">${T("Played")}</div>${played.map(b => qBlock(b, st, tm, true)).join("")}</div>` : "";
   const shownUndo = A.qUndoAll ? st.undo : st.undo.slice(0, 3);
   const undo = st.undo.length ? `<div class="qm-undo"><div class="kicker">${T("Earlier queues")}</div>${shownUndo.map(u => `<div class="qm-u"><span><b>${esc(qUndoWords(u))}</b><em>${qAgo(u.at)}</em></span><button class="pill" data-act="qUndo" data-v="${esc(u.id)}">${T("Put back")}</button></div>`).join("")}${st.undo.length > 3 ? `<button class="qm-sec" data-act="qUndoMore">${icon(A.qUndoAll ? "up" : "down")} ${A.qUndoAll ? T("Fewer") : T("Show all {n}", { n: st.undo.length })}</button>` : ""}</div>` : "";
   box.innerHTML = st.total ? `${playedHTML}${now.map(b => qBlock(b, st, tm, open(b))).join("")}${next.length ? `<div class="qm-list">${next.map(b => qBlock(b, st, tm, open(b))).join("")}</div>` : q ? `<p class="dim">${T("Nothing in the queue matches.")}</p>` : ""}${sel}${undo}`
     : `<div class="qm-empty">${squatchTrail()}<p>${T("Pick up the trail…")}</p></div>${undo}`;
+  if (st.total && el.dataset.atNow !== String(st.player)) { // first drawn for this room: opened at the song playing, what played above it
+    const nowRow = $(".qs.now", box) || $(".qb.now", box);
+    if (nowRow && played.length && !q) { el.dataset.atNow = String(st.player); requestAnimationFrame(() => nowRow.scrollIntoView({ block: "start" })); }
+  }
   const left = Math.max(0, st.total - st.cur - 1), lines = [`<button class="lnk" data-act="rooms">${icon("speaker")} ${esc(roomName(st.player))}</button>`];
   // what's in it as people would say it: a Squatchmix of single songs is songs, not "6 albums"
   const ahead = now.concat(next), albs = ahead.filter(b => b.n > 1).length, singles = ahead.filter(b => b.n === 1).length;
@@ -6201,7 +6200,6 @@ Object.assign(ACT, {
   qPick: v => { const i = +v; if (A.qSel.has(i)) A.qSel.delete(i); else A.qSel.add(i); qBodyDraw(); },
   qPickBlock: v => { const b = qBlockOf(v); if (!b) return; const ix = qUp(b), all = ix.every(i => A.qSel.has(i)); ix.forEach(i => (all ? A.qSel.delete(i) : A.qSel.add(i))); qBodyDraw(); },
   qbToggle: v => { if (A.qOpen.has(v)) A.qOpen.delete(v); else A.qOpen.add(v); qBodyDraw(); },
-  qPlayedToggle: () => { A.qPlayed = !A.qPlayed; qBodyDraw(); },
   qUndoMore: () => { A.qUndoAll = !A.qUndoAll; qBodyDraw(); },
   qUndo: v => qDo("undo", { id: v }),
   qSelAct: v => {

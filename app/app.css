@@ -2351,7 +2351,9 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .np-start .acts { margin-top: 0; }
 .np-start-h { margin: 18px 0 8px; }
 .np-start .gpick .ic { width: 15px; height: 15px; margin-right: 4px; vertical-align: -2px; color: var(--accent); }
-/* the queue's last three songs played, above what's playing: dimmed, each a tap from playing again (and on from there) */
+/* what played, above what's playing: dimmed, each a tap from playing again (and on from there) */
 .qm-just { margin: 14px 0 4px; }
-.qm-recent .qs.played { opacity: .62; }
-.qm-recent .qs.played:hover, .qm-recent .qs.played:focus-within { opacity: 1; }
+.qm-played .qb, .qs.played { opacity: .62; }
+.qm-played .qb:hover, .qs.played:hover, .qs.played:focus-within { opacity: 1; }
+.qm-played .qb .qs.played { opacity: 1; } /* dimmed once, with its album, not twice over */
+.qm .qs.now, .qm .qb.now { scroll-margin-top: 120px; } /* opened here, with the page's bar and a played song or two above it in sight */
