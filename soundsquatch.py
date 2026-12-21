@@ -4159,7 +4159,7 @@ def best_tracks(artist, n, rng, not_from=(), full=False):
             h, r = marks.get(copies(t.get("artist") or a[2], a[1]) + "|" + track_word(t["title"]), (0, 0))
             album = album_word(a)
             found.append((6 * h + r + min(heard[track_word(t["title"])], 5) + rng.random() * 3, album, track_word(t["title"]), t["id"],
-                          dict(t, track_id=t["id"], artist=song_artist(t.get("artist"), a[2]), album=a[1]) if full else None))
+                          dict(t, track_id=t["id"], artist=song_artist(t.get("artist"), a[2]), album=a[1], album_id=a[0]) if full else None))
     found.sort(key=lambda x: -x[0])
     out, albums, songs = [], set(), set()
     for _, album, song, tid, row in found:
@@ -8014,6 +8014,83 @@ def ap_add(player, picks):
         c.execute("delete from ap_why where at < ?", (now - 366 * 86400,))
 
 
+# ───────────────────────── Squatchmix by the album ─────────────────────────
+# A room can take Squatchmix a record at a time: the same artists like what's playing (ap_choose), each pick's whole album
+# in its order, from the shelves or the streaming service. Chad, 2026-12-21: "squatchmix… album support (rather than
+# song-based)". Not a live record or a best-of; not one heard or added in the last two months.
+AP_ALBUM_REST = 60 * 86400
+NOT_A_RECORD = re.compile(r"\b(live|greatest hits|best of|the best|anthology|essential|collection|hits|remix(es)?|b-sides|rarities|sessions?)\b|^\d{4}-\d\d-\d\d", re.I)
+
+
+def ap_room_mode(player):
+    return ((kv_get("autoplay_room_mode", {}) or {}).get(player)) or "songs"
+
+
+def ap_album_fill(player, seeds, played, upcoming):
+    """One whole album for a room on Squatchmix by the album: the first of its picks whose record can be found and wasn't
+    heard or added lately. True when one went in."""
+    _, picks = ap_choose(seeds, 8, player, upcoming=upcoming, played=played)
+    now = time.time()
+    lately = {copies(p["artist"] or "", p["album"] or "") for p in ap_plays(60)} | {copies(t.get("artist") or "", t.get("album") or "") for t in list(played) + list(upcoming)}
+    added = [x for x in ((kv_get("autoplay_albums", {}) or {}).get(player) or []) if now - x[0] < AP_ALBUM_REST]
+    for s in picks:
+        alb, who = s.get("album") or "", s.get("artist") or ""
+        k = copies(who, alb)
+        if not alb or NOT_A_RECORD.search(alb) or k in lately or k in {x[1] for x in added}:
+            continue
+        aid = s.get("album_id")
+        if not aid:
+            page = away_album(who, alb, player)
+            aid = page.get("album_id")
+            if not aid and not (page.get("term") or page.get("qid")):
+                continue
+        add = (lambda a=aid: rpc(player, "playlistcontrol", "cmd:add", f"album_id:{a}")) if aid else \
+            (lambda pg=page: svc().play_release(pg.get("term") or "", int(pg.get("i") or 0), None, "add", player, qid=pg.get("qid")))
+        if ap_add_album(player, add, s):
+            allk = kv_get("autoplay_albums", {}) or {}
+            allk[player] = (added + [[now, k]])[-200:]
+            kv_set("autoplay_albums", allk)
+            return True
+    return False
+
+
+def ap_add_album(player, add, s):
+    """An album put at the end of the room's queue as the radio's, each of its songs carrying the pick's reason. A
+    plugin adds a moment later, so the queue is read until it stops growing."""
+    recent_cmd[player] = time.time()
+    ap_unshuffle(player)
+    before = int(rpc(player, "status", "-", "1").get("playlist_tracks") or 0)
+    add()
+    n, still = before, 0
+    for _ in range(30):
+        time.sleep(0.4)
+        now_n = int(rpc(player, "status", "-", "1").get("playlist_tracks") or 0)
+        if now_n > n:
+            n, still = now_n, 0
+        elif n > before:
+            still += 1
+            if still >= 2:
+                break
+    if n <= before:
+        return False
+    got = rpc(player, "status", str(before), str(n - before), "tags:u").get("playlist_loop") or []
+    why = kv_get("autoplay_why", {}) or {}
+    words = s["why"] + " · the whole album"
+    for t in got:
+        if t.get("url"):
+            radio_added.setdefault(player, set()).add(t["url"])
+            why[t["url"]] = words
+    radio_keep()
+    kv_set("autoplay_why", dict(list(why.items())[-500:]))
+    at = time.time()
+    with db_lock, db() as c:
+        if s.get("outside"):
+            c.execute("insert into ap_picks values (?,?,?,?,?,?,?)", (at, key((split_artists(s.get("artist") or "") or [""])[0]), s.get("artist") or "", "",
+                      json.dumps(s.get("like") or [], ensure_ascii=False), json.dumps(s.get("sources") or []), 1 if s.get("fresh") else 0))
+        c.executemany("insert into ap_why values (?, ?, ?)", [(t["url"], at, words) for t in got if t.get("url")])
+    return True
+
+
 def ap_stalled(st, plays, player, now=None):
     """A room stopped by a song that wouldn't open: Lyrion stops there rather than going on (a streaming song gone from
     the service: Acetone's How Sweet I Roamed left the Living Room silent at 1:57, 2026-12-14). Told from a stop asked
@@ -8075,6 +8152,9 @@ def ap_keep_once():
             # the song playing counts as heard too: the log has it only once it ends, so Parquet Courts, just begun, was
             # free to come again four songs on (2026-12-14)
             played, upcoming = ap_queue_split(st)
+            if not ses and ap_room_mode(player) == "albums":  # a record at a time (a station keeps its songs)
+                ap_album_fill(player, seeds, played, upcoming)
+                continue
             _, picks = ap_choose(seeds, AP_FILL, player, upcoming=upcoming, focus=(ses or {}).get("focus") or (), played=played)
             if picks:
                 ap_add(player, picks)
@@ -8197,7 +8277,11 @@ def room_radio(req):
         kv_set("autoplay_rooms", rooms)
         if req["on"]:
             rpc(p, "playerpref", DSTM, "0")  # never both: Lyrion's would add its own
-    return {"on": bool(rooms.get(p))}
+            if req.get("mode") in ("songs", "albums"):  # song by song, or a record at a time
+                modes = kv_get("autoplay_room_mode", {}) or {}
+                modes[p] = req["mode"]
+                kv_set("autoplay_room_mode", modes)
+    return {"on": bool(rooms.get(p)), "mode": ap_room_mode(p)}
 
 
 def lean(req):

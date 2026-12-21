@@ -2277,7 +2277,7 @@ function drawApRooms(el, asked) {
   const rooms = (A.rooms || []).slice().sort((a, b) => roomName(a.playerid).localeCompare(roomName(b.playerid)));
   if (!rooms.length) { box.innerHTML = `<p class="dim">${T("No rooms are on just now.")}</p>`; return; }
   const paint = () => { box.innerHTML = rooms.map(r => { const v = A.radio[r.playerid];
-    return toggle("apRoom", r.playerid, v === "sq", esc(roomName(r.playerid)), v === "sq" ? T("Squatchmix when its queue runs out") : v ? T("Lyrion's Don't Stop the Music for now") : T("Off: its queue just ends")); }).join(""); };
+    return toggle("apRoom", r.playerid, isSq(v), esc(roomName(r.playerid)), v === "sqa" ? T("Squatchmix albums when its queue runs out") : v === "sq" ? T("Squatchmix when its queue runs out") : v ? T("Lyrion's Don't Stop the Music for now") : T("Off: its queue just ends")); }).join(""); };
   if (asked) return paint();
   Promise.all(rooms.map(r => readRadio(r.playerid).catch(() => ""))).then(paint);
 }
@@ -4829,7 +4829,7 @@ const ACT = {
   apSet: v => { const i = v.indexOf(":"), ch = {}; ch[v.slice(0, i)] = +v.slice(i + 1); saveSettings({ autoplay: ch }); },
   apXmas: v => saveSettings({ autoplay: { xmas: v } }),
   apRoom: v => { const again = () => current && current.kind === "settings" && drawApRooms(current.el, true);
-    setRadio(A.radio[v] !== "sq", v).catch(again); again(); },
+    setRadio(!isSq(A.radio[v]), v).catch(again); again(); },
   apToggle: v => { const ch = {}; ch[v] = !A.cfg.autoplay[v]; saveSettings({ autoplay: ch }); },
   apTry: (v, t) => { const box = t.closest("[data-preview]"), i = v.indexOf(":"), over = Object.assign({}, box.apOver || {}); over[v.slice(0, i)] = +v.slice(i + 1); stationPreview(box.dataset.preview, over); },
   apAgain: (v, t) => { const box = t.closest("[data-preview]"); stationPreview(v, box && box.apOver); },
@@ -5107,15 +5107,17 @@ document.addEventListener("touchstart", e => {
    Without, it is Lyrion's: off is provider 0, on the provider the room had before, else LastMix. */
 const DSTM = "plugin.dontstopthemusic:provider";
 A.radio = {};
+// Squatchmix in a room: "sq" song by song, "sqa" a whole record at a time
+const isSq = v => v === "sq" || v === "sqa";
 function readRadio(room) {
-  if (apOn()) return api("/api/room-radio", { player: room }).then(r => (r.on ? (A.radio[room] = "sq") : lmsRadio(room)));
+  if (apOn()) return api("/api/room-radio", { player: room }).then(r => (r.on ? (A.radio[room] = r.mode === "albums" ? "sqa" : "sq") : lmsRadio(room)));
   return lmsRadio(room);
 }
 function lmsRadio(room) { return lms(room, ["playerpref", DSTM, "?"]).then(r => { const v = r._p2; A.radio[room] = v && v !== "0" ? v : ""; if (v && v !== "0") store.set("sq-dstm-" + room, v); return A.radio[room]; }); }
 function setRadio(on, room) {
   room = room || A.room; const v = on ? store.get("sq-dstm-" + room, "PLUGIN_LASTMIX_DSTM_ITEM") : 0;
   const was = A.radio[room]; A.radio[room] = on ? (apOn() ? "sq" : v) : ""; paintRadio();
-  if (apOn() && (on || was === "sq")) return api("/api/room-radio", { player: room, on: !!on }).then(() => toast(on ? `Radio on in ${roomName(room)}: when the queue ends, more like it follows` : `Radio off in ${roomName(room)}`),
+  if (apOn() && (on || isSq(was))) return api("/api/room-radio", { player: room, on: !!on }).then(() => toast(on ? `Radio on in ${roomName(room)}: when the queue ends, more like it follows` : `Radio off in ${roomName(room)}`),
     e => { A.radio[room] = was; paintRadio(); noAnswer(e); throw e; });
   return lms(room, ["playerpref", DSTM, v]).then(() => toast(on ? `Radio on in ${roomName(room)}: when the queue ends, more like it follows` : `Radio off in ${roomName(room)}`),
     e => { A.radio[room] = was; paintRadio(); noAnswer(e); throw e; });
@@ -5143,6 +5145,7 @@ function radioName(room) {
   const v = A.radio[room];
   if (!v) return T("Radio");
   if (v === "sq") return "Squatchmix";
+  if (v === "sqa") return T("Squatchmix albums");
   const m = (A.dstm || []).find(x => x.v === v);
   return m ? dstmSplit(m.name).base : T("Radio");
 }
@@ -5160,7 +5163,7 @@ function radioSheet() {
   const fam = f => f.vs.length === 1 ? row(f.vs[0].v, f.name, esc(f.vs[0].label)) : `<div class="rp-row rp-fam ${f.vs.some(x => x.v === cur) ? "on" : ""}"><span><b>${esc(f.name)}</b>
     <span class="rp-vars">${f.vs.map(x => `<button class="pill ${x.v === cur ? "on" : ""}" data-act="radioPick" data-v="${esc(x.v)}">${esc(x.label || T("Any"))}</button>`).join("")}</span></span></div>`;
   const draw = list => `<div class="kicker">${T("When the queue runs out")}</div><h3>${esc(roomName(room))}</h3><div class="rp-list">
-    ${apOn() ? row("sq", "Squatchmix", T("artists like what's playing, from your library and beyond it, each saying why")) : ""}
+    ${apOn() ? row("sq", "Squatchmix", T("artists like what's playing, from your library and beyond it, each saying why")) + row("sqa", T("Squatchmix albums"), T("the same, a whole record at a time, in its order")) : ""}
     ${row("", T("Nothing"), T("the music stops at the end of the queue"))}
     ${list.length ? lyrionMixers(list) : ""}</div>`;
   // Lyrion's own mixers, folded into one row while the room isn't using one: twenty-odd Ratings Light variants had
@@ -5175,14 +5178,14 @@ function radioSheet() {
 }
 // one radio per room: Squatchmix's switch, or Lyrion's provider (Squatchmix turned off there first when it was on)
 function radioPick(v) {
-  const room = A.room, was = A.radio[room] || "", name = v === "sq" ? "Squatchmix" : dstmSplit(((A.dstm || []).find(x => x.v === v) || {}).name || "").base;
+  const room = A.room, was = A.radio[room] || "", name = v === "sq" ? "Squatchmix" : v === "sqa" ? T("Squatchmix albums") : dstmSplit(((A.dstm || []).find(x => x.v === v) || {}).name || "").base;
   closeSheet();
   if (v === was) return;
   A.radio[room] = v; paintRadio();
   const said = () => toast(v ? T("{name} in {room} when the queue runs out", { name, room: roomName(room) }) : T("Radio off in {room}", { room: roomName(room) }));
   const back = e => { A.radio[room] = was; paintRadio(); noAnswer(e); };
-  const offSq = was === "sq" ? api("/api/room-radio", { player: room, on: false }) : Promise.resolve();
-  if (v === "sq") return api("/api/room-radio", { player: room, on: true }).then(said, back);
+  const offSq = isSq(was) ? api("/api/room-radio", { player: room, on: false }) : Promise.resolve();
+  if (isSq(v)) return api("/api/room-radio", { player: room, on: true, mode: v === "sqa" ? "albums" : "songs" }).then(said, back);
   return offSq.then(() => lms(room, ["playerpref", DSTM, v || 0])).then(() => { if (v) store.set("sq-dstm-" + room, v); said(); }, back);
 }
 // a radio from one track: it plays, and radio is turned on so more like it follows
