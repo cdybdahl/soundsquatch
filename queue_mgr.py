@@ -12,7 +12,7 @@ own functions, so tests/test_queue_manager.py runs it against a fake Lyrion.
 
 State: state(ctx, player) -> {"cur", "time", "dur", "mode", "shuffle", "repeat", "total", "blocks": [...], "undo": [...]}.
 Changes: do(ctx, req) -> state, or {"error": ...}. req["what"]: remove, remove_artist, move, sort, gather, dedupe,
-drop_radio, keep, swap, clear, undo, add_url, to_playlist, copy_to, swap_with."""
+drop_radio, keep, swap, clear, undo, to_playlist, copy_to, swap_with."""
 import random
 import re
 import threading
@@ -24,7 +24,6 @@ LOCK = threading.Lock()
 TAGS = "aAlKcdjJNtyeui"  # artist, album artist, album, artwork, cover, duration, track art, remote title, track no., year, album id, url, disc
 KEEPS, UNDO, LOOSE = "queue-keeps", "queue-undo", "queue-loose"  # loose: songs of an album shown each on its own (split into songs)
 UNDO_KEEP, UNDO_HOURS = 8, 24
-URL_OK = re.compile(r"^https?://\S{3,2000}$")
 SORTS = ("artist", "year", "title", "length", "random", "reverse")
 
 
@@ -494,13 +493,6 @@ def run(ctx, player, what, req):
         mid = [s0 if (play_url and u == play_url) else next(added) for u in urls]
         apply_order(ctx, player, pfx + mid + sfx)
         return {"ok": True, "undo": sid, "n": len(urls), "names": [t.get("album") or ""]}
-    if what == "add_url":
-        u = (req.get("url") or "").strip()
-        if not URL_OK.match(u):
-            return {"error": "that isn't a web address"}
-        how = req.get("how") if req.get("how") in ("play", "next", "end") else "end"
-        ctx.rpc(player, "playlist", {"play": "play", "next": "insert", "end": "add"}[how], u)
-        return {"ok": True}
     if what == "to_playlist":
         urls = [by_i[i].get("url") for i in wanted if by_i[i].get("url")]
         if not urls or not ctx.playlist_add:

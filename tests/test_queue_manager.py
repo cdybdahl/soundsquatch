@@ -328,13 +328,6 @@ class Rooms(unittest.TestCase):
 
 
 class Other(unittest.TestCase):
-    def test_a_link_must_be_a_web_address(self):
-        lyr = Lyrion()
-        lyr.load(ME, ["f/a1"], cur=0)
-        ctx = ctx_for(lyr)
-        self.assertTrue(qm.do(ctx, {"player": ME, "what": "add_url", "url": "file:///etc/passwd"}).get("error"))
-        self.assertTrue(qm.do(ctx, {"player": ME, "what": "add_url", "url": "javascript:alert(1)"}).get("error"))
-
     def test_songs_to_a_playlist_by_their_addresses(self):
         lyr = Lyrion()
         lyr.load(ME, ["f/a1", "f/a2", "f/b1"], cur=0)

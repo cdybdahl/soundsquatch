@@ -6120,7 +6120,7 @@ function qSaid(what, r) {
   return ({ remove: () => T("Removed {what}", { what: w }), remove_artist: () => T("Removed {what}", { what: nn(n, "song") }), clear: () => T("Queue cleared"), move: () => T("Moved {what}", { what: w }),
     sort: () => r.same ? T("Already in that order") : T("Albums sorted"), gather: () => r.same ? T("Already in order") : T("Albums gathered and in track order"),
     dedupe: () => n ? T("Removed {what} that were doubled", { what: nn(n, "song") }) : T("No duplicates"), drop_radio: () => n ? T("Dropped {what} the radio added", { what: nn(n, "song") }) : T("The radio added nothing here"),
-    swap: () => n ? T("Swapped {what} to the better copy", { what: nn(n, "song") }) : T("Nothing to swap"), to_album: () => T("{album}, the whole album", { album: qNames(r, T("The album")) }), loose: () => r.on ? T("Split into songs: each keeps its place") : T("Together again as the album"), add_url: () => T("Added"), to_playlist: () => T("Added {what} to the playlist", { what: nn(n, "song") }),
+    swap: () => n ? T("Swapped {what} to the better copy", { what: nn(n, "song") }) : T("Nothing to swap"), to_album: () => T("{album}, the whole album", { album: qNames(r, T("The album")) }), loose: () => r.on ? T("Split into songs: each keeps its place") : T("Together again as the album"), to_playlist: () => T("Added {what} to the playlist", { what: nn(n, "song") }),
     copy_to: () => T("Sent to the other room"), swap_with: () => T("Swapped with the other room"), undo: () => T("Put back") }[what] || (() => ""))();
 }
 // the queue, wherever it's mounted: the queue page and Now Playing's Up next are one interface, drawn by one function
@@ -6283,7 +6283,7 @@ Object.assign(ACT, {
     const st = A.qSt || {}, radio = (st.blocks || []).some(b => b.radio && b.state !== "played");
     openSheet(`<div class="kicker">${T("The queue")}</div><h3>${esc(roomName(A.room))}</h3><div class="acts col">
       ${qRowBtn("qSortSheet", "", "list", T("Sort the albums…"))}${qRowBtn("qTool", "gather", "queue", T("Gather and order the albums"))}${qRowBtn("qTool", "dedupe", "close", T("Remove duplicates"))}
-      ${radio ? qRowBtn("qTool", "drop_radio", "radio", T("Drop what the radio added")) : ""}${qRowBtn("qLink", "", "link", T("Add a link"))}${(A.rooms || []).length > 1 ? qRowBtn("qRoomSheet", "", "speaker", T("Send it to another room…")) : ""}
+      ${radio ? qRowBtn("qTool", "drop_radio", "radio", T("Drop what the radio added")) : ""}${(A.rooms || []).length > 1 ? qRowBtn("qRoomSheet", "", "speaker", T("Send it to another room…")) : ""}
       ${qRowBtn("saveQueue", "", "plus", T("Save the queue as a playlist"))}${qRowBtn("queueClear", "", "trash", T("Clear the queue"), "danger")}</div>
       <p class="plan-note">${T("Everything here can be put back from Earlier queues, at the foot of the page.")}</p>`);
   },
@@ -6291,7 +6291,6 @@ Object.assign(ACT, {
   qSortSheet: () => openSheet(`<div class="kicker">${T("The queue")}</div><h3>${T("Sort the albums")}</h3><div class="dim">${T("Each album keeps its songs together. The album playing stays first, and kept ones hold their places.")}</div><div class="acts col">
     ${[["artist", T("By artist")], ["year", T("By year")], ["title", T("By title")], ["length", T("By length")], ["random", T("In a new random order")], ["reverse", T("Backwards")]].map(x => `<button class="btn ghost" data-act="qSort" data-v="${x[0]}">${x[1]}</button>`).join("")}</div>`),
   qSort: v => { closeSheet(); qDo("sort", { by: v }); },
-  qLink: () => { closeSheet(); ask({ kicker: T("The queue"), title: T("Add a link"), note: T("A web address of a song or a stream: it joins the end of the queue."), fields: [{ label: T("Web address"), max: 500 }], ok: T("Add") }).then(a => { if (a && a[0]) qDo("add_url", { url: a[0], how: "end" }); }); },
   qRoomSheet: () => {
     const others = (A.rooms || []).filter(p => p.playerid !== A.room);
     openSheet(`<div class="kicker">${T("The queue")}</div><h3>${T("To another room")}</h3><div class="dim">${T("Send copies it there, at the same song and place; Swap trades the two rooms' queues.")}</div>
