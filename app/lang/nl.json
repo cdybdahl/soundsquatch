@@ -1311,7 +1311,6 @@
  "No duplicates": "Geen dubbele nummers",
  "Nothing in the queue matches.": "Niets in de wachtrij komt overeen.",
  "Nothing to swap": "Niets om te ruilen",
- "Played": "Gespeeld",
  "Remove duplicates": "Dubbele nummers verwijderen",
  "Removed {what}": "{what} verwijderd",
  "Removed {what} that were doubled": "{what} verwijderd die dubbel waren",
@@ -1400,5 +1399,7 @@
  "Squatchmix albums": "Squatchmix-albums",
  "Squatchmix albums when its queue runs out": "Squatchmix-albums als de wachtrij op is",
  "Songs, selected by the squatch. Inspired by what's playing now.": "Nummers, gekozen door de squatch. Geïnspireerd door wat er nu speelt.",
- "Whole albums, selected by the squatch. Inspired by what's playing now.": "Hele albums, gekozen door de squatch. Geïnspireerd door wat er nu speelt."
+ "Whole albums, selected by the squatch. Inspired by what's playing now.": "Hele albums, gekozen door de squatch. Geïnspireerd door wat er nu speelt.",
+ "Played earlier": "Eerder gespeeld",
+ "Just played": "Net gespeeld"
 }

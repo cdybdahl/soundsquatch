@@ -6118,7 +6118,14 @@ function qDrawInto(el, st) {
   const open = b => q ? true : A.qOpen.has(qBid(b));
   const played = st.blocks.filter(b => b.state === "played"), now = st.blocks.filter(b => b.state === "now"), next = st.blocks.filter(b => b.state === "next" && hit(b));
   const sel = A.qSelect ? `<div class="qm-selbar"><span>${nn(A.qSel.size, "song")}</span>${[["next", T("Spin next")], ["end", T("End of the queue")], ["keep", T("Keep")], ["playlist", T("Add to…")], ["remove", T("Remove")]].map(x => `<button class="pill" data-act="qSelAct" data-v="${x[0]}" ${A.qSel.size ? "" : "disabled"}>${x[1]}</button>`).join("")}<button class="pill on" data-act="qSelect">${T("Done")}</button></div>` : "";
-  const playedHTML = played.length && !q ? `<div class="qm-played"><button class="qm-sec" data-act="qPlayedToggle">${icon(A.qPlayed ? "down" : "chev")} ${T("Played")} <span>${nn(played.reduce((s, b) => s + b.n, 0), "song")}</span></button>${A.qPlayed ? played.map(b => qBlock(b, st, tm, open(b))).join("") : ""}</div>` : "";
+  // what just played, always in sight above what's playing (the last three songs, dimmed; a tap plays from there on, as
+  // when you were out of the room for them: Chad's tester, 2026-12-21, went back to Material for it); the rest folded
+  const playing = now[0], playedRows = [].concat.apply([], played.map(b => b.rows.map(r => [r, b])))
+    .concat(playing && playing.n > 1 ? playing.rows.filter(r => qIdx(r) < st.cur).map(r => [r, playing]) : []); // the album playing shows its own when open
+  const shownInAlbum = x => x[1] === playing && open(playing); // the album playing, opened, already lists its own played songs
+  const pool = playedRows.filter(x => !shownInAlbum(x)), recent = q ? [] : pool.slice(-3), earlier = playedRows.filter(x => x[1] !== playing).length - recent.filter(x => x[1] !== playing).length;
+  const playedHTML = playedRows.length && !q ? `<div class="qm-played">${earlier > 0 ? `<button class="qm-sec" data-act="qPlayedToggle">${icon(A.qPlayed ? "down" : "chev")} ${T("Played earlier")} <span>${nn(earlier, "song")}</span></button>${A.qPlayed ? played.map(b => qBlock(b, st, tm, open(b))).join("") : ""}` : ""}
+    ${recent.length && !A.qPlayed ? `<div class="kicker qm-just">${T("Just played")}</div><div class="qb-songs qm-recent">${recent.map(x => qRow(x[0], x[1], tm, st)).join("")}</div>` : ""}</div>` : "";
   const shownUndo = A.qUndoAll ? st.undo : st.undo.slice(0, 3);
   const undo = st.undo.length ? `<div class="qm-undo"><div class="kicker">${T("Earlier queues")}</div>${shownUndo.map(u => `<div class="qm-u"><span><b>${esc(qUndoWords(u))}</b><em>${qAgo(u.at)}</em></span><button class="pill" data-act="qUndo" data-v="${esc(u.id)}">${T("Put back")}</button></div>`).join("")}${st.undo.length > 3 ? `<button class="qm-sec" data-act="qUndoMore">${icon(A.qUndoAll ? "up" : "down")} ${A.qUndoAll ? T("Fewer") : T("Show all {n}", { n: st.undo.length })}</button>` : ""}</div>` : "";
   box.innerHTML = st.total ? `${playedHTML}${now.map(b => qBlock(b, st, tm, open(b))).join("")}${next.length ? `<div class="qm-list">${next.map(b => qBlock(b, st, tm, open(b))).join("")}</div>` : q ? `<p class="dim">${T("Nothing in the queue matches.")}</p>` : ""}${sel}${undo}`
@@ -6235,7 +6242,7 @@ Object.assign(ACT, {
   qsMore: v => {
     const i = +v, got = qRowAt(i); if (!got) return; const r = got[0], cur = A.qSt.cur, up = i > cur;
     openSheet(`<div data-qs="${i}" data-queue="${i}"><div class="kicker">${T("In the queue")}</div><h3>${esc(r.title || "")}</h3><div class="dim">${esc(r.artist || "")}</div><div class="acts col">
-      ${up && i > cur + 1 ? qRowBtn("qsDo", "next", "next_up", T("Spin next")) : ""}${up ? qRowBtn("qsDo", "end", "move", T("End of the queue")) : ""}${up ? qRowBtn("qsDo", r._keep ? "unkeep" : "keep", "pin", r._keep ? T("Let it go") : T("Keep it")) : ""}
+      ${i < cur ? qRowBtn("qsDo", "from", "play", T("Spin from here")) : ""}${up && i > cur + 1 ? qRowBtn("qsDo", "next", "next_up", T("Spin next")) : ""}${up ? qRowBtn("qsDo", "end", "move", T("End of the queue")) : ""}${up ? qRowBtn("qsDo", r._keep ? "unkeep" : "keep", "pin", r._keep ? T("Let it go") : T("Keep it")) : ""}
       ${+r.album_id > 0 ? qRowBtn("qsDo", "album", "disc", T("Replace with the album")) : ""}
       ${songMenuRows(r.artist || "", r.title || "")}
       ${qRowBtn("qsDo", "remove", "trash", T("Take it out of the queue"), "danger")}
@@ -6243,6 +6250,7 @@ Object.assign(ACT, {
   },
   qsDo: (v, t) => {
     const i = +t.closest("[data-qs]").dataset.qs; closeSheet();
+    if (v === "from") return send(["playlist", "index", i]); // a song played: again, and on from there
     if (v === "next" || v === "end") return qDo("move", { indexes: [i], to: v });
     if (v === "keep" || v === "unkeep") return qDo("keep", { indexes: [i], on: v === "keep" });
     if (v === "remove") return qDo("remove", { indexes: [i] });
