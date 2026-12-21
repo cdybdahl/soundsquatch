@@ -6171,11 +6171,11 @@ function qBlock(b, st, tm, open) {
   if (b.n === 1) return qSingle(b, st, tm);
   const bid = qBid(b), q = (A.qFind || "").trim().toLowerCase(), first = b.rows.find(r => qIdx(r) > st.cur), when = first ? tm.map[qIdx(first)] : 0;
   const rows = q ? b.rows.filter(r => qMatch(r, b, q)) : b.rows; // folded is folded, the album playing too: all of it (Chad, 2026-12-21)
-  // the album playing, folded: whose, then on a line of its own which song, where in the album, how far through
-// ("Slint" / "Washer · 4 of 6 · 21 of 40 min")
-  const nowAt = b.state === "now" && !open && !q ? b.rows.findIndex(r => qIdx(r) === st.cur) : -1;
-  const sub = nowAt >= 0 ? esc(b.artist) + "</em><em class=\"qb-now\">" + [esc(b.rows[nowAt].title || ""), T("{n} of {total}", { n: nowAt + 1, total: b.n }), T("{done} of {all} min", { done: Math.floor((b.rows.slice(0, nowAt).reduce((t2, r) => t2 + (+r.duration || 0), 0) + (+st.time || 0)) / 60), all: Math.round(b.dur / 60) })].join(" &middot; ")
-    : [esc(b.artist), nn(b.n, "song"), qSpan(b.dur)].join(" &middot; ");
+    const nowAt = b.state === "now" && !open && !q ? b.rows.findIndex(r => qIdx(r) === st.cur) : -1;
+  // every album header three lines: the album, its artist, its songs and minutes; the album playing, folded, says there
+  // which song and how far along instead (Chad, 2026-12-21)
+  const sub = esc(b.artist) + `</em><em class="qb-meta${nowAt >= 0 ? " qb-now" : ""}">` + (nowAt >= 0 ? [esc(b.rows[nowAt].title || ""), T("{n} of {total}", { n: nowAt + 1, total: b.n }), T("{done} of {all} min", { done: Math.floor((b.rows.slice(0, nowAt).reduce((t2, r) => t2 + (+r.duration || 0), 0) + (+st.time || 0)) / 60), all: Math.round(b.dur / 60) })].join(" &middot; ")
+    : [nn(b.n, "song"), qSpan(b.dur)].join(" &middot; "));
   const art = trackArt(b.art, 120), up = b.rows.filter(r => qIdx(r) > st.cur);
   const ck = A.qSelect && up.length ? `<button class="qs-ck ${up.every(r => A.qSel.has(qIdx(r))) ? "on" : ""}" data-act="qPickBlock" data-v="${esc(bid)}" aria-label="${T("Select the album")}">${icon("check")}</button>` : "";
   const grip = b.state === "next" ? `<span class="qb-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : A.qSelect ? "" : `<span class="qb-grip ph"></span>`;
