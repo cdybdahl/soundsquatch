@@ -448,6 +448,33 @@ def run(ctx, player, what, req):
             ctx.rpc(player, "playlist", "delete", str(i))
             done += 1
         return {"ok": True, "undo": sid, "n": done}
+    if what == "to_album":  # a song swapped for its whole album, where it stands; a song playing plays on inside it
+        i = num(req.get("index"), -1)
+        t = by_i.get(i)
+        aid = num(t.get("album_id")) if t else 0
+        if not aid:
+            return {"error": "not an album in the library"}
+        b = next(x for x in blocks if x["start"] <= i <= x["end"])  # the run of its album it stands in, filled out whole
+        s0, e0 = b["start"], b["end"]
+        songs = sorted(ctx.rpc("", "titles", "0", "500", "album_id:%d" % aid, "tags:uti").get("titles_loop") or [], key=track_order)
+        urls = [x.get("url") for x in songs if x.get("url")]
+        if len(urls) < 2:
+            return {"error": "it's the album's only song"}
+        play_url = by_i[cur].get("url") if s0 <= cur <= e0 and cur in by_i else None
+        if play_url and play_url not in urls:
+            urls = [play_url] + urls  # another copy playing: it stays, the album after it
+        sid = snap("to_album", e0 - s0 + 1, 1, list(range(s0, e0 + 1)))
+        delete_all(ctx, player, [x for x in range(s0, e0 + 1) if x != cur or not play_url])
+        adds = [u for u in urls if u != play_url]
+        for u in adds:
+            ctx.rpc(player, "playlist", "add", u)
+        n2 = n - (e0 - s0 + 1) + (1 if play_url else 0) + len(adds)
+        base = list(range(n2 - len(adds)))
+        added = iter(range(n2 - len(adds), n2))
+        pfx, sfx = base[:s0], base[s0 + (1 if play_url else 0):]
+        mid = [s0 if (play_url and u == play_url) else next(added) for u in urls]
+        apply_order(ctx, player, pfx + mid + sfx)
+        return {"ok": True, "undo": sid, "n": len(urls), "names": [t.get("album") or ""]}
     if what == "add_url":
         u = (req.get("url") or "").strip()
         if not URL_OK.match(u):

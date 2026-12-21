@@ -6065,14 +6065,14 @@ const qUndoWords = u => {
   return ({ remove: () => T("Removed {what}", { what: w }), remove_artist: () => T("Removed {what}", { what: nn(u.n, "song") }), clear: () => T("Cleared the queue ({what})", { what: nn(u.count, "song") }),
     move: () => T("Moved {what}", { what: w }), sort: () => T("Albums sorted"), gather: () => T("Albums gathered and in track order"), dedupe: () => T("Removed {what} that were doubled", { what: nn(u.n, "song") }),
     drop_radio: () => T("Dropped {what} the radio added", { what: nn(u.n, "song") }), swap: () => T("Swapped to the better copy"), copy_to: () => T("Sent to another room"),
-    swap_with: () => T("Swapped with another room"), from_room: () => T("Replaced by another room's queue"), replace: () => T("Replaced {what}", { what: qNames(u, nn(u.count, "song")) }) }[u.kind] || (() => T("A change")))();
+    swap_with: () => T("Swapped with another room"), from_room: () => T("Replaced by another room's queue"), replace: () => T("Replaced {what}", { what: qNames(u, nn(u.count, "song")) }), to_album: () => T("{what} made the whole album", { what: qNames(u, T("A song")) }) }[u.kind] || (() => T("A change")))();
 };
 function qSaid(what, r) {
   const n = r.n || 0, al = r.albums || 0, w = qNames(r, al > 1 ? nn(al, "album") : nn(n, "song"));
   return ({ remove: () => T("Removed {what}", { what: w }), remove_artist: () => T("Removed {what}", { what: nn(n, "song") }), clear: () => T("Queue cleared"), move: () => T("Moved {what}", { what: w }),
     sort: () => r.same ? T("Already in that order") : T("Albums sorted"), gather: () => r.same ? T("Already in order") : T("Albums gathered and in track order"),
     dedupe: () => n ? T("Removed {what} that were doubled", { what: nn(n, "song") }) : T("No duplicates"), drop_radio: () => n ? T("Dropped {what} the radio added", { what: nn(n, "song") }) : T("The radio added nothing here"),
-    swap: () => n ? T("Swapped {what} to the better copy", { what: nn(n, "song") }) : T("Nothing to swap"), add_url: () => T("Added"), to_playlist: () => T("Added {what} to the playlist", { what: nn(n, "song") }),
+    swap: () => n ? T("Swapped {what} to the better copy", { what: nn(n, "song") }) : T("Nothing to swap"), to_album: () => T("{album}, the whole album", { album: qNames(r, T("The album")) }), add_url: () => T("Added"), to_playlist: () => T("Added {what} to the playlist", { what: nn(n, "song") }),
     copy_to: () => T("Sent to the other room"), swap_with: () => T("Swapped with the other room"), undo: () => T("Put back") }[what] || (() => ""))();
 }
 // the queue, wherever it's mounted: the queue page and Now Playing's Up next are one interface, drawn by one function
@@ -6182,7 +6182,7 @@ Object.assign(ACT, {
     openSheet(`<div data-qb="${esc(v)}" data-queue="${b.start}"><div class="kicker">${T("In the queue")}</div><h3>${esc(one ? one.title || "" : b.album || b.rows[0].title || "")}</h3><div class="dim">${one ? [esc(one.artist || who), esc(b.album || ""), mmss(one.duration)].filter(Boolean).join(" &middot; ") : `${esc(who)} &middot; ${nn(b.n, "song")} &middot; ${qSpan(b.dur)}`}</div><div class="acts col">
       ${ix.length && b.state === "next" && b.start > st.cur + 1 ? qRowBtn("qbDo", "next", "next_up", T("Spin next")) : ""}${ix.length && b.state === "next" ? qRowBtn("qbDo", "end", "move", T("End of the queue")) : ""}
       ${ix.length ? qRowBtn("qbDo", b.keep ? "unkeep" : "keep", "pin", b.keep ? T("Let it go") : T("Keep it")) : ""}${b.better && ix.length ? qRowBtn("qbDo", "swap", "up", b.better.source === "local" ? T("Swap to my copy") : T("Swap to the better copy")) : ""}
-      ${qRowBtn("qbDo", "playlist", "plus", T("Add to a playlist"))}${b.lib ? `<a class="btn ghost" href="${albumHref(b.lib)}" data-act="closeSheet">${icon("disc")} ${T("The album's page")}</a>` : ""}
+      ${one && +one.album_id > 0 ? qRowBtn("qbDo", "album", "disc", T("Replace with the album")) : ""}${qRowBtn("qbDo", "playlist", "plus", T("Add to a playlist"))}${b.lib ? `<a class="btn ghost" href="${albumHref(b.lib)}" data-act="closeSheet">${icon("disc")} ${T("The album's page")}</a>` : ""}
       ${one ? songMenuRows(one.artist || who, one.title || "") : ""}
       ${same > ix.length ? qRowBtn("qbDo", "artist", "close", T("Everything by {name} (not Squatchblocked)", { name: esc(who) })) : ""}
       ${ix.length ? qRowBtn("qbDo", "remove", "trash", b.state === "now" ? T("Take the rest out") : T("Take it out of the queue"), "danger") : ""}
@@ -6195,6 +6195,7 @@ Object.assign(ACT, {
     if (v === "swap") return qDo("swap", { indexes: ix });
     if (v === "remove") return qDo("remove", { indexes: ix });
     if (v === "artist") return qDo("remove_artist", { artist: b.artist });
+    if (v === "album") return qDo("to_album", { index: b.start });
     if (v === "playlist") { A.plUrls = b.rows.map(r => r.url).filter(Boolean); return openPlaylistPicker("urls"); }
   },
   // a song's menu in the page
@@ -6202,6 +6203,7 @@ Object.assign(ACT, {
     const i = +v, got = qRowAt(i); if (!got) return; const r = got[0], cur = A.qSt.cur, up = i > cur;
     openSheet(`<div data-qs="${i}" data-queue="${i}"><div class="kicker">${T("In the queue")}</div><h3>${esc(r.title || "")}</h3><div class="dim">${esc(r.artist || "")}</div><div class="acts col">
       ${up && i > cur + 1 ? qRowBtn("qsDo", "next", "next_up", T("Spin next")) : ""}${up ? qRowBtn("qsDo", "end", "move", T("End of the queue")) : ""}${up ? qRowBtn("qsDo", r._keep ? "unkeep" : "keep", "pin", r._keep ? T("Let it go") : T("Keep it")) : ""}
+      ${+r.album_id > 0 ? qRowBtn("qsDo", "album", "disc", T("Replace with the album")) : ""}
       ${songMenuRows(r.artist || "", r.title || "")}
       ${qRowBtn("qsDo", "remove", "trash", T("Take it out of the queue"), "danger")}
       ${isMA() ? "" : `<button class="btn ghost" data-act="lmInfo" data-v="queue:${i}">${icon("apps")} ${T("More from Lyrion")}</button>`}</div>${songMenuNote()}</div>`);
@@ -6211,6 +6213,7 @@ Object.assign(ACT, {
     if (v === "next" || v === "end") return qDo("move", { indexes: [i], to: v });
     if (v === "keep" || v === "unkeep") return qDo("keep", { indexes: [i], on: v === "keep" });
     if (v === "remove") return qDo("remove", { indexes: [i] });
+    if (v === "album") return qDo("to_album", { index: i });
   },
   // the whole queue's tools
   qTools: () => {

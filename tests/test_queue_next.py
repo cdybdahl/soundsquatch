@@ -88,5 +88,39 @@ class Replaced(unittest.TestCase):
         self.assertIsNone(qm.save_before_replace(ctx_for(lyr), ME))
 
 
+
+class ToAlbum(unittest.TestCase):
+    """A song in the queue swapped for its whole album where it stands (Chad, 2026-12-20)."""
+
+    def test_a_song_to_come_becomes_its_album_in_its_place(self):
+        lyr = Lyrion()
+        lyr.load(ME, ["f/c1", "f/a2", "f/b1"], cur=0)
+        ctx = ctx_for(lyr)
+        r = qm.do(ctx, {"player": ME, "what": "to_album", "index": 1})
+        self.assertEqual(lyr.urls(ME), ["f/c1", "f/a1", "f/a2", "f/a3", "f/b1"])
+        self.assertEqual(lyr.q[ME][lyr.cur[ME]], "f/c1")
+        self.assertTrue(r["undo"])
+        qm.do(ctx, {"player": ME, "what": "undo", "id": r["undo"]})
+        self.assertEqual(lyr.urls(ME), ["f/c1", "f/a2", "f/b1"])
+
+    def test_the_song_playing_plays_on_inside_its_album(self):
+        lyr = Lyrion()
+        lyr.load(ME, ["f/c1", "f/a2", "f/b1"], cur=1)
+        qm.do(ctx_for(lyr), {"player": ME, "what": "to_album", "index": 1})
+        self.assertEqual(lyr.urls(ME), ["f/c1", "f/a1", "f/a2", "f/a3", "f/b1"])
+        self.assertEqual(lyr.q[ME][lyr.cur[ME]], "f/a2")
+
+    def test_part_of_an_album_is_filled_out_not_doubled(self):
+        lyr = Lyrion()
+        lyr.load(ME, ["f/c1", "f/a3", "f/a1", "f/b1"], cur=0)
+        qm.do(ctx_for(lyr), {"player": ME, "what": "to_album", "index": 2})
+        self.assertEqual(lyr.urls(ME), ["f/c1", "f/a1", "f/a2", "f/a3", "f/b1"])
+
+    def test_a_song_of_no_album_says_so(self):
+        lyr = Lyrion()
+        lyr.load(ME, ["f/c1", "f/e1"], cur=0)
+        self.assertIn("error", qm.do(ctx_for(lyr), {"player": ME, "what": "to_album", "index": 1}))
+
+
 if __name__ == "__main__":
     unittest.main()
