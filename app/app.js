@@ -6212,7 +6212,7 @@ Object.assign(ACT, {
       ${one && +one.album_id > 0 && !b.loose ? qRowBtn("qbDo", "album", "disc", T("Replace with the album")) : ""}${b.loose ? qRowBtn("qbDo", "join", "disc", T("Back into its album")) : ""}${b.n > 1 ? qRowBtn("qbDo", "split", "list", T("Split into songs")) : ""}${qRowBtn("qbDo", "playlist", "plus", T("Add to a playlist"))}${b.lib ? `<a class="btn ghost" href="${albumHref(b.lib)}" data-act="closeSheet">${icon("disc")} ${T("The album's page")}</a>` : ""}
       ${one ? songMenuRows(one.artist || who, one.title || "") : ""}
       ${same > ix.length ? qRowBtn("qbDo", "artist", "close", T("Everything by {name} (not Squatchblocked)", { name: esc(who) })) : ""}
-      ${ix.length ? qRowBtn("qbDo", "remove", "trash", b.state === "now" ? T("Take the rest out") : T("Take it out of the queue"), "danger") : ""}${one && b.state === "now" ? qRowBtn("qbDo", "remove_now", "trash", T("Take it out of the queue"), "danger") : ""}
+      ${ix.length ? qRowBtn("qbDo", "remove", "trash", b.state === "now" ? T("Take the rest out") : T("Take it out of the queue"), "danger") : ""}${b.state === "now" ? qRowBtn("qbDo", "remove_now", "trash", one ? T("Take it out of the queue") : T("Take the whole album out"), "danger") : ""}
       ${one && !isMA() ? `<button class="btn ghost lm-more-open" data-act="lmInfo" data-v="queue:${b.start}">${icon("apps")} ${T("More from Lyrion")}</button>` : ""}</div>${one && !isMA() ? `<div id="lm-sheet"></div>` : ""}${one ? songMenuNote() : ""}</div>`);
   },
   qbDo: (v, t) => {
@@ -6221,7 +6221,7 @@ Object.assign(ACT, {
     if (v === "keep" || v === "unkeep") return qDo("keep", { indexes: ix, on: v === "keep" }).then(() => toast(v === "keep" ? T("Kept: the radio, sort and duplicates leave it alone") : T("Let go")));
     if (v === "swap") return qDo("swap", { indexes: ix });
     if (v === "remove") return qDo("remove", { indexes: ix });
-    if (v === "remove_now") return qDo("remove", { indexes: [b.start] }); // the song playing, on its own: out too (the queue moves on, or ends)
+    if (v === "remove_now") return qDo("remove", { indexes: b.rows.map(r => +r["playlist index"]) }); // the album (or song) playing, all of it, this song too: the queue moves on, or ends
     if (v === "artist") return qDo("remove_artist", { artist: b.artist });
     if (v === "album") return qDo("to_album", { index: b.start });
     if (v === "split") return qDo("loose", { indexes: b.rows.map(r => +r["playlist index"]), on: true });
