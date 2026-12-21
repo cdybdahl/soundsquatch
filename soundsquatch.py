@@ -7467,16 +7467,32 @@ def sweep_room(player, radio=None):
 
 
 def trim_history(player):
-    """The house's limit on played songs a queue keeps (Settings, House: 0 keeps them all): the oldest beyond it leave the
-    room's queue, from the top, the song playing never touched (Chad, 2026-12-21)."""
+    """The house's limit on what played a queue keeps (Settings, House: 0 keeps it all), counted as people would: a whole
+    album one, a song on its own one. The oldest beyond it leave from the top, whole albums only, never half of one; the
+    album playing (its played songs too) and what's to come untouched (Chad, 2026-12-21)."""
     keep = int(settings["house"].get("queue_history") or 0)
     if not keep or backend_ma.ON:
         return 0
-    cur = int(rpc(player, "status", "-", "1").get("playlist_cur_index") or 0)
-    over = cur - keep
-    for _ in range(max(0, over)):
-        rpc(player, "playlist", "delete", "0")
-    return max(0, over)
+    st, loop = queue_mgr.read(queue_ctx(), player)
+    cur = int(st.get("playlist_cur_index") or 0)
+    by_i = {queue_mgr.idx(t): t for t in loop}
+    now_key = queue_mgr.block_key(by_i[cur]) if cur in by_i else None
+    units, last = [], None
+    for i in range(cur - 1, -1, -1):  # back from the song playing: its own album's played songs belong to it, not the history
+        t = by_i.get(i)
+        if t is None:
+            break
+        k = queue_mgr.block_key(t)
+        if not units and k == now_key:
+            continue
+        if not units or k != last:
+            units.append([])
+        units[-1].append(i)
+        last = k
+    gone = sorted((i for u in units[keep:] for i in u), reverse=True)
+    for i in gone:
+        rpc(player, "playlist", "delete", str(i))
+    return len(gone)
 
 
 def sweeper():

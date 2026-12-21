@@ -6234,8 +6234,10 @@ function qDrawInto(el, st) {
   // everything played stays above what's playing, as in Material: scroll back as far as it goes, tap a song to play it
   // again and on from there (a tester walked out and missed three songs, 2026-12-21; three was his example, not a limit)
   // folded or not as this device last left it (open to begin with)
-  const histOpen = device.get("qhist", true), playedN = played.reduce((n, b) => n + b.n, 0);
-  const playedHTML = played.length && !q ? `<div class="qm-played"><button class="qm-sec qm-hist" data-act="qHistToggle" aria-expanded="${histOpen}">${icon(histOpen ? "down" : "chev")} ${T("Played")} <span>${nn(playedN, "song")}</span></button>${histOpen ? played.map(b => qBlock(b, st, tm, true)).join("") : ""}</div>` : "";
+  // what played, counted as people would: an album one, a song on its own one ("2 albums, 3 songs")
+  const histOpen = device.get("qhist", true), pAlbs = played.filter(b => b.n > 1).length, pSongs = played.filter(b => b.n === 1).length;
+  const playedWords = [pAlbs ? nn(pAlbs, "album") : "", pSongs ? nn(pSongs, "song") : ""].filter(Boolean).join(", ");
+  const playedHTML = played.length && !q ? `<div class="qm-played"><button class="qm-sec qm-hist" data-act="qHistToggle" aria-expanded="${histOpen}">${icon(histOpen ? "down" : "chev")} ${T("Played")} <span>${playedWords}</span></button>${histOpen ? played.map(b => qBlock(b, st, tm, open(b))).join("") : ""}</div>` : "";
   const here = played.length && !q && now.length ? `<div class="qm-here"><span>${icon("play")} ${T("You are here")}</span></div>` : "";
   const shownUndo = A.qUndoAll ? st.undo : st.undo.slice(0, 3);
   const undo = st.undo.length ? `<div class="qm-undo"><div class="kicker">${T("Earlier queues")}</div>${shownUndo.map(u => `<div class="qm-u"><span><b>${esc(qUndoWords(u))}</b><em>${qAgo(u.at)}</em></span><button class="pill" data-act="qUndo" data-v="${esc(u.id)}">${T("Put back")}</button></div>`).join("")}${st.undo.length > 3 ? `<button class="qm-sec" data-act="qUndoMore">${icon(A.qUndoAll ? "up" : "down")} ${A.qUndoAll ? T("Fewer") : T("Show all {n}", { n: st.undo.length })}</button>` : ""}</div>` : "";
