@@ -3672,7 +3672,8 @@ const ctxAttr = ctx => esc(JSON.stringify(ctx));
 const addToBtn = (ctx, big) => `<button class="${big ? "btn ghost " : ""}add-to" data-act="addTo" data-v="${ctxAttr(ctx)}">${icon("plus")}<span>${T("Add to…")}</span></button>`;
 // never play, or take it off the shelves: one quiet button, its menu what applies here
 const banBtn = (ctx, big) => `<button class="${big ? "btn ghost " : ""}ban-of" data-act="banMenu" data-v="${ctxAttr(ctx)}" aria-label="${T("Squatchblock, or remove")}">${icon("ban")}</button>`;
-const moreOfBtn = (ctx, big) => `<button class="${big ? "btn ghost " : ""}more-of" data-act="moreOf" data-v="${ctxAttr(ctx)}" aria-label="${T("More")}">${icon("more")}</button>`;
+// an album's edits (genres, cover, details), named so, not a "More" (Chad, 2026-12-20: avoid More menus unless there's a reason)
+const moreOfBtn = (ctx, big) => `<button class="${big ? "btn ghost " : ""}more-of" data-act="moreOf" data-v="${ctxAttr(ctx)}" aria-label="${T("Edit…")}">${icon("edit")}<span>${T("Edit…")}</span></button>`;
 function ctxOf(ctx) { // what the sheets need: artist, title, whether it's on the shelves, and its id there
   if (ctx.k === "album") { const a = A.byId.get(+ctx.id) || []; return { artist: a[2] || "", title: a[1] || "", id: +ctx.id, kept: +ctx.id > 0 }; }
   if (ctx.k === "away") { const r = (current && current.el.away) || {}; return { artist: r.artist || "", title: r.album || "", kept: !!r.kept, away: r }; }
@@ -3689,16 +3690,17 @@ function addToSheet(ctx) {
     ctx.k === "album" || (ctx.k === "np" && (+ctx.id > 0 || ctx.url)) || (ctx.k === "away" && awayUrls().length) ? row("playlist", "list", T("A playlist…")) : "",
     on("features", "stations") && c.artist ? row("station", "radio_plus", `${T("A station")} <span class="dim">(${esc(splitArtist(c.artist))})</span>`) : "",
     (ctx.k === "album" || (ctx.k === "away" && c.away && c.away.qid && SVC() === "Qobuz")) && A.cfg && A.cfg.have && A.cfg.have.listenlater ? row("later", "clock", "Listen Later") : "",
-    !isMA() && (ctx.k === "album" || (ctx.k === "np" && ctx.url)) ? row("fav", "link", "Lyrion's Favorites") : ""].join("");
-  openSheet(`<div data-ctx="${ctxAttr(ctx)}"><div class="kicker">${T("Add to…")}</div><h3>${esc(ctx.k === "np" ? ctx.song || c.title : c.title)}</h3><div class="acts col add-list">${rows}</div></div>`);
+    !isMA() && (ctx.k === "album" || (ctx.k === "np" && ctx.url)) ? row("fav", "link", "Lyrion's Favorites") : "",
+    ctx.k === "album" ? `<span class="more-share"></span>` : "",
+    ctx.k === "album" && !isMA() ? `<button class="btn ghost lm-more-open" data-act="lmInfo" data-v="album:${c.id}">${icon("apps")} ${T("More from Lyrion")}</button>` : ""].join("");
+  openSheet(`<div data-ctx="${ctxAttr(ctx)}"><div class="kicker">${T("Add to…")}</div><h3>${esc(ctx.k === "np" ? ctx.song || c.title : c.title)}</h3><div class="acts col add-list">${rows}</div>${ctx.k === "album" && !isMA() ? `<div id="lm-sheet"></div>` : ""}</div>`);
+  if (ctx.k === "album") api("/api/share?album_id=" + c.id).then(r => { const box = $("#sheet .more-share"); if (r.url && box) box.outerHTML = `<button class="btn ghost" data-act="share" data-v="${esc(JSON.stringify({ title: c.title + " by " + c.artist, url: r.url }))}">${icon("share")} ${T("Share")}</button>`; else if (box) box.remove(); }).catch(() => {});
 }
 function moreOfSheet(ctx) {
   const c = ctxOf(ctx), id = c.id, a = A.byId.get(id) || [], row = (act, v, ic, words, cls) => `<button class="btn ghost ${cls || ""}" data-act="${act}" data-v="${esc(String(v))}">${icon(ic)} ${words}</button>`;
-  openSheet(`<div><div class="kicker">${esc(c.artist)}</div><h3>${esc(c.title)}</h3><div class="acts col">
-    <span class="more-share"></span>${isMA() ? "" : row("lmInfo", "album:" + id, "apps", T("More from Lyrion"))}
+  openSheet(`<div><div class="kicker">${T("Edit…")}</div><h3>${esc(c.title)}</h3><div class="dim">${esc(c.artist)}</div><div class="acts col">
     ${row("genreEdit", id, "tag", (a[8] || []).length ? T("Edit genres") : T("Add genres"))}${on("features", "write_files") ? row("artEdit", id, "edit", T("Change the cover")) : ""}
     ${on("features", "write_files") && a[9] === "local" ? row("albumEdit", id, "edit", T("Edit details…")) : ""}</div></div>`);
-  api("/api/share?album_id=" + id).then(r => { const box = $("#sheet .more-share"); if (r.url && box) box.outerHTML = `<button class="btn ghost" data-act="share" data-v="${esc(JSON.stringify({ title: c.title + " by " + c.artist, url: r.url }))}">${icon("share")} ${T("Share")}</button>`; }).catch(() => {});
 }
 /* ───────────────────────── search ───────────────────────── */
 let searchT, qobuzT, archT, mbT, lastQ = "";
@@ -4654,7 +4656,7 @@ const ACT = {
   // Lyrion's own menu for a track or an album (what every plugin adds there: ratings, lyrics, favourites, its biography…)
   lmInfo: v => {
     const k = v.split(":")[0], id = v.slice(k.length + 1), inSheet = $("#lm-sheet");
-    if (!inSheet || k !== "track") openSheet(`<div class="kicker">${T("From Lyrion")}</div><h3>${k === "album" ? esc((A.byId.get(+id) || [])[1] || T("The album")) : k === "queue" ? esc((((A.st || {}).playlist_loop || []).find(x => +x["playlist index"] === +id) || {}).title || T("The song")) : T("The track")}</h3><div id="lm-sheet">${gathering("small")}</div>`);
+    if (!inSheet) openSheet(`<div class="kicker">${T("From Lyrion")}</div><h3>${k === "album" ? esc((A.byId.get(+id) || [])[1] || T("The album")) : k === "queue" ? esc((((A.st || {}).playlist_loop || []).find(x => +x["playlist index"] === +id) || {}).title || T("The song")) : T("The track")}</h3><div id="lm-sheet">${gathering("small")}</div>`);
     else { inSheet.innerHTML = gathering("small"); const b = $(".lm-more-open"); if (b) b.remove(); }
     lmItems(k === "album" ? ["albuminfo", "items"] : ["trackinfo", "items"], k === "album" ? { album_id: id } : k === "queue" ? { playlist_index: id } : { track_id: id }, 0, 100)
       .then(r => { const box = $("#lm-sheet"); if (box) lmDraw(box, "sheet", r, "", true); }).catch(() => { const box = $("#lm-sheet"); if (box) box.innerHTML = `<p class="dim">${SERVER()} didn't answer.</p>`; });
@@ -6072,7 +6074,7 @@ function qSaid(what, r) {
   return ({ remove: () => T("Removed {what}", { what: w }), remove_artist: () => T("Removed {what}", { what: nn(n, "song") }), clear: () => T("Queue cleared"), move: () => T("Moved {what}", { what: w }),
     sort: () => r.same ? T("Already in that order") : T("Albums sorted"), gather: () => r.same ? T("Already in order") : T("Albums gathered and in track order"),
     dedupe: () => n ? T("Removed {what} that were doubled", { what: nn(n, "song") }) : T("No duplicates"), drop_radio: () => n ? T("Dropped {what} the radio added", { what: nn(n, "song") }) : T("The radio added nothing here"),
-    swap: () => n ? T("Swapped {what} to the better copy", { what: nn(n, "song") }) : T("Nothing to swap"), to_album: () => T("{album}, the whole album", { album: qNames(r, T("The album")) }), add_url: () => T("Added"), to_playlist: () => T("Added {what} to the playlist", { what: nn(n, "song") }),
+    swap: () => n ? T("Swapped {what} to the better copy", { what: nn(n, "song") }) : T("Nothing to swap"), to_album: () => T("{album}, the whole album", { album: qNames(r, T("The album")) }), loose: () => r.on ? T("Split into songs: each keeps its place") : T("Together again as the album"), add_url: () => T("Added"), to_playlist: () => T("Added {what} to the playlist", { what: nn(n, "song") }),
     copy_to: () => T("Sent to the other room"), swap_with: () => T("Swapped with the other room"), undo: () => T("Put back") }[what] || (() => ""))();
 }
 // the queue, wherever it's mounted: the queue page and Now Playing's Up next are one interface, drawn by one function
@@ -6182,11 +6184,11 @@ Object.assign(ACT, {
     openSheet(`<div data-qb="${esc(v)}" data-queue="${b.start}"><div class="kicker">${T("In the queue")}</div><h3>${esc(one ? one.title || "" : b.album || b.rows[0].title || "")}</h3><div class="dim">${one ? [esc(one.artist || who), esc(b.album || ""), mmss(one.duration)].filter(Boolean).join(" &middot; ") : `${esc(who)} &middot; ${nn(b.n, "song")} &middot; ${qSpan(b.dur)}`}</div><div class="acts col">
       ${ix.length && b.state === "next" && b.start > st.cur + 1 ? qRowBtn("qbDo", "next", "next_up", T("Spin next")) : ""}${ix.length && b.state === "next" ? qRowBtn("qbDo", "end", "move", T("End of the queue")) : ""}
       ${ix.length ? qRowBtn("qbDo", b.keep ? "unkeep" : "keep", "pin", b.keep ? T("Let it go") : T("Keep it")) : ""}${b.better && ix.length ? qRowBtn("qbDo", "swap", "up", b.better.source === "local" ? T("Swap to my copy") : T("Swap to the better copy")) : ""}
-      ${one && +one.album_id > 0 ? qRowBtn("qbDo", "album", "disc", T("Replace with the album")) : ""}${qRowBtn("qbDo", "playlist", "plus", T("Add to a playlist"))}${b.lib ? `<a class="btn ghost" href="${albumHref(b.lib)}" data-act="closeSheet">${icon("disc")} ${T("The album's page")}</a>` : ""}
+      ${one && +one.album_id > 0 && !b.loose ? qRowBtn("qbDo", "album", "disc", T("Replace with the album")) : ""}${b.loose ? qRowBtn("qbDo", "join", "disc", T("Back into its album")) : ""}${b.n > 1 ? qRowBtn("qbDo", "split", "list", T("Split into songs")) : ""}${qRowBtn("qbDo", "playlist", "plus", T("Add to a playlist"))}${b.lib ? `<a class="btn ghost" href="${albumHref(b.lib)}" data-act="closeSheet">${icon("disc")} ${T("The album's page")}</a>` : ""}
       ${one ? songMenuRows(one.artist || who, one.title || "") : ""}
       ${same > ix.length ? qRowBtn("qbDo", "artist", "close", T("Everything by {name} (not Squatchblocked)", { name: esc(who) })) : ""}
       ${ix.length ? qRowBtn("qbDo", "remove", "trash", b.state === "now" ? T("Take the rest out") : T("Take it out of the queue"), "danger") : ""}
-      ${one && !isMA() ? `<button class="btn ghost" data-act="lmInfo" data-v="queue:${b.start}">${icon("apps")} ${T("More from Lyrion")}</button>` : ""}</div>${one ? songMenuNote() : ""}</div>`);
+      ${one && !isMA() ? `<button class="btn ghost lm-more-open" data-act="lmInfo" data-v="queue:${b.start}">${icon("apps")} ${T("More from Lyrion")}</button>` : ""}</div>${one && !isMA() ? `<div id="lm-sheet"></div>` : ""}${one ? songMenuNote() : ""}</div>`);
   },
   qbDo: (v, t) => {
     const b = qBlockOf(t.closest("[data-qb]").dataset.qb); if (!b) return; closeSheet(); const ix = qUp(b);
@@ -6196,6 +6198,8 @@ Object.assign(ACT, {
     if (v === "remove") return qDo("remove", { indexes: ix });
     if (v === "artist") return qDo("remove_artist", { artist: b.artist });
     if (v === "album") return qDo("to_album", { index: b.start });
+    if (v === "split") return qDo("loose", { indexes: b.rows.map(r => +r["playlist index"]), on: true });
+    if (v === "join") return qDo("loose", { indexes: [b.start], on: false });
     if (v === "playlist") { A.plUrls = b.rows.map(r => r.url).filter(Boolean); return openPlaylistPicker("urls"); }
   },
   // a song's menu in the page
@@ -6206,7 +6210,7 @@ Object.assign(ACT, {
       ${+r.album_id > 0 ? qRowBtn("qsDo", "album", "disc", T("Replace with the album")) : ""}
       ${songMenuRows(r.artist || "", r.title || "")}
       ${qRowBtn("qsDo", "remove", "trash", T("Take it out of the queue"), "danger")}
-      ${isMA() ? "" : `<button class="btn ghost" data-act="lmInfo" data-v="queue:${i}">${icon("apps")} ${T("More from Lyrion")}</button>`}</div>${songMenuNote()}</div>`);
+      ${isMA() ? "" : `<button class="btn ghost lm-more-open" data-act="lmInfo" data-v="queue:${i}">${icon("apps")} ${T("More from Lyrion")}</button>`}</div>${isMA() ? "" : `<div id="lm-sheet"></div>`}${songMenuNote()}</div>`);
   },
   qsDo: (v, t) => {
     const i = +t.closest("[data-qs]").dataset.qs; closeSheet();

@@ -1534,7 +1534,7 @@ html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
   .mag-al .al-open { grid-template-columns: minmax(0, 1fr); gap: 22px; }
   .mag-al .mag-cover { max-width: 520px; }
   .al-acts button span { display: none; }
-  .al-acts .al-spin span, .al-acts .add-to span { display: inline; } /* "Add to…" said, not a bare + (QA 2026-12-20) */
+  .al-acts .al-spin span, .al-acts .add-to span { display: inline; } /* Edit… its pencil alone here: four words don't fit a phone's row */ /* "Add to…" said, not a bare + (QA 2026-12-20) */
   /* Spin it within the first screen: the buttons straight under the title, the standfirst and particulars after them */
   .mag-al .al-head { display: flex; flex-direction: column; }
   .mag-al .al-head .al-acts { order: 1; margin-top: 14px; }

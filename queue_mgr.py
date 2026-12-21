@@ -22,7 +22,7 @@ import match
 
 LOCK = threading.Lock()
 TAGS = "aAlKcdjJNtyeui"  # artist, album artist, album, artwork, cover, duration, track art, remote title, track no., year, album id, url, disc
-KEEPS, UNDO = "queue-keeps", "queue-undo"
+KEEPS, UNDO, LOOSE = "queue-keeps", "queue-undo", "queue-loose"  # loose: songs of an album shown each on its own (split into songs)
 UNDO_KEEP, UNDO_HOURS = 8, 24
 URL_OK = re.compile(r"^https?://\S{3,2000}$")
 SORTS = ("artist", "year", "title", "length", "random", "reverse")
@@ -92,8 +92,12 @@ def keeps(ctx, player):
     return set((ctx.kv_get(KEEPS, {}) or {}).get(player) or [])
 
 
+def loose(ctx, player):
+    return set((ctx.kv_get(LOOSE, {}) or {}).get(player) or [])
+
+
 def blocks_of(ctx, loop, cur, player, with_better=True):
-    radio, why, kept = ctx.radio(player), ctx.why(), keeps(ctx, player)
+    radio, why, kept, apart = ctx.radio(player), ctx.why(), keeps(ctx, player), loose(ctx, player)
     by_id, by_key = library_maps(ctx) if with_better else ({}, {})
     out, last = [], None
     for t in loop:
@@ -104,7 +108,7 @@ def blocks_of(ctx, loop, cur, player, with_better=True):
             t["_why"] = why[u]
         t["_keep"] = u in kept
         t["_state"] = "played" if idx(t) < cur else "now" if idx(t) == cur else "next"
-        k = block_key(t)
+        k = "one:%d" % idx(t) if u in apart else block_key(t)  # split into songs: each its own, where it stands
         if not out or out[-1]["key"] != k or last is None:
             out.append({"key": k, "rows": []})
         out[-1]["rows"].append(t)
@@ -119,6 +123,7 @@ def blocks_of(ctx, loop, cur, player, with_better=True):
         b["start"], b["end"], b["n"] = idx(rows[0]), idx(rows[-1]), len(rows)
         b["dur"] = round(sum(float(r.get("duration") or 0) for r in rows))
         b["keep"] = all(r["_keep"] for r in rows)
+        b["loose"] = len(rows) == 1 and (rows[0].get("url") or "") in apart
         b["radio"] = sum(1 for r in rows if r["_src"] == "radio")
         b["state"] = "played" if b["end"] < cur else "now" if b["start"] <= cur <= b["end"] else "next"
         b["lib"], b["better"] = 0, None
@@ -448,6 +453,20 @@ def run(ctx, player, what, req):
             ctx.rpc(player, "playlist", "delete", str(i))
             done += 1
         return {"ok": True, "undo": sid, "n": done}
+    if what == "loose":  # an album split into its songs (on), or its songs together again (off): nothing moves
+        allk = ctx.kv_get(LOOSE, {}) or {}
+        mine = set(allk.get(player) or [])
+        if req.get("on"):
+            urls = {by_i[i].get("url") for i in wanted if by_i[i].get("url")}
+        else:  # the run of this song's album around it, split before, together again
+            t = by_i.get(wanted[0]) if wanted else None
+            k = block_key(t) if t else None
+            urls = {x.get("url") for x in loop if k and block_key(x) == k}
+        mine = (mine | urls) if req.get("on") else (mine - urls)
+        mine &= {t.get("url") for t in loop}  # only what is in the queue
+        allk[player] = sorted(mine)
+        ctx.kv_set(LOOSE, allk)
+        return {"ok": True, "n": len(urls), "on": bool(req.get("on"))}
     if what == "to_album":  # a song swapped for its whole album, where it stands; a song playing plays on inside it
         i = num(req.get("index"), -1)
         t = by_i.get(i)

@@ -1387,5 +1387,10 @@
  "Replace with the album": "Vervang door het album",
  "{album}, the whole album": "{album}, het hele album",
  "{what} made the whole album": "{what} werd het hele album",
- "A song": "Een nummer"
+ "A song": "Een nummer",
+ "Edit…": "Bewerken…",
+ "Split into songs": "Opsplitsen in nummers",
+ "Back into its album": "Terug in het album",
+ "Split into songs: each keeps its place": "Opgesplitst in nummers: elk houdt zijn plek",
+ "Together again as the album": "Weer samen als het album"
 }

@@ -122,5 +122,30 @@ class ToAlbum(unittest.TestCase):
         self.assertIn("error", qm.do(ctx_for(lyr), {"player": ME, "what": "to_album", "index": 1}))
 
 
+class Loose(unittest.TestCase):
+    """An album in the queue split into its songs, each where it stands, and back (Chad, 2026-12-20)."""
+
+    def test_split_into_songs_then_together_again(self):
+        lyr = Lyrion()
+        lyr.load(ME, ["f/c1", "f/a1", "f/a2", "f/a3", "f/b1"], cur=0)
+        ctx = ctx_for(lyr)
+        self.assertEqual([b["n"] for b in qm.state(ctx, ME)["blocks"]], [1, 3, 1])
+        qm.do(ctx, {"player": ME, "what": "loose", "indexes": [1, 2, 3], "on": True})
+        st = qm.state(ctx, ME)
+        self.assertEqual([b["n"] for b in st["blocks"]], [1, 1, 1, 1, 1])
+        self.assertTrue(st["blocks"][2]["loose"])
+        self.assertEqual(lyr.urls(ME), ["f/c1", "f/a1", "f/a2", "f/a3", "f/b1"])  # nothing moved
+        qm.do(ctx, {"player": ME, "what": "loose", "indexes": [2], "on": False})
+        self.assertEqual([b["n"] for b in qm.state(ctx, ME)["blocks"]], [1, 3, 1])
+
+    def test_a_song_split_off_moves_on_its_own(self):
+        lyr = Lyrion()
+        lyr.load(ME, ["f/c1", "f/a1", "f/a2", "f/a3", "f/b1"], cur=0)
+        ctx = ctx_for(lyr)
+        qm.do(ctx, {"player": ME, "what": "loose", "indexes": [1, 2, 3], "on": True})
+        qm.do(ctx, {"player": ME, "what": "move", "indexes": [3], "to": "end"})
+        self.assertEqual(lyr.urls(ME), ["f/c1", "f/a1", "f/a2", "f/b1", "f/a3"])
+
+
 if __name__ == "__main__":
     unittest.main()
