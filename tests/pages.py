@@ -82,6 +82,10 @@ class Browser:
 
     def close(self):
         self.chrome.terminate()
+        try:
+            self.chrome.wait(timeout=10)  # gone, and its port free, before another starts on it
+        except Exception:
+            self.chrome.kill()
 
 
 def problems_in(events, base):
@@ -142,11 +146,18 @@ def kind_of(h):
 
 
 def run(base, house, port):
-    b = Browser(port)
+    b = None
     wrong, reached = [], set()
     try:
         for look in ("classic", "magazine"):
             for size, w, hgt, mobile in SIZES:
+                # a fresh Chrome for each look and size: one session through every page at four sizes gave out on the
+                # house's pages (the browser itself went, 2026-12-20)
+                if b:
+                    b.close()
+                    time.sleep(1)
+                b = Browser(port)
+                before = len(wrong)
                 b.call("Emulation.setDeviceMetricsOverride", width=w, height=hgt, deviceScaleFactor=2 if mobile else 1, mobile=mobile)
                 b.call("Page.navigate", url=f"{base}/?look={look}#/")
                 time.sleep(8)
@@ -211,8 +222,10 @@ def run(base, house, port):
                         b.js("closeNp()")
                     else:
                         print(f"{look}, {size}: nothing playing, so Now Playing wasn't looked at")
+                print(f"{look}, {size}: looked at{'' if len(wrong) == before else f' ({len(wrong) - before} wrong)'}", flush=True)
     finally:
-        b.close()
+        if b:
+            b.close()
     return wrong, [k for k in KINDS if k not in reached]
 
 

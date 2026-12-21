@@ -2235,3 +2235,4 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
   .v-queue .mast-acts .pl { display: inline; }
   .v-queue .mast-acts .pill { width: auto; height: 38px; padding: 0 14px; border-radius: 19px; }
 }
+.acts.col > a.btn { justify-content: flex-start; } /* a link among a sheet's buttons lines up with them */

@@ -6091,7 +6091,8 @@ Object.assign(ACT, {
   qbMore: v => {
     const b = qBlockOf(v); if (!b) return; const ix = qUp(b), st = A.qSt, who = b.artist;
     const same = st.blocks.reduce((n, x) => n + (x.state !== "played" && x.artist === who ? qUp(x).length : 0), 0);
-    openSheet(`<div data-qb="${esc(v)}"><div class="kicker">${T("In the queue")}</div><h3>${esc(b.album || b.rows[0].title || "")}</h3><div class="dim">${esc(who)} &middot; ${nn(b.n, "song")} &middot; ${qSpan(b.dur)}</div><div class="acts col">
+    const one = b.n === 1 ? b.rows[0] : null; // a song on its own: its menu is the song's, by its own title
+    openSheet(`<div data-qb="${esc(v)}"><div class="kicker">${T("In the queue")}</div><h3>${esc(one ? one.title || "" : b.album || b.rows[0].title || "")}</h3><div class="dim">${one ? [esc(one.artist || who), esc(b.album || ""), mmss(one.duration)].filter(Boolean).join(" &middot; ") : `${esc(who)} &middot; ${nn(b.n, "song")} &middot; ${qSpan(b.dur)}`}</div><div class="acts col">
       ${ix.length && b.state === "next" && b.start > st.cur + 1 ? qRowBtn("qbDo", "next", "next_up", T("Spin it next")) : ""}${ix.length && b.state === "next" ? qRowBtn("qbDo", "end", "move", T("To the end")) : ""}
       ${ix.length ? qRowBtn("qbDo", b.keep ? "unkeep" : "keep", "pin", b.keep ? T("Let it go") : T("Keep it")) : ""}${b.better && ix.length ? qRowBtn("qbDo", "swap", "up", b.better.source === "local" ? T("Swap to my copy") : T("Swap to the better copy")) : ""}
       ${qRowBtn("qbDo", "playlist", "plus", T("Add to a playlist"))}${b.lib ? `<a class="btn ghost" href="${albumHref(b.lib)}" data-act="closeSheet">${icon("disc")} ${T("The album's page")}</a>` : ""}
