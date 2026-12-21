@@ -1242,7 +1242,7 @@ function heardFill(el, sel, wrap) {
     const xs = (r.albums || []).filter(x => !A.artistInfo.get(ak(splitArtist(x.artist))) && !isBanned(splitArtist(x.artist))).slice(0, 12);
     if (!xs.length) return box.remove();
     const card = x => qCard({ artist: x.artist, album: x.album, cover: x.cover }).replace(`<div class="s">${esc(x.artist)}</div>`, `<div class="s">${esc(x.artist)} &middot; ${T("played {n} times", { n: x.n })}</div>`);
-    box.outerHTML = wrap(T("Squatchmix's finds you keep letting play"), T("Worth a closer look"), shelf(xs.map(card)));
+    box.outerHTML = wrap(T("The squatch suggests"), T("Worth a closer look"), shelf(xs.map(card)));
   }).catch(() => { const b = $(sel, el); if (b) b.remove(); });
 }
 function becauseHtml(p) {
