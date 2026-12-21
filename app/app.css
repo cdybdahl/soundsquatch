@@ -367,7 +367,7 @@ input[type=range].vol::-webkit-slider-thumb { -webkit-appearance: none; width: 2
   .np-info { justify-self: center; width: 100%; }
   .np-side { grid-template-columns: minmax(0, 1fr); gap: 30px; }
   .np-side > .kicker, .np-next, #np-about { grid-column: 1; grid-row: auto; }
-  .bar-room span { display: none; }
+  .bar-room .room-label { max-width: 15vw; } /* the room named here too, shortened if it must be (Chad, 2026-12-21: the bar had room for it) */
   .mast-acts .pl { display: none; }
   .seg button { padding: 0 11px; }
   .mast-line { display: none; }
