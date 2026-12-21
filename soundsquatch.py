@@ -202,7 +202,7 @@ DEFAULTS = {
                  "netradio": False},  # a Radio tab: Lyrion's internet radio and favourites (off: no tab)
     "discover": {k: k != "found" for k in DISCOVER_SECTIONS},  # the squatch's finds: badged in Recently added, their own shelf if asked for
     "autoplay": dict(autoplay.DEFAULTS),  # Soundsquatch's own radio (autoplay.py): how far beyond the shelves, its sources, its repeat rules
-    "house": {"rooms": {}, "pin": "", "discover_order": [], "turntable_lid": "", "turntable_room": "", "scrobble_url": ""},  # scrobble_url: a ListenBrainz-style API the plays go to ("" none)  # turntable_lid: Home Assistant's sensor, on (open) while a record plays  # rooms: player id → {"name": the app's own, "fixed": volume set on the device}; pin: a hash
+    "house": {"rooms": {}, "pin": "", "discover_order": [], "turntable_lid": "", "turntable_room": "", "scrobble_url": "", "queue_history": 0},  # scrobble_url: a ListenBrainz-style API the plays go to ("" none)  # turntable_lid: Home Assistant's sensor, on (open) while a record plays  # rooms: player id → {"name": the app's own, "fixed": volume set on the device}; pin: a hash
 }
 settings = json.loads(json.dumps(DEFAULTS))
 NEEDS = {"archive": "archive", "stations": "radio"}  # a feature that needs a Lyrion plugin, by HAVE's name for it
@@ -744,7 +744,7 @@ def vinyl_qobuz_loop():
 def settings_for_app():
     checks, guess = check_settings(), ma_guess()
     conn = dict(settings["connections"], lms_password="")  # the password is never sent back
-    return {"connections": conn, "lms_password_set": bool(settings["connections"]["lms_password"]), "features": settings["features"], "discover": settings["discover"], "discover_order": settings["house"]["discover_order"],
+    return {"connections": conn, "lms_password_set": bool(settings["connections"]["lms_password"]), "features": settings["features"], "discover": settings["discover"], "discover_order": settings["house"]["discover_order"], "queue_history": int(settings["house"].get("queue_history") or 0),
             "rooms": settings["house"]["rooms"], "pin": bool(settings["house"]["pin"]), "home_room": home_room(), "version": VERSION, "update": UPDATE or None, "mb_extras": MB_EXTRAS,
             "autoplay": dict(settings["autoplay"], on=ap_enabled() and not backend_ma.ON),
             "turntable": turntable_for_settings(), "scrobble": scrobble_for_settings(), "discogs": dict({k: v for k, v in (kv_get("discogs", {}) or {}).items() if k != "records"}, set=bool(discogs_token()), records=len((kv_get("discogs", {}) or {}).get("records", []))),
@@ -816,6 +816,8 @@ def save_settings(req):
     if isinstance(req.get("discover_order"), list):  # Discover's sections in the house's order ([] the looks' own)
         order = [k for k in req["discover_order"] if k in DISCOVER_SECTIONS]
         settings["house"]["discover_order"] = list(dict.fromkeys(order))
+    if isinstance(req.get("queue_history"), int) and 0 <= req["queue_history"] <= 1000:  # played songs a queue keeps (0: all)
+        settings["house"]["queue_history"] = req["queue_history"]
     if isinstance(req.get("new_pin"), str):
         settings["house"]["pin"] = pin_hash(req["new_pin"].strip()) if req["new_pin"].strip() else ""
     if isinstance(req.get("turntable_room"), str) and (lms_qobuz.PLAYER.match(req["turntable_room"]) or not req["turntable_room"]):
@@ -7415,6 +7417,19 @@ def sweep_room(player, radio=None):
     return gone
 
 
+def trim_history(player):
+    """The house's limit on played songs a queue keeps (Settings, House: 0 keeps them all): the oldest beyond it leave the
+    room's queue, from the top, the song playing never touched (Chad, 2026-12-21)."""
+    keep = int(settings["house"].get("queue_history") or 0)
+    if not keep or backend_ma.ON:
+        return 0
+    cur = int(rpc(player, "status", "-", "1").get("playlist_cur_index") or 0)
+    over = cur - keep
+    for _ in range(max(0, over)):
+        rpc(player, "playlist", "delete", "0")
+    return max(0, over)
+
+
 def sweeper():
     """Every half minute, the queues of the rooms playing: banned music the radio brought taken out."""
     time.sleep(60)
@@ -7425,6 +7440,7 @@ def sweeper():
                 if not (p.get("connected") and p.get("isplaying")):
                     continue
                 # Music Assistant marks nothing as its autoplay's: what Soundsquatch didn't put there, in a room with it on
+                trim_history(p["playerid"])
                 radio = set(radio_added.get(p["playerid"], ())) | (backend_ma.autoplay_uris(p["playerid"]) if backend_ma.ON else set())
                 if radio:
                     n = sweep_room(p["playerid"], radio)

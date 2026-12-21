@@ -3142,6 +3142,7 @@ function drawSettings(el) {
       : toggle("setFeat", f[0], c.features[f[0]], f[1], isMA() && f[3] || f[2])).join("")))}
     ${inTab("house", section(T("For every device in the house"), T("Rooms"), rooms.map(p => { const r = c.rooms[p.playerid] || {};
         return `<div class="set-row"><span><b>${esc(roomName(p.playerid))}</b><em>${r.name ? esc(p.name) + " in " + SERVER() : T("as {server} names it", { server: SERVER() })}${r.fixed ? T(" &middot; volume set on the device") : ""}</em></span><button class="pill" data-act="roomEdit" data-v="${p.playerid}">${T("Change")}</button></div>`; }).join("") || `<p class="dim">${T("No players are connected to Lyrion.")}</p>`))}
+    ${inTab("house", section(T("For every device in the house"), T("The queue"), `<div class="set-row"><span><b>${T("Played songs to keep")}</b><em>${T("older ones leave each room's queue as new ones play")}</em></span><span class="seg">${[[10, "10"], [25, "25"], [50, "50"], [100, "100"], [0, T("All")]].map(x => `<button class="${(c.queue_history || 0) === x[0] ? "on" : ""}" data-act="setQHist" data-v="${x[0]}">${x[1]}</button>`).join("")}</span></div>`))}
     ${inTab("discover", section(T("For every device in the house"), T("Discover"), discList(c)))}
     ${!isMA() ? inTab("autoplay", apSettings(c)) : ""}
     ${inTab("squatchblock", `<div id="set-bans"></div>`)}
@@ -4468,6 +4469,7 @@ const ACT = {
     }).catch(() => toast(T("The server didn't answer")));
   },
   banLift: (v, t) => { api("/api/ban", { kind: t.dataset.kind, lift: v }).then(() => { loadBans(); t.closest(".ban").remove(); toast(T("Unblocked")); }); },
+  setQHist: v => saveSettings({ queue_history: +v }),
   setFeat: v => { const f = {}; f[v] = !A.cfg.features[v];
     if (v === "write_files" && f[v] && !A.askedFiles) return ask({ kicker: T("Settings"), title: T("Let Soundsquatch change your music files?"), note: T("Genres, titles and covers are written into them (what they had before is kept, to put back), and Remove from the library moves an album's files to music-removed. Nothing is ever deleted."), ok: T("Let it") })
       .then(ok => { if (ok) { A.askedFiles = true; ACT.setFeat(v); A.askedFiles = false; } });
@@ -6163,6 +6165,17 @@ function qSaid(what, r) {
     copy_to: () => T("Sent to the other room"), swap_with: () => T("Swapped with the other room"), undo: () => T("Put back") }[what] || (() => ""))();
 }
 // the queue, wherever it's mounted: the queue page and Now Playing's Up next are one interface, drawn by one function
+// Now playing, a tap away whenever the song playing is out of sight (scrolled into the history, or far down the queue)
+function qJumpWatch(el, box) {
+  let jump = $(".qm-jump", el);
+  if (!jump) { el.insertAdjacentHTML("beforeend", `<button class="qm-jump" data-act="qJump" hidden>${icon("play")} ${T("Now playing")}</button>`); jump = $(".qm-jump", el); }
+  if (el._io) el._io.disconnect();
+  const nowEl = $(".qs.now", box) || $(".qb.now", box), side = el.closest(".np-next");
+  if (!nowEl || !window.IntersectionObserver) { jump.hidden = true; return; }
+  const root = side && side.scrollHeight > side.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(side).overflowY) ? side : null;
+  el._io = new IntersectionObserver(es => { jump.hidden = es[es.length - 1].isIntersecting; }, { root: root });
+  el._io.observe(nowEl);
+}
 // what played sits above the queue's own line and tools (qm-past), so opened at what's playing, the tools are in sight
 // and scrolling up goes back through the history (Chad, 2026-12-21: Manage queue had ended up above it all)
 const qShell = (head) => `<div class="qm" data-q><div class="qm-past"></div>${head || ""}<div class="qm-tools"><input class="qm-find" type="search" placeholder="${T("Search the queue")}" aria-label="${T("Search the queue")}" autocomplete="off"><span class="qm-modes"></span><span class="qm-acts"></span></div><div class="qm-body">${gathering("small")}</div></div>`;
@@ -6179,18 +6192,22 @@ function qDrawInto(el, st) {
   const sel = A.qSelect ? `<div class="qm-selbar"><span>${nn(A.qSel.size, "song")}</span>${[["next", T("Spin next")], ["end", T("End of the queue")], ["keep", T("Keep")], ["playlist", T("Add to…")], ["remove", T("Remove")]].map(x => `<button class="pill" data-act="qSelAct" data-v="${x[0]}" ${A.qSel.size ? "" : "disabled"}>${x[1]}</button>`).join("")}<button class="pill on" data-act="qSelect">${T("Done")}</button></div>` : "";
   // everything played stays above what's playing, as in Material: scroll back as far as it goes, tap a song to play it
   // again and on from there (a tester walked out and missed three songs, 2026-12-21; three was his example, not a limit)
-  const playedHTML = played.length && !q ? `<div class="qm-played"><div class="kicker qm-just">${T("Played")}</div>${played.map(b => qBlock(b, st, tm, true)).join("")}</div>` : "";
+  // folded or not as this device last left it (open to begin with)
+  const histOpen = device.get("qhist", true), playedN = played.reduce((n, b) => n + b.n, 0);
+  const playedHTML = played.length && !q ? `<div class="qm-played"><button class="qm-sec qm-hist" data-act="qHistToggle" aria-expanded="${histOpen}">${icon(histOpen ? "down" : "chev")} ${T("Played")} <span>${nn(playedN, "song")}</span></button>${histOpen ? played.map(b => qBlock(b, st, tm, true)).join("") : ""}</div>` : "";
+  const here = played.length && !q && now.length ? `<div class="qm-here"><span>${icon("play")} ${T("You are here")}</span></div>` : "";
   const shownUndo = A.qUndoAll ? st.undo : st.undo.slice(0, 3);
   const undo = st.undo.length ? `<div class="qm-undo"><div class="kicker">${T("Earlier queues")}</div>${shownUndo.map(u => `<div class="qm-u"><span><b>${esc(qUndoWords(u))}</b><em>${qAgo(u.at)}</em></span><button class="pill" data-act="qUndo" data-v="${esc(u.id)}">${T("Put back")}</button></div>`).join("")}${st.undo.length > 3 ? `<button class="qm-sec" data-act="qUndoMore">${icon(A.qUndoAll ? "up" : "down")} ${A.qUndoAll ? T("Fewer") : T("Show all {n}", { n: st.undo.length })}</button>` : ""}</div>` : "";
   const past = $(".qm-past", el); if (past) past.innerHTML = st.total ? playedHTML : "";
-  box.innerHTML = st.total ? `${past ? "" : playedHTML}${now.map(b => qBlock(b, st, tm, open(b))).join("")}${next.length ? `<div class="qm-list">${next.map(b => qBlock(b, st, tm, open(b))).join("")}</div>` : q ? `<p class="dim">${T("Nothing in the queue matches.")}</p>` : ""}${sel}${undo}`
+  box.innerHTML = st.total ? `${past ? "" : playedHTML}${here}${now.map(b => qBlock(b, st, tm, open(b))).join("")}${next.length ? `<div class="qm-list">${next.map(b => qBlock(b, st, tm, open(b))).join("")}</div>` : q ? `<p class="dim">${T("Nothing in the queue matches.")}</p>` : ""}${sel}${undo}`
     : `<div class="qm-empty">${squatchTrail()}<p>${T("Pick up the trail…")}</p></div>${undo}`;
+  qJumpWatch(el, box);
   if (st.total && el.dataset.atNow !== String(st.player)) { // first drawn for this room: opened at the song playing, what played above it
     const top = $(".qm-np-head", el) || $(".qm-tools", el), side = el.closest(".np-next");
     // in Now Playing only where Up next scrolls by itself (beside the song, an iPad's): on a phone it's one long page, and
     // jumping there would carry the song out of sight
     const ownScroll = side && side.scrollHeight > side.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(side).overflowY);
-    if (top && played.length && !q && (!side || ownScroll)) { el.dataset.atNow = String(st.player); requestAnimationFrame(() => { if (side) side.scrollTop = top.offsetTop - side.offsetTop; else top.scrollIntoView({ block: "start" }); }); }
+    if (top && played.length && histOpen && !q && (!side || ownScroll)) { el.dataset.atNow = String(st.player); requestAnimationFrame(() => { if (side) side.scrollTop = top.offsetTop - side.offsetTop; else top.scrollIntoView({ block: "start" }); }); }
   }
   const left = Math.max(0, st.total - st.cur - 1), lines = [`<button class="lnk" data-act="rooms">${icon("speaker")} ${esc(roomName(st.player))}</button>`];
   // what's in it as people would say it: a Squatchmix of single songs is songs, not "6 albums"
@@ -6265,6 +6282,8 @@ Object.assign(ACT, {
   qbToggle: v => { if (A.qOpen.has(v)) A.qOpen.delete(v); else A.qOpen.add(v); qBodyDraw(); },
   qUndoMore: () => { A.qUndoAll = !A.qUndoAll; qBodyDraw(); },
   qUndo: v => qDo("undo", { id: v }),
+  qHistToggle: () => { device.set("qhist", !device.get("qhist", true)); qBodyDraw(); },
+  qJump: (v, t) => { const qm = t.closest(".qm"), n = qm && ($(".qs.now", qm) || $(".qb.now", qm)); if (n) n.scrollIntoView({ block: "center", behavior: "smooth" }); },
   qSelAct: v => {
     const ix = Array.from(A.qSel).sort((a, b) => a - b); if (!ix.length) return;
     if (v === "next" || v === "end") return qDo("move", { indexes: ix, to: v });

@@ -2367,3 +2367,13 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .mag-guide li a { padding-right: 88px; }
 .mag-spin.mag-add { right: 42px; }
 .mag-spin.mag-add .ic { margin-left: 0; }
+/* the queue: where you are, and the way back to it */
+.qm-hist { cursor: pointer; }
+.qm-here { display: flex; align-items: center; gap: 12px; margin: 16px 0 6px; color: var(--accent); font: 700 11px var(--sans); letter-spacing: .16em; text-transform: uppercase; }
+.qm-here::after { content: ""; flex: 1; height: 1px; background: var(--accent); opacity: .6; }
+.qm-here .ic { width: 12px; height: 12px; vertical-align: -1px; margin-right: 4px; }
+.qm .qs.now { box-shadow: inset 3px 0 0 var(--accent); background: rgba(255, 255, 255, .04); }
+.qm { position: relative; }
+.qm-jump { position: sticky; bottom: 14px; z-index: 5; display: flex; align-items: center; gap: 8px; margin: 12px 0 0 auto; height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--accent); background: var(--bg2); color: var(--accent); font: 600 13px var(--sans); box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
+.qm-jump[hidden] { display: none; }
+.qm-jump .ic { width: 14px; height: 14px; }
