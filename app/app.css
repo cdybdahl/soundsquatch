@@ -2391,15 +2391,12 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .song .tr-rate, .plrow .tr-rate { margin-left: auto; }
 .hrow .tr-rate { margin: 0 8px; }
 @media (max-width: 760px) { .tr-rate:not(.full) .star { width: 17px; } .tr-rate:not(.full) .star .ic { width: 12px; height: 12px; } } /* a phone's rows: the squatches smaller, the titles room */
-/* a song's row: its title, its squatches beside it, then (a gap anyone can tap) its length and its menu; clock times only
-   on album headers and the queue's line (Chad, 2026-12-21) */
-.qm .qs-go, .qm .qb.single .qb-t { flex: 0 1 auto; }
-.qs-fill { flex: 1; align-self: stretch; min-width: 12px; cursor: pointer; }
-.qm .tr-rate, .trk .trk-rate { margin: 0 0 0 14px; }
-.trk .tt { flex: 0 1 auto; }
-.trk .d { margin-left: auto; }
-@media (max-width: 760px) { /* a phone: the title takes the room, the squatches wait at the right by the length */
-  .qm .qs-go, .qm .qb.single .qb-t, .trk .tt { flex: 1 1 auto; }
-  .qs-fill { display: none; }
-  .qm .tr-rate, .trk .trk-rate { margin: 0 6px 0 6px; }
+/* a song's row: its title, then its squatches by its length, then its menu; clock times only on album headers and the
+   queue's line (Chad, 2026-12-21) */
+.qm .tr-rate, .trk .trk-rate { margin: 0 10px 0 14px; } /* by the length, one column down the page (beside the titles was too jagged, Chad 2026-12-21) */
+@media (max-width: 760px) { .qm .tr-rate, .trk .trk-rate { margin: 0 6px; } }
+@media (max-width: 760px) { /* a phone's song rows: a long title wraps to a second line rather than shrinking to "Concerning T…" */
+  .qs-w b, .qm .qb.single .qb-w b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
+  .trk .tt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 }
+@media (max-width: 760px) { .qb-h .qb-better { display: none; } } /* the album's name before the badge (its menu still offers Swap to my copy) */

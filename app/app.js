@@ -6146,7 +6146,7 @@ function qRow(r, b, tm, st) {
   const ck = A.qSelect && !played ? `<button class="qs-ck ${sel ? "on" : ""}" data-act="qPick" data-v="${i}" aria-label="${T("Select")}">${icon("check")}</button>` : "";
   const why = r._why ? `<i class="nx-why">${esc(r._why)}</i>` : r._src === "radio" ? `<i class="nx-why">${T("Added by the radio")}</i>` : "";
   return `<div class="qs ${played ? "played" : ""} ${now ? "now" : ""} ${sel ? "sel" : ""}" data-i="${i}">${ck}<button class="qs-go" data-act="jump" data-v="${i}"><span class="qs-n">${now ? icon("play") : (+r.tracknum || "")}</span><span class="qs-w"><b>${esc(r.title || "")}</b>${same ? "" : `<em>${esc(r.artist || "")}</em>`}${why}</span></button>
-    ${r._keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}${trStars(r.id, r.rating)}<span class="qs-fill" data-act="jump" data-v="${i}"></span><span class="qs-d">${mmss(r.duration)}</span>
+    ${r._keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}${trStars(r.id, r.rating)}<span class="qs-d">${mmss(r.duration)}</span>
     <button class="nx-x" data-act="qsMore" data-v="${i}" aria-label="${T("More")}">${icon("more")}</button></div>`;
 }
 // a song on its own (a radio queue is all of them): one row, not an album card with a lone song under it
@@ -6158,7 +6158,7 @@ function qSingle(b, st, tm) {
   const grip = b.state === "next" ? `<span class="qb-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : A.qSelect ? "" : `<span class="qb-grip ph"></span>`;
   return `<div class="qb single ${b.state} ${r._keep ? "kept" : ""}" data-b="${esc(bid)}" data-start="${b.start}" data-end="${b.end}">
     <div class="qb-h">${ck}${grip}<button class="qb-t" data-act="jump" data-v="${i}">${art ? `<img class="qb-art" loading="lazy" src="${esc(art)}" alt="">` : `<span class="qb-art noimg"></span>`}<span class="qb-w"><b>${esc(r.title || "")}</b><em>${sub}</em>${why}</span></button>
-      ${b.better ? `<span class="qb-better">${T("Better copy")}</span>` : ""}${trStars(r.id, r.rating)}<span class="qs-fill" data-act="jump" data-v="${i}"></span>${r._keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}<span class="qs-d">${mmss(r.duration)}</span>
+      ${b.better ? `<span class="qb-better">${T("Better copy")}</span>` : ""}${trStars(r.id, r.rating)}${r._keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}<span class="qs-d">${mmss(r.duration)}</span>
       <button class="nx-x" data-act="qbMore" data-v="${esc(bid)}" aria-label="${T("More")}">${icon("more")}</button></div></div>`;
 }
 function qBlock(b, st, tm, open) {
