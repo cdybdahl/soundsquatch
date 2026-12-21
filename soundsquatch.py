@@ -5082,24 +5082,30 @@ def heard_new(days=30):
         if e["n"] < 2:
             continue
         alb = e["albums"].most_common(1)[0][0]
-        out.append({"artist": e["artist"], "album": alb, "n": e["n"], "cover": heard_cover(e["url"][alb])})
+        out.append({"artist": e["artist"], "album": alb, "n": e["n"], "cover": heard_cover(e["url"][alb], e["artist"], alb)})
         if len(out) == 16:
             break
     return {"albums": out}
 
 
-def heard_cover(url):
-    """A streamed song's cover, as Lyrion has it (kept: a cover doesn't change)."""
-    k = "heard-cover:" + url
+def heard_cover(url, artist="", album=""):
+    """An album's cover for Worth a closer look: Lyrion's for the song while it still has it, else the service's release
+    (as an album off the shelves finds it). Kept once found, so the service is asked once per record; none found, asked
+    again after six hours."""
+    k = "heard-cover3:" + key(artist) + "|" + key(album)
     got = kv_get(k)
-    if got is not None:
-        return got
+    if isinstance(got, list) and (got[0] or time.time() - got[1] < 6 * 3600):
+        return got[0]
+    art = ""
     try:
         rows = rpc("", "songinfo", "0", "100", "url:" + url, "tags:K").get("songinfo_loop") or []
         art = next((r["artwork_url"] for r in rows if isinstance(r, dict) and r.get("artwork_url")), "")
-    except Exception:
+        if not art and artist and album and svc():
+            art = (away_album(artist, album, PLAYER) or {}).get("cover") or ""
+    except Exception as e:
+        note_error(f"worth a closer look: cover: {type(e).__name__}: {e}"[:200])
         return ""
-    kv_set(k, art)
+    kv_set(k, [art, time.time()])
     return art
 
 
