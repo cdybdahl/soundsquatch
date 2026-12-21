@@ -5163,7 +5163,7 @@ function radioSheet() {
   const fam = f => f.vs.length === 1 ? row(f.vs[0].v, f.name, esc(f.vs[0].label)) : `<div class="rp-row rp-fam ${f.vs.some(x => x.v === cur) ? "on" : ""}"><span><b>${esc(f.name)}</b>
     <span class="rp-vars">${f.vs.map(x => `<button class="pill ${x.v === cur ? "on" : ""}" data-act="radioPick" data-v="${esc(x.v)}">${esc(x.label || T("Any"))}</button>`).join("")}</span></span></div>`;
   const draw = list => `<div class="kicker">${T("When the queue runs out")}</div><h3>${esc(roomName(room))}</h3><div class="rp-list">
-    ${apOn() ? row("sq", "Squatchmix", T("artists like what's playing, from your library and beyond it, each saying why")) + row("sqa", T("Squatchmix albums"), T("whole albums by artists like what's playing")) : ""}
+    ${apOn() ? row("sq", "Squatchmix", T("Songs, selected by the squatch. Inspired by what's playing now.")) + row("sqa", T("Squatchmix albums"), T("Whole albums, selected by the squatch. Inspired by what's playing now.")) : ""}
     ${row("", T("Nothing"), T("the music stops at the end of the queue"))}
     ${list.length ? lyrionMixers(list) : ""}</div>`;
   // Lyrion's own mixers, folded into one row while the room isn't using one: twenty-odd Ratings Light variants had
