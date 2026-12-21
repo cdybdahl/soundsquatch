@@ -38,6 +38,8 @@ Standard library only (Python 3.10 on the server).
 """
 import gzip
 import hashlib
+import shutil
+import tempfile
 import hmac
 import io
 import json
@@ -2210,6 +2212,49 @@ def name_overlays(albums, artists):
             x["name"] = ov[x["name"]]
 
 
+# Lyrion's own added dates, when Soundsquatch can read them: its API gives each song's library date, which Clear and Rescan
+# resets (the house's older songs all "added" the day of its March 2026 rebuild, in folder order: Recently added's tail
+# came out reverse-alphabetical, mikes, 2026-12-21). persist.db keeps the date a song first came, by its address
+# (urlmd5), and New Music sorts by it. Read from a copy (the file, its -wal and -shm), never Lyrion's own; where it isn't
+# to be found (most Docker installs: one read-only line in compose.yaml mounts it), nothing changes.
+LYRION_PREFS = ("/lyrion-prefs", "/var/lib/squeezeboxserver/prefs", "/config/prefs", os.path.expanduser("~/Library/Application Support/Squeezebox"))
+
+
+def persist_added():
+    """{urlmd5: when the song first came to Lyrion} from its persist.db, or {} where there's none to read."""
+    src = next((os.path.join(d, "persist.db") for d in LYRION_PREFS if os.access(os.path.join(d, "persist.db"), os.R_OK)), None)
+    if not src:
+        return {}
+    tmp = tempfile.mkdtemp(prefix="sq-persist-")
+    try:
+        for ext in ("", "-wal", "-shm"):
+            if os.path.exists(src + ext):
+                shutil.copyfile(src + ext, os.path.join(tmp, "persist.db" + ext))
+        c = sqlite3.connect(os.path.join(tmp, "persist.db"))
+        got = {m: int(a) for m, a in c.execute("select urlmd5, added from tracks_persistent where added > 0 and urlmd5 is not null")}
+        c.close()
+        return got
+    except Exception as e:
+        note_error(f"persist.db: {type(e).__name__}: {e}"[:200])
+        return {}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def album_firsts(tracks, perm):
+    """Each local album's oldest persistent added date (as New Music has it), by album id, from its songs' addresses."""
+    out = {}
+    for t in tracks:
+        u = t.get("url") or ""
+        if not u.startswith("file:"):
+            continue
+        a = perm.get(hashlib.md5(u.encode("utf-8")).hexdigest())
+        k = str(t.get("album_id"))
+        if a and (k not in out or a < out[k]):
+            out[k] = a
+    return out
+
+
 def load_library(force=False):
     """The shelves, as the Music page has them: one album a title (its best copy), newest first, with the house's genres."""
     if backend_ma.ON:
@@ -2238,6 +2283,10 @@ def load_library(force=False):
         by_album.setdefault(str(t.get("album_id")), Counter())[quality(t)] += 1
         if not (t.get("url") or "").startswith("file:"):
             streamed[str(t.get("album_id"))] = (streaming.by_url(t.get("url")) or streaming.ALL[0]).key
+    perm = persist_added()
+    firsts_perm = album_firsts(tracks, perm) if perm else {}
+    added.update(firsts_perm)  # a local album: when it first came to Lyrion, its oldest song's (New Music's date)
+    library["persist"] = len(firsts_perm)
     best, versions, rows = {}, {}, []
     for rank, a in enumerate(found):
         q = by_album.get(str(a["id"]))
@@ -3380,6 +3429,7 @@ def diagnostics():
              "Plugins: " + ", ".join(f"{k} {'yes' if v else 'no'}" for k, v in HAVE.items() if k not in ("language", "mai_lang")),
              f"Library: {s['albums']} albums (+{versions} other versions), {s['artists']} artists; profiled {s['profiled']}, genres to find {s['genres_left']}, credits to find {s['credits_left']}",
              f"Gone from the streaming service (dropped, not removed here): {len(missing_albums())}",
+             f"Added dates: {('Lyrion persist.db, ' + str(library.get('persist')) + ' local albums') if library.get('persist') else 'Lyrion library dates (persist.db not found)'}",
              *([f"Music Assistant: {backend_ma.HEALTH['multi']} of {backend_ma.HEALTH['albums']} albums credited to several artists"
                 + (" (its library looks mixed up: reset its library database in its Settings, Core, Music)" if backend_ma.damaged() else "")] if backend_ma.ON else []),
              f"Lyrion counts {st.get('info total albums', '?')} albums, {st.get('info total artists', '?')} artists; group players {groups}",

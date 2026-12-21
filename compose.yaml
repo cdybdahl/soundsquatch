@@ -16,6 +16,10 @@ services:
       # Only if you switch on "Change music files" or "Keep the turntable's songs" in Settings: your music, at the very
       # path Lyrion sees it (Lyrion's Settings > Basic Settings > Media Folders), read-write. For example:
       # - /srv/music:/srv/music
+      # Optional: Lyrion's prefs folder, read-only, so Recently added follows the dates Lyrion's New Music uses (they last
+      # through Clear and Rescan). Where your Lyrion keeps it: /var/lib/squeezeboxserver/prefs on Linux, or /config/prefs
+      # inside Lyrion's own Docker container's config folder. For example:
+      # - /var/lib/squeezeboxserver/prefs:/lyrion-prefs:ro
     environment:
       TZ: America/Chicago        # your time zone: On this day and the listening log go by it
       # PUID: "1000"             # the user it runs as (and who owns ./data): the owner of your music files,
