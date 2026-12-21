@@ -6158,7 +6158,7 @@ function qSingle(b, st, tm) {
   const grip = b.state === "next" ? `<span class="qb-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : A.qSelect ? "" : `<span class="qb-grip ph"></span>`;
   return `<div class="qb single ${b.state} ${r._keep ? "kept" : ""}" data-b="${esc(bid)}" data-start="${b.start}" data-end="${b.end}">
     <div class="qb-h">${ck}${grip}<button class="qb-t" data-act="jump" data-v="${i}">${art ? `<img class="qb-art" loading="lazy" src="${esc(art)}" alt="">` : `<span class="qb-art noimg"></span>`}<span class="qb-w"><b>${esc(r.title || "")}</b><em>${sub}</em>${why}</span></button>
-      ${b.better ? `<span class="qb-better">${T("Better copy")}</span>` : ""}${trStars(r.id, r.rating)}${r._keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}<span class="qs-d">${mmss(r.duration)}</span>
+      ${b.better && up ? `<button class="qb-better" data-act="qbSwap" data-v="${esc(bid)}">${swapWords(b.better)}${b.better.source && b.better.source !== "local" ? ` <em>${esc(SVC_NAME(b.better.source))}</em>` : ""}</button>` : ""}${trStars(r.id, r.rating)}${r._keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}<span class="qs-d">${mmss(r.duration)}</span>
       <button class="nx-x" data-act="qbMore" data-v="${esc(bid)}" aria-label="${T("More")}">${icon("more")}</button></div></div>`;
 }
 function qBlock(b, st, tm, open) {

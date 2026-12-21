@@ -154,5 +154,19 @@ class Loose(unittest.TestCase):
         self.assertEqual(lyr.urls(ME), ["f/c1", "f/a1", "f/a2", "f/b1", "f/a3"])
 
 
+class SwapMatch(unittest.TestCase):
+    """A queued album swapped for the library's better copy: each song found there even when its title differs (2026-12-21:
+    three of Illinois's songs, their titles carrying subtitles on the service, stayed behind and split the album)."""
+
+    def test_by_title_then_by_its_start_then_by_track_number(self):
+        best = [{"title": "Come On! Feel the Illinoise! Part I: The World's Columbian Exposition", "tracknum": 3, "url": "q/3"},
+                {"title": "Chicago", "tracknum": 9, "url": "q/9"},
+                {"title": "Das Lied (Remastered 2005)", "tracknum": 11, "url": "q/11"}]
+        self.assertEqual(qm.swap_match({"title": "Chicago", "tracknum": 9}, best)["url"], "q/9")
+        self.assertEqual(qm.swap_match({"title": "Come On! Feel The Illinoise!", "tracknum": 3}, best)["url"], "q/3")
+        self.assertEqual(qm.swap_match({"title": "A Song by Another Name", "tracknum": 11}, best)["url"], "q/11")
+        self.assertIsNone(qm.swap_match({"title": "Nowhere", "tracknum": 30}, best))
+
+
 if __name__ == "__main__":
     unittest.main()

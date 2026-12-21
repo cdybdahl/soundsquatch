@@ -441,10 +441,8 @@ def run(ctx, player, what, req):
         for i in sorted((i for i in wanted if i in groups and i != cur), reverse=True):
             aid = groups[i]
             if aid not in cache:
-                cache[aid] = ctx.rpc("", "titles", "0", "300", "album_id:%d" % aid, "sort:tracknum", "tags:uat").get("titles_loop") or []
-            t = by_i[i]
-            want = match.title_word(match.bare(t.get("title") or ""))
-            hit = next((x for x in cache[aid] if match.title_word(match.bare(x.get("title") or "")) == want), None)
+                cache[aid] = ctx.rpc("", "titles", "0", "300", "album_id:%d" % aid, "sort:tracknum", "tags:uatit").get("titles_loop") or []
+            hit = swap_match(by_i[i], cache[aid])
             if not hit or not hit.get("url"):
                 continue
             ctx.rpc(player, "playlist", "add", hit["url"])
@@ -528,6 +526,21 @@ def put(ctx, player, q):
             ctx.rpc(player, "time", str(int(q["time"])))
         if q["mode"] != "play":
             ctx.rpc(player, "pause", "1")
+
+
+def swap_match(t, songs):
+    """The better copy's song for one of the queue's: by its title; else one title the start of the other (a service's
+    copy adds the subtitles: "Come On! Feel the Illinoise! Part I: The World's Columbian Exposition…" for the file's
+    "Come On! Feel The Illinoise!"); else the same disc and track number. Three of Illinois's 22 stayed behind on the title
+    alone, the album in pieces (2026-12-21)."""
+    word = lambda x: match.title_word(match.bare(x.get("title") or ""))
+    want = word(t)
+    hit = next((x for x in songs if word(x) == want), None)
+    if not hit and len(want) >= 6:
+        hit = next((x for x in songs if word(x).startswith(want) or (len(word(x)) >= 6 and want.startswith(word(x)))), None)
+    if not hit and num(t.get("tracknum")):
+        hit = next((x for x in songs if num(x.get("tracknum")) == num(t.get("tracknum")) and (num(x.get("disc")) or 1) == (num(t.get("disc")) or 1)), None)
+    return hit
 
 
 # ───────────────────────── a queue replaced, kept first ─────────────────────────
