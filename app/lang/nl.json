@@ -1339,7 +1339,6 @@
  "Take the rest out": "De rest eruit halen",
  "That earlier queue has gone": "Die eerdere wachtrij is weg",
  "The album's page": "De pagina van het album",
- "The queue is empty.": "De wachtrij is leeg.",
  "The radio added nothing here": "De radio heeft hier niets toegevoegd",
  "To another room": "Naar een andere kamer",
  "Tools": "Hulpmiddelen",
@@ -1392,5 +1391,6 @@
  "Split into songs": "Opsplitsen in nummers",
  "Back into its album": "Terug in het album",
  "Split into songs: each keeps its place": "Opgesplitst in nummers: elk houdt zijn plek",
- "Together again as the album": "Weer samen als het album"
+ "Together again as the album": "Weer samen als het album",
+ "Pick up the trail…": "Pak het spoor op…"
 }

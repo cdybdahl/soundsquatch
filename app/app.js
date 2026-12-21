@@ -3884,6 +3884,9 @@ function songMenuRows(artist, title) {
     ${title ? row("queueBan", "track", "ban", T("Squatchblock this track"), ` data-artist="${esc(artist || "")}" data-title="${esc(title)}"`) : ""}
     ${songLeans({ artist: artist, title: title })}`;
 }
+// an empty queue: a sasquatch's footprints walking across, one after another, left and right (Chad, 2026-12-20)
+const FOOT = `<svg class="sq-foot" viewBox="0 0 24 44" aria-hidden="true"><path d="M12.5 15c5.6 0 7.8 7.4 7 15.2-.7 7.6-3.9 12.3-8.3 12.3-4.5 0-6.6-5-6.4-11.4.2-8.2 2.2-16.1 7.7-16.1z"/><circle cx="4.6" cy="11.6" r="2.1"/><circle cx="8.4" cy="7.9" r="2.4"/><circle cx="13" cy="6.6" r="2.7"/><circle cx="17.6" cy="8.2" r="2.3"/><circle cx="20.8" cy="11.8" r="1.9"/></svg>`;
+function squatchTrail() { return `<div class="sq-trail" aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(i => `<span class="sq-step ${i % 2 ? "r" : "l"}" style="animation-delay:${(i * 0.45).toFixed(2)}s">${FOOT}</span>`).join("")}</div>`; }
 function songMenuNote() { return `<p class="plan-note">${T("Squatchblock takes it out of the queue too, and {mix} and stations skip it in every room. Unblock it in Settings, Squatchblock.", { mix: MIX(), Mix: MIX(1) })}</p>`; }
 const MORE_TABS = ["vinyl", "record", "genres", "genre", "playlists", "playlist", "stations", "spoken", "podcast", "history", "radio", "settings"]; // on a phone, behind More
 const ACT = {
@@ -6094,7 +6097,7 @@ function qDrawInto(el, st) {
   const shownUndo = A.qUndoAll ? st.undo : st.undo.slice(0, 3);
   const undo = st.undo.length ? `<div class="qm-undo"><div class="kicker">${T("Earlier queues")}</div>${shownUndo.map(u => `<div class="qm-u"><span><b>${esc(qUndoWords(u))}</b><em>${qAgo(u.at)}</em></span><button class="pill" data-act="qUndo" data-v="${esc(u.id)}">${T("Put back")}</button></div>`).join("")}${st.undo.length > 3 ? `<button class="qm-sec" data-act="qUndoMore">${icon(A.qUndoAll ? "up" : "down")} ${A.qUndoAll ? T("Fewer") : T("Show all {n}", { n: st.undo.length })}</button>` : ""}</div>` : "";
   box.innerHTML = st.total ? `${playedHTML}${now.map(b => qBlock(b, st, tm, open(b))).join("")}${next.length ? `<div class="qm-list">${next.map(b => qBlock(b, st, tm, open(b))).join("")}</div>` : q ? `<p class="dim">${T("Nothing in the queue matches.")}</p>` : ""}${sel}${undo}`
-    : `<p class="dim qm-empty">${T("The queue is empty.")}</p>${undo}`;
+    : `<div class="qm-empty">${squatchTrail()}<p>${T("Pick up the trail…")}</p></div>${undo}`;
   const left = Math.max(0, st.total - st.cur - 1), lines = [`<button class="lnk" data-act="rooms">${icon("speaker")} ${esc(roomName(st.player))}</button>`];
   // what's in it as people would say it: a Squatchmix of single songs is songs, not "6 albums"
   const ahead = now.concat(next), albs = ahead.filter(b => b.n > 1).length, singles = ahead.filter(b => b.n === 1).length;

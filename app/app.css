@@ -2331,3 +2331,15 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .fn-song input { height: 36px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg2, rgba(255, 255, 255, .04)); color: inherit; font: 14px var(--sans); min-width: 0; }
 .fn-album { align-items: flex-start; }
 @media (max-width: 760px) { .fn-song { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+/* the empty queue: a squatch's trail walking across, print by print, then fading as it goes */
+.qm-empty { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 0 36px; }
+.qm-empty p { margin: 0; font: italic 22px var(--serif); color: var(--dim); }
+.sq-trail { display: flex; align-items: center; justify-content: center; gap: 6px; height: 108px; }
+.sq-step { display: flex; align-items: center; justify-content: center; flex: none; width: 58px; height: 36px; opacity: 0; color: var(--accent); animation: sq-step 4.2s ease-in-out infinite; }
+.sq-step .sq-foot { display: block; flex: none; width: 36px; height: 66px; fill: currentColor; transform: rotate(90deg); }
+.sq-step.l { margin-top: -38px; }
+.sq-step.r { margin-top: 38px; }
+.sq-step.r .sq-foot { transform: rotate(90deg) scaleX(-1); }
+@keyframes sq-step { 0% { opacity: 0; } 7% { opacity: .85; } 62% { opacity: .85; } 80%, 100% { opacity: 0; } }
+@media (max-width: 560px) { .sq-trail { transform: scale(.78); } } /* six prints across a phone */
+@media (prefers-reduced-motion: reduce) { .sq-step { animation: none; opacity: .6; } }
