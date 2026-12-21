@@ -341,7 +341,10 @@ const artistHref = n => "#/artist/" + encodeURIComponent(shelfName(n)); // the s
 // an album just added and still joining the shelves (the server's negative id) opens from its service until Lyrion has it
 const albumHref = id => { const a = +id < 0 && A.byId && A.byId.get(+id); return a ? awayHref(a[2], a[1], a[4]) : "#/album/" + id; };
 // a record off the shelves has a page too (from Qobuz), opened the same way wherever it's shown; the cover rides along to draw it at once
-const awayChip = (artist, album, cover) => `<button class="chip" data-act="awayChip" data-v="${esc(JSON.stringify([artist || "", album || "", cover || ""]))}" aria-label="${T("Spin it")}">${icon("play")}</button>`;
+// a cover off the shelves (Listen later, the service's records): Spin it, and beside it the queue's button as on every
+// album card (Chad, 2026-12-21: Good At Falling, on Listen later, had only Spin it)
+const awayChip = (artist, album, cover) => { const v = esc(JSON.stringify([artist || "", album || "", cover || ""]));
+  return `<button class="chip" data-act="awayChip" data-v="${v}" aria-label="${T("Spin it")}">${icon("play")}</button><button class="chip chip-add" data-act="awayAddTo" data-v="${v}" aria-label="${T("Add to…")}">${icon("queue")}</button>`; };
 const awayHref = (artist, album, cover) => "#/away/" + encodeURIComponent(JSON.stringify([artist || "", album || "", cover || ""]));
 const roomName = id => houseRoom(id).name || ((A.rooms.find(r => r.playerid === id) || {}).name) || T("a room");
 const mmss = s => { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
@@ -728,7 +731,7 @@ function albumCard(a, cls) {
   if (a.archive) return archCard(a.archive, cls);
   if (a.vinyl) return vinylCard(a.vinyl, cls);
   const art = a[4] ? `<img loading="lazy" decoding="async" src="${cover(a[4], 300)}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`;
-  return `<a class="card ${cls || ""}" href="${albumHref(a[0])}"><div class="art">${art}${capSticker(a)}<button class="chip" data-act="playAlbum" data-v="${a[0]}" aria-label="${T("Spin it")}">${icon("play")}</button>${+a[0] > 0 ? `<button class="chip chip-add" data-act="addTo" data-v="${ctxAttr({ k: "album", id: a[0] })}" aria-label="${T("Add to…")}">${icon("queue")}</button>` : ""}</div>
+  return `<a class="card ${cls || ""}" href="${albumHref(a[0])}"><div class="art">${art}${capSticker(a)}<button class="chip" data-act="playAlbum" data-v="${a[0]}" aria-label="${T("Spin it")}">${icon("play")}</button>${+a[0] > 0 ? `<button class="chip chip-add" data-act="addTo" data-v="${ctxAttr({ k: "album", id: a[0] })}" aria-label="${T("Add to…")}">${icon("queue")}</button>` : `<button class="chip chip-add" data-act="awayAddTo" data-v="${esc(JSON.stringify([a[2] || "", a[1] || "", a[4] || ""]))}" aria-label="${T("Add to…")}">${icon("queue")}</button>`}</div>
     <div class="t">${esc(a[1])}</div><div class="s">${esc(a[2])}${(+a[3] || firstOut(a)) ? " &middot; " + (+a[3] || firstOut(a)) : ""}</div></a>`; // untagged: MusicBrainz's year
 }
 // a big artist photograph cropped around the faces in it (found by the server, once per picture), the faces about 40%
@@ -4210,6 +4213,21 @@ const ACT = {
   },
   awayChip: (v, t, e) => { if (e) { e.preventDefault(); e.stopPropagation(); } const x = JSON.parse(v); toast(T("Starting it…"));
     api("/api/away?" + new URLSearchParams({ artist: x[0], album: x[1], cover: x[2] || "", player: A.room || "" })).then(r => r.album_id ? ACT.playAlbum(String(r.album_id)) : r.term || r.qid ? inOrder().then(() => api("/api/qobuz", { action: "play", term: r.term || "", index: r.i, qid: r.qid || "", album: r.album, artist: r.artist, player: A.room })).then(() => { toast(`Spinning ${r.album} in ${roomName(A.room)}`); setTimeout(poll, 800); }) : toast(`${SVC()} doesn't have this one`)).catch(() => toast(T("The server didn't answer"))); },
+  // a record off the shelves from its cover: next or at the end of the queue (found first, as Spin it finds it), or kept
+  awayAddTo: (v, t, e) => { if (e) { e.preventDefault(); e.stopPropagation(); } const x = JSON.parse(v);
+    openSheet(`<div data-away-card="${esc(v)}"><div class="kicker">${T("Add to…")}</div><h3>${esc(x[1])}</h3><div class="dim">${esc(x[0])}</div><div class="acts col">
+      <button class="btn ghost" data-act="awayAddDo" data-v="next">${icon("next_up")} ${T("Spin next")}</button><button class="btn ghost" data-act="awayAddDo" data-v="end">${icon("queue")} ${T("End of the queue")}</button>
+      <button class="btn ghost" data-act="awayAddDo" data-v="keep">${icon("plus")} ${T("Your library")}</button></div></div>`); },
+  awayAddDo: (v, t) => {
+    const x = JSON.parse(t.closest("[data-away-card]").dataset.awayCard); closeSheet(); toast(v === "keep" ? T("Adding it to the library…") : T("Queueing it…"));
+    api("/api/away?" + new URLSearchParams({ artist: x[0], album: x[1], cover: x[2] || "", player: A.room || "" })).then(r => {
+      if (r.album_id) return v === "next" ? ACT.nextAlbum(String(r.album_id)) : v === "end" ? ACT.queueAlbum(String(r.album_id)) : toast(`${r.album || x[1]} is in the library already`);
+      if (!(r.term || r.qid)) return toast(`${SVC()} doesn't have this one`);
+      if (v === "next") return inOrder().then(() => api("/api/away-play", { term: r.term || "", index: r.i, qid: r.qid || "", how: "next", player: A.room })).then(o => { if (o.error) return toast(o.error); toast(nextWords(r.album || x[1], o)); setTimeout(poll, 800); });
+      return api("/api/qobuz", { action: v === "keep" ? "keep" : "queue", term: r.term || "", index: r.i, qid: r.qid || "", album: r.album, artist: r.artist, player: A.room, cover: r.cover || x[2] || "", year: r.year || 0 })
+        .then(o => { if (o.error) return toast(o.error); toast(v === "keep" ? (o.result === "already" ? `${r.album} is in the library already` : `${r.album} is in your library`) : `${r.album} is queued`); if (v === "keep") freshShelves(); setTimeout(poll, 800); });
+    }).catch(() => toast(T("The server didn't answer")));
+  },
   newRelease: v => { const r = JSON.parse(v); if (r.qobuz) openQobuz({ artist: r.qobuz.artist, album: r.qobuz.album, cover: r.cover, i: r.qobuz.i, page: r.artist }); else location.hash = artistHref(r.artist); },
   trackMenu: v => openTrackMenu(v),
   // an album's genres, chosen from the house's list: kept here, and written into its files when it has some

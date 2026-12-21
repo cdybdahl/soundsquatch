@@ -1229,7 +1229,7 @@ html.mag .mast-line span { letter-spacing: .24em; }
 /* the search field's own clear cross (Safari's) hidden: the X beside it clears, then closes */
 #q::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
 
-.fp-all { margin-left: 14px; font: 700 12px var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--accent); text-decoration: none; vertical-align: middle; }
+.fp-all { margin-left: 14px; white-space: nowrap; font: 700 12px var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--accent); text-decoration: none; vertical-align: middle; }
 
 /* the magazine pages' editing pencils and the extra actions */
 .mag-fig { position: relative; }
