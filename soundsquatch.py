@@ -405,6 +405,10 @@ def load_settings():
         settings["autoplay"]["enabled"] = False  # turned off in the compose file before 0.21.1 had a switch: off, as it was
     settings["found_by_hand"] = bool(saved.get("found_by_hand", "connections" in saved))  # settings from before it was noted: set by hand
     settings["server_chosen"] = bool(saved.get("server_chosen", "connections" in saved))  # a house from before the choice was asked: chosen
+    # asked once, on a new house's first visit: when a queue runs out, songs, whole albums, or nothing (Chad, 2026-12-21).
+    # A house from before the question has set its rooms already: not asked
+    settings["radio_asked"] = bool(saved.get("radio_asked", "connections" in saved))
+    settings["radio_default"] = saved.get("radio_default") if saved.get("radio_default") in ("songs", "albums") else "songs"
     apply_settings()
     read_music_dirs()
 
@@ -744,7 +748,7 @@ def vinyl_qobuz_loop():
 def settings_for_app():
     checks, guess = check_settings(), ma_guess()
     conn = dict(settings["connections"], lms_password="")  # the password is never sent back
-    return {"connections": conn, "lms_password_set": bool(settings["connections"]["lms_password"]), "features": settings["features"], "discover": settings["discover"], "discover_order": settings["house"]["discover_order"], "queue_history": int(settings["house"].get("queue_history") or 0),
+    return {"connections": conn, "lms_password_set": bool(settings["connections"]["lms_password"]), "features": settings["features"], "discover": settings["discover"], "discover_order": settings["house"]["discover_order"], "queue_history": int(settings["house"].get("queue_history") or 0), "radio_asked": bool(settings.get("radio_asked")),
             "rooms": settings["house"]["rooms"], "pin": bool(settings["house"]["pin"]), "home_room": home_room(), "version": VERSION, "update": UPDATE or None, "mb_extras": MB_EXTRAS,
             "autoplay": dict(settings["autoplay"], on=ap_enabled() and not backend_ma.ON),
             "turntable": turntable_for_settings(), "scrobble": scrobble_for_settings(), "discogs": dict({k: v for k, v in (kv_get("discogs", {}) or {}).items() if k != "records"}, set=bool(discogs_token()), records=len((kv_get("discogs", {}) or {}).get("records", []))),
@@ -816,6 +820,8 @@ def save_settings(req):
     if isinstance(req.get("discover_order"), list):  # Discover's sections in the house's order ([] the looks' own)
         order = [k for k in req["discover_order"] if k in DISCOVER_SECTIONS]
         settings["house"]["discover_order"] = list(dict.fromkeys(order))
+    if req.get("radio_answer") in ("songs", "albums", "off"):  # the first visit's question (radio_answer)
+        radio_answer(req["radio_answer"])
     if isinstance(req.get("queue_history"), int) and 0 <= req["queue_history"] <= 1000:  # played songs a queue keeps (0: all)
         settings["house"]["queue_history"] = req["queue_history"]
     if isinstance(req.get("new_pin"), str):
@@ -858,7 +864,8 @@ def save_settings(req):
         os.chmod(HA_TOKEN + ".tmp", 0o600)
         os.replace(HA_TOKEN + ".tmp", HA_TOKEN)
     with open(SETTINGS_FILE + ".tmp", "w") as f:
-        json.dump(dict({g: settings[g] for g in DEFAULTS}, found_by_hand=bool(settings.get("found_by_hand")), server_chosen=bool(settings.get("server_chosen"))), f, indent=1)
+        json.dump(dict({g: settings[g] for g in DEFAULTS}, found_by_hand=bool(settings.get("found_by_hand")), server_chosen=bool(settings.get("server_chosen")),
+                       radio_asked=bool(settings.get("radio_asked")), radio_default=settings.get("radio_default") or "songs"), f, indent=1)
     os.chmod(SETTINGS_FILE + ".tmp", 0o600)
     os.replace(SETTINGS_FILE + ".tmp", SETTINGS_FILE)
     apply_settings()
@@ -8165,7 +8172,29 @@ NOT_A_RECORD = re.compile(r"\b(live|greatest hits|best of|the best|anthology|ess
 
 
 def ap_room_mode(player):
-    return ((kv_get("autoplay_room_mode", {}) or {}).get(player)) or "songs"
+    return ((kv_get("autoplay_room_mode", {}) or {}).get(player)) or settings.get("radio_default") or "songs"
+
+
+def radio_answer(way):
+    """The first visit's question answered: every room's radio when its queue runs out, Squatchmix by the song or by the
+    album, or off; and the way new rooms turned on later go. Each room can still be changed on its own after."""
+    if way not in ("songs", "albums", "off"):
+        return {"error": "songs, albums or off"}
+    settings["radio_asked"] = True
+    if way != "off":
+        settings["radio_default"] = way
+    rooms, modes = ap_rooms(), kv_get("autoplay_room_mode", {}) or {}
+    for p in rpc("", "players", "0", "100").get("players_loop") or []:
+        pid = p.get("playerid") or ""
+        if not p.get("connected") or not lms_qobuz.PLAYER.match(pid):
+            continue
+        rooms[pid] = way != "off"
+        if way != "off":
+            modes[pid] = way
+            rpc(pid, "playerpref", DSTM, "0")  # never both: Lyrion's would add its own
+    kv_set("autoplay_rooms", rooms)
+    kv_set("autoplay_room_mode", modes)
+    return {"ok": True, "way": way}
 
 
 def ap_album_fill(player, seeds, played, upcoming):

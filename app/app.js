@@ -4041,6 +4041,8 @@ const ACT = {
     api(kind === "review" ? "/api/review?again=1&id=" + encodeURIComponent(what) : "/api/story?again=1&name=" + encodeURIComponent(what))
       .then(done).catch(() => done({ why: "failed" }));
   },
+  radioAnswer: v => { closeSheet(); api("/api/settings", { radio_answer: v }).then(r => { A.cfg = r; A.radio = {}; readRadio(A.room).then(paintRadio).catch(() => {});
+    toast(v === "off" ? T("The music stops at the end of the queue") : v === "albums" ? T("Squatchmix albums in every room") : T("Squatchmix in every room")); }).catch(noAnswer); },
   rpMore: (v, t) => { const box = t.nextElementSibling, open = box.hidden; box.hidden = !open; t.setAttribute("aria-expanded", open ? "true" : "false"); t.lastElementChild.outerHTML = icon(open ? "up" : "down"); }, // folds back the way it opened
   unfold: (v, t) => { t.previousElementSibling.hidden = false; t.remove(); },
   unfoldAbout: (v, t) => { const head = t.parentNode.querySelector(".fp-about-head"), rest = t.previousElementSibling; if (head && rest.firstElementChild && rest.firstElementChild.textContent.indexOf(head.textContent.replace(/…$/, "").slice(0, 40)) === 0) head.remove(); rest.hidden = false; t.remove(); }, // the cut paragraph whole in its place
@@ -6714,7 +6716,19 @@ function start() {
     // a new release: said once on each screen, and kept at the top of Settings
     if (c.update && store.get("sq-update-told", "") !== c.update.version) { store.set("sq-update-told", c.update.version); setTimeout(() => toast(T("Soundsquatch {version} is out: see Settings", { version: c.update.version })), 4000); }
   }).catch(() => {});
-  house.then(() => { if (A.cfg && A.cfg.choose) chooseServer(); else begin(house); });
+  house.then(() => { if (A.cfg && A.cfg.choose) chooseServer(); else { begin(house); setTimeout(askRadio, 2500); } });
+}
+// a new house's first visit: one question, for every room at once, each room changed on its own after from its radio
+// button (Chad, 2026-12-21: rather than an "album listener" switch). Asked until answered, once a session on this device
+function askRadio() {
+  if (!A.cfg || A.cfg.radio_asked !== false || !apOn() || !A.room || A.radioAskedHere || $("#sheet").hidden === false) return;
+  A.radioAskedHere = true;
+  const row = (v, name, note) => `<button class="rp-row" data-act="radioAnswer" data-v="${v}"><span><b>${name}</b><em>${note}</em></span></button>`;
+  openSheet(`<div class="kicker">Squatchmix</div><h3>${T("When a queue runs out, keep it going with songs or whole albums?")}</h3><div class="rp-list">
+    ${row("songs", T("Songs"), T("Songs, selected by the squatch. Inspired by what's playing now."))}
+    ${row("albums", T("Whole albums"), T("Whole albums, selected by the squatch. Inspired by what's playing now."))}
+    ${row("off", T("Nothing"), T("the music stops at the end of the queue"))}</div>
+    <p class="plan-note">${T("For every room now; each room's radio button changes it later.")}</p>`);
 }
 function begin(house) {
   // the room this screen controls: its own choice, else the last used, else the one the house plays in most
