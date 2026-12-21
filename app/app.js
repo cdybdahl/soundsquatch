@@ -5999,7 +5999,7 @@ const songLeans = x => leanRows(x.artist || "", x.title || ""); // Less often / 
 // while it shows, the page's own room line beneath the tabs
 function npQueue() {
   qNpTick();
-  return `<div class="qm-np-head"><div class="qm-np-line"></div><button class="lnk" data-act="qOpen">${T("The whole page")} ${icon("chev")}</button></div>${qShell()}`;
+  return `<div class="qm-np-head"><div class="qm-np-line"></div><button class="lnk" data-act="qOpen">${T("Manage queue")} ${icon("chev")}</button></div>${qShell()}`;
 }
 function qNpTick() {
   if (A.qNpBusy || !A.room) return;
