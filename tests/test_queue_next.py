@@ -168,5 +168,31 @@ class SwapMatch(unittest.TestCase):
         self.assertIsNone(qm.swap_match({"title": "Nowhere", "tracknum": 30}, best))
 
 
+class PutBackKeepsPlaying(unittest.TestCase):
+    """Put back while the music has moved on: the earlier queue comes back around the song playing, which plays on; it
+    used to rewind to where the queue stood when it was kept (High Hopes replayed from the middle, 2026-12-21)."""
+
+    def test_the_song_playing_plays_on(self):
+        lyr = Lyrion()
+        lyr.load(ME, ["f/a1", "f/a2", "f/a3", "f/b1", "f/b2"], cur=1, elapsed=50.0)
+        ctx = ctx_for(lyr)
+        r = qm.do(ctx, {"player": ME, "what": "move", "indexes": [3], "to": "next"})  # b1 next; kept at a2, 50 s in
+        self.assertEqual(lyr.urls(ME), ["f/a1", "f/a2", "f/b1", "f/a3", "f/b2"])
+        lyr.cur[ME], lyr.time[ME] = 3, 7.0  # the music moves on, to a3
+        qm.do(ctx, {"player": ME, "what": "undo", "id": r["undo"]})
+        self.assertEqual(lyr.urls(ME), ["f/a1", "f/a2", "f/a3", "f/b1", "f/b2"])
+        self.assertEqual(lyr.q[ME][lyr.cur[ME]], "f/a3")
+        self.assertEqual(lyr.time[ME], 7.0)  # not rewound to a2 at 50 s
+
+    def test_a_replaced_queue_still_comes_back_where_it_was(self):
+        lyr = Lyrion()
+        lyr.load(ME, ["f/a1", "f/a2", "f/b1"], cur=1, elapsed=40.0)
+        ctx = ctx_for(lyr)
+        sid = qm.save_before_replace(ctx, ME)
+        lyr.load(ME, ["f/c1", "f/c2"], cur=0)
+        qm.do(ctx, {"player": ME, "what": "undo", "id": sid})
+        self.assertEqual((lyr.urls(ME), lyr.q[ME][lyr.cur[ME]], lyr.time[ME]), (["f/a1", "f/a2", "f/b1"], "f/a2", 40.0))
+
+
 if __name__ == "__main__":
     unittest.main()

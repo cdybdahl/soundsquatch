@@ -206,6 +206,17 @@ def restore(ctx, player, sid):
                 ctx.rpc(player, "playlist", "delete", str(idx(t)))
         for u in urls[scur + 1:]:
             ctx.rpc(player, "playlist", "add", u)
+    elif live_now and live_now in urls:  # the music has moved on to another song of that queue: it comes back around the song
+        # playing, which plays on. Rewinding to where the queue stood when it was kept replayed High Hopes (2026-12-21)
+        j = min((n for n, u in enumerate(urls) if u == live_now), key=lambda n: abs(n - scur))
+        for t in sorted(loop, key=lambda t: -idx(t)):
+            if idx(t) > cur:
+                ctx.rpc(player, "playlist", "delete", str(idx(t)))
+        for _ in range(cur):
+            ctx.rpc(player, "playlist", "delete", "0")
+        for u in urls[:j] + urls[j + 1:]:
+            ctx.rpc(player, "playlist", "add", u)
+        apply_order(ctx, player, list(range(1, j + 1)) + [0] + list(range(j + 1, len(urls))))
     else:  # the queue as it was, the song at the place it had reached
         ctx.rpc(player, "playlist", "clear")
         for u in urls:
