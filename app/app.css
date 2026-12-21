@@ -2357,3 +2357,7 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .qm-played .qb:hover, .qs.played:hover, .qs.played:focus-within { opacity: 1; }
 .qm-played .qb .qs.played { opacity: 1; } /* dimmed once, with its album, not twice over */
 .qm .qs.now, .qm .qb.now { scroll-margin-top: 120px; } /* opened here, with the page's bar and a played song or two above it in sight */
+/* Now Playing's Manage queue: a button of its own, on its own line under the radio and the room (Chad, 2026-12-21) */
+.np-extra { flex-wrap: wrap; row-gap: 8px; }
+.np-extra .np-break { flex-basis: 100%; height: 0; }
+.qm .qm-tools, .qm .qm-np-head { scroll-margin-top: 14px; } /* opened here, the tools whole, not shaved by the page's edge */

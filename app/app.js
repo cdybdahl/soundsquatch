@@ -5991,7 +5991,7 @@ function drawNp() {
       <div class="np-right"><div class="np-info"><div class="kicker">${T("Nothing playing in {room}", { room: `<span class="room-label">${esc(groupLabel())}</span>` })}</div><h1>${T("Silence")}</h1>
         <p class="np-silent-note">${T("Even the squatch is holding his breath.")}</p>
         ${npStarters()}
-        <div class="np-extra">${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioSheet">${icon("radio")} <span class="radio-name">${esc(radioName(A.room))}</span></button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button></div></div>
+        <div class="np-extra">${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioSheet">${icon("radio")} <span class="radio-name">${esc(radioName(A.room))}</span></button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button><span class="np-break"></span><button class="pill np-manage" data-act="qOpen">${icon("queue")} ${T("Manage queue")}</button></div></div>
       <div class="np-tabs"><button data-act="npTab" data-v="next">${T("Up next")}</button><button class="np-save" hidden></button></div>
       <div class="np-next"></div></div></div>`;
     A.npTab = "next"; drawNpSide(); readRadio(A.room).then(paintRadio).catch(() => {});
@@ -6014,7 +6014,7 @@ function drawNp() {
       <div class="np-right"><div class="np-info"><div class="kicker">${t.turntable ? `${icon("disc")} ${T("The turntable, in {room}", { room: `<span class="room-label">${esc(groupLabel())}</span>` })}` : T("Now playing in {room}", { room: `<span class="room-label">${esc(groupLabel())}</span>` })}</div><h1>${hearted(t.title, mk("track", trackKey(t), "heart"))}</h1>
         <div class="byline">${artist ? hearted(t.artist || artist, mk("artist", norm(artist), "heart"), `<a class="by" href="${artistHref(artist)}" data-close="1">`, "</a>") : ""}</div>${t.album ? (albHref ? `<a class="alb" href="${albHref}" data-close="1">${esc(t.album)}${t.year && +t.year ? " &middot; " + t.year : ""}</a>` : `<div class="alb">${esc(t.album)}${t.year && +t.year ? " &middot; " + t.year : ""}</div>`) : ""}
         <button class="np-q" data-act="signalPath" aria-label="${T("Playing through")}">${t.turntable ? "" : trackSource(t)}${quality(t)}</button>${t.turntable && A.tt ? ttAsk(A.tt) : ""}
-        <div class="np-extra">${banBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0 }).replace('class="ban-of"', 'class="pill ban-of"')}${addToBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0, cover: /^https?:/.test(t.artwork_url || "") ? t.artwork_url : "" }).replace('class="add-to"', 'class="pill add-to" aria-label="Add to…"')}${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioSheet">${icon("radio")} <span class="radio-name">${esc(radioName(A.room))}</span></button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button><button class="pill ${+(A.st || {}).sleep ? "on" : ""}" data-act="sleepSheet" aria-label="${T("Sleep")}">${icon("moon")}${+(A.st || {}).sleep ? " " + T("{m} min", { m: Math.ceil(+(A.st || {}).will_sleep_in / 60 || +(A.st || {}).sleep / 60) }) : ""}</button>${qobuzLink(t.artwork_url) ? `<button class="pill" data-act="share" data-v="${esc(JSON.stringify({ title: (t.album || t.title) + " by " + (t.artist || ""), url: qobuzLink(t.artwork_url) }))}">${icon("share")} ${T("Share")}</button>` : ""}</div></div>
+        <div class="np-extra">${banBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0 }).replace('class="ban-of"', 'class="pill ban-of"')}${addToBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0, cover: /^https?:/.test(t.artwork_url || "") ? t.artwork_url : "" }).replace('class="add-to"', 'class="pill add-to" aria-label="Add to…"')}${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioSheet">${icon("radio")} <span class="radio-name">${esc(radioName(A.room))}</span></button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button><button class="pill ${+(A.st || {}).sleep ? "on" : ""}" data-act="sleepSheet" aria-label="${T("Sleep")}">${icon("moon")}${+(A.st || {}).sleep ? " " + T("{m} min", { m: Math.ceil(+(A.st || {}).will_sleep_in / 60 || +(A.st || {}).sleep / 60) }) : ""}</button>${qobuzLink(t.artwork_url) ? `<button class="pill" data-act="share" data-v="${esc(JSON.stringify({ title: (t.album || t.title) + " by " + (t.artist || ""), url: qobuzLink(t.artwork_url) }))}">${icon("share")} ${T("Share")}</button>` : ""}<span class="np-break"></span><button class="pill np-manage" data-act="qOpen">${icon("queue")} ${T("Manage queue")}</button></div></div>
       <div class="np-tabs"><button data-act="npTab" data-v="next">${T("Up next")}</button>${on("features", "lyrics") ? `<button data-act="npTab" data-v="lyrics">${T("Lyrics")}</button>` : ""}${on("features", "credits") ? `<button data-act="npTab" data-v="credits">${T("Credits")}</button>` : ""}<button data-act="npTab" data-v="about">${T("The artist")}</button><button class="np-save" data-act="saveQueue">${T("Save queue")}</button></div>
       <div class="np-next"></div></div>${npVizHtml()}</div>`;
   drawNpSide(); npVizStart(); if (liveHere()) ttVisual();
@@ -6040,7 +6040,7 @@ const songLeans = x => leanRows(x.artist || "", x.title || ""); // Less often / 
 // while it shows, the page's own room line beneath the tabs
 function npQueue() {
   qNpTick();
-  return `<div class="qm-np-head"><div class="qm-np-line"></div><button class="lnk" data-act="qOpen">${T("Manage queue")} ${icon("chev")}</button></div>${qShell()}`;
+  return qShell(`<div class="qm-np-head"><div class="qm-np-line"></div></div>`);
 }
 function qNpTick() {
   if (A.qNpBusy || !A.room) return;
@@ -6124,7 +6124,9 @@ function qSaid(what, r) {
     copy_to: () => T("Sent to the other room"), swap_with: () => T("Swapped with the other room"), undo: () => T("Put back") }[what] || (() => ""))();
 }
 // the queue, wherever it's mounted: the queue page and Now Playing's Up next are one interface, drawn by one function
-const qShell = () => `<div class="qm" data-q><div class="qm-tools"><input class="qm-find" type="search" placeholder="${T("Search the queue")}" aria-label="${T("Search the queue")}" autocomplete="off"><span class="qm-modes"></span><span class="qm-acts"></span></div><div class="qm-body">${gathering("small")}</div></div>`;
+// what played sits above the queue's own line and tools (qm-past), so opened at what's playing, the tools are in sight
+// and scrolling up goes back through the history (Chad, 2026-12-21: Manage queue had ended up above it all)
+const qShell = (head) => `<div class="qm" data-q><div class="qm-past"></div>${head || ""}<div class="qm-tools"><input class="qm-find" type="search" placeholder="${T("Search the queue")}" aria-label="${T("Search the queue")}" autocomplete="off"><span class="qm-modes"></span><span class="qm-acts"></span></div><div class="qm-body">${gathering("small")}</div></div>`;
 function qBodyDraw() {
   const st = A.qSt; if (!st) return;
   document.querySelectorAll(".qm[data-q]").forEach(c => qDrawInto(c, st));
@@ -6141,11 +6143,15 @@ function qDrawInto(el, st) {
   const playedHTML = played.length && !q ? `<div class="qm-played"><div class="kicker qm-just">${T("Played")}</div>${played.map(b => qBlock(b, st, tm, true)).join("")}</div>` : "";
   const shownUndo = A.qUndoAll ? st.undo : st.undo.slice(0, 3);
   const undo = st.undo.length ? `<div class="qm-undo"><div class="kicker">${T("Earlier queues")}</div>${shownUndo.map(u => `<div class="qm-u"><span><b>${esc(qUndoWords(u))}</b><em>${qAgo(u.at)}</em></span><button class="pill" data-act="qUndo" data-v="${esc(u.id)}">${T("Put back")}</button></div>`).join("")}${st.undo.length > 3 ? `<button class="qm-sec" data-act="qUndoMore">${icon(A.qUndoAll ? "up" : "down")} ${A.qUndoAll ? T("Fewer") : T("Show all {n}", { n: st.undo.length })}</button>` : ""}</div>` : "";
-  box.innerHTML = st.total ? `${playedHTML}${now.map(b => qBlock(b, st, tm, open(b))).join("")}${next.length ? `<div class="qm-list">${next.map(b => qBlock(b, st, tm, open(b))).join("")}</div>` : q ? `<p class="dim">${T("Nothing in the queue matches.")}</p>` : ""}${sel}${undo}`
+  const past = $(".qm-past", el); if (past) past.innerHTML = st.total ? playedHTML : "";
+  box.innerHTML = st.total ? `${past ? "" : playedHTML}${now.map(b => qBlock(b, st, tm, open(b))).join("")}${next.length ? `<div class="qm-list">${next.map(b => qBlock(b, st, tm, open(b))).join("")}</div>` : q ? `<p class="dim">${T("Nothing in the queue matches.")}</p>` : ""}${sel}${undo}`
     : `<div class="qm-empty">${squatchTrail()}<p>${T("Pick up the trail…")}</p></div>${undo}`;
   if (st.total && el.dataset.atNow !== String(st.player)) { // first drawn for this room: opened at the song playing, what played above it
-    const nowRow = $(".qs.now", box) || $(".qb.now", box);
-    if (nowRow && played.length && !q) { el.dataset.atNow = String(st.player); requestAnimationFrame(() => nowRow.scrollIntoView({ block: "start" })); }
+    const top = $(".qm-np-head", el) || $(".qm-tools", el), side = el.closest(".np-next");
+    // in Now Playing only where Up next scrolls by itself (beside the song, an iPad's): on a phone it's one long page, and
+    // jumping there would carry the song out of sight
+    const ownScroll = side && side.scrollHeight > side.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(side).overflowY);
+    if (top && played.length && !q && (!side || ownScroll)) { el.dataset.atNow = String(st.player); requestAnimationFrame(() => { if (side) side.scrollTop = top.offsetTop - side.offsetTop; else top.scrollIntoView({ block: "start" }); }); }
   }
   const left = Math.max(0, st.total - st.cur - 1), lines = [`<button class="lnk" data-act="rooms">${icon("speaker")} ${esc(roomName(st.player))}</button>`];
   // what's in it as people would say it: a Squatchmix of single songs is songs, not "6 albums"
