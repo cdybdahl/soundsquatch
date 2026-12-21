@@ -2257,6 +2257,9 @@ def album_firsts(tracks, perm):
     return out
 
 
+TRACK_RATINGS, TRACK_BY_URL = {}, {}  # library song id → its rating (0-100); its address → id (load_library; rate_track keeps it current)
+
+
 def load_library(force=False):
     """The shelves, as the Music page has them: one album a title (its best copy), newest first, with the house's genres."""
     if backend_ma.ON:
@@ -2278,6 +2281,17 @@ def load_library(force=False):
         if int(t.get("rating") or 0) > 0:
             rates.setdefault(str(t.get("album_id")), []).append(int(t["rating"]))
     rated = {int(k): round(sum(v) / len(v) / 10) / 2 for k, v in rates.items() if k.isdigit()}
+    # each library song's rating (Ratings Light) and, by its address, its id: History's plays rated on their rows (the
+    # songs' titles and artists asked for here too, a 25,000-song page grew past what Lyrion would send: 2026-12-21)
+    ratings, by_url = {}, {}
+    for t in tracks:
+        if (t.get("url") or "").startswith("file:"):
+            ratings[int(t["id"])] = int(t.get("rating") or 0)
+            by_url[t["url"]] = int(t["id"])
+    TRACK_RATINGS.clear()
+    TRACK_RATINGS.update(ratings)
+    TRACK_BY_URL.clear()
+    TRACK_BY_URL.update(by_url)
     for t in tracks:  # the turntable's own recordings, by their comment (a capture made by any Soundsquatch): versions of their own
         if is_capture(t.get("comment")):
             captured.add(str(t.get("album_id")))
@@ -3799,6 +3813,8 @@ def rate_track(req):
     if not HAVE.get("ratings"):
         return {"error": "Ratings Light isn't installed"}
     tid = int(req.get("id") or 0)
+    if tid <= 0 and req.get("url"):
+        tid = TRACK_BY_URL.get(req["url"], 0)
     if tid <= 0 and req.get("title"):
         want_a, want_t = key(req.get("artist") or ""), track_word(req.get("title") or "")
         for t in rpc("", "titles", "0", "50", "search:" + str(req["title"])[:200], "tags:au").get("titles_loop") or []:
@@ -3809,6 +3825,7 @@ def rate_track(req):
         return {"error": "that song isn't in your library"}
     stars = max(0.0, min(5.0, round(float(req.get("stars") or 0) * 2) / 2))
     rpc("", "ratingslight", "setratingpercentnoclient", str(tid), str(int(stars * 20)))
+    TRACK_RATINGS[tid] = int(stars * 20)
     return {"ok": True, "id": tid, "rating": int(stars * 20)}
 
 
@@ -5130,7 +5147,9 @@ def history(days):
                     "played": round(played or 0), "duration": round(duration or 0), "who": who or "", "library": lib, "album_id": a[0] if a else None, "art": a[4] if a else "",
                     "url": url if streaming.by_url(url) and not a else "",  # a Qobuz album not on the shelves: keepable
                     "why": whys.get((url, started), ""),
-                    "src": url or ""})  # the song itself, to spin again from History
+                    "src": url or "",  # the song itself, to spin again from History
+                    "tid": TRACK_BY_URL.get(url or "", 0)})  # the library's song (its address), rated on its row
+        out[-1]["rating"] = TRACK_RATINGS.get(out[-1]["tid"], 0)
     return {"plays": out}
 
 
@@ -6506,11 +6525,11 @@ def playlist_ref(v):
 
 
 def playlist(pid):
-    got = rpc("", "playlists", "tracks", "0", "1000", f"playlist_id:{pid}", "tags:altdJKu")
+    got = rpc("", "playlists", "tracks", "0", "1000", f"playlist_id:{pid}", "tags:altdJKuR")
     pl = next((p for p in rpc("", "playlists", "0", "500", "tags:u").get("playlists_loop") or [] if str(p.get("id")) == str(pid)), {})
     src, name = playlist_source(pl) if pl else ("", "")
     return {"id": pid, "name": name, "source": src, "can": playlist_can(pl, src) if pl else [], "songs": bool(pl.get("songs")), "tracks": [{"id": t.get("id"), "title": t.get("title") or "", "artist": t.get("artist") or "", "album": t.get("album") or "", "duration": float(t.get("duration") or 0),
-                                   "art": t.get("artwork_track_id") or "", "remote_art": t.get("artwork_url") or "", "url": t.get("url") or ""} for t in got.get("playlisttracks_loop") or []]}
+                                   "art": t.get("artwork_track_id") or "", "remote_art": t.get("artwork_url") or "", "url": t.get("url") or "", "rating": int(t.get("rating") or 0)} for t in got.get("playlisttracks_loop") or []]}
 
 
 SONG_URL = re.compile(r"^[a-z][a-z0-9+._-]{0,40}://\S{1,400}$")  # a song's address: a file, or a streaming service's (qobuz://N.flac)
