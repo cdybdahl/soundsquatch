@@ -1406,10 +1406,11 @@
  "Swap to {quality}": "Wissel naar {quality}",
  "CD quality": "cd-kwaliteit",
  "the better copy": "de betere kopie",
- "When a queue runs out, keep it going with songs or whole albums?": "Als een wachtrij op is, verder met nummers of hele albums?",
  "Whole albums": "Hele albums",
- "For every room now; each room's radio button changes it later.": "Nu voor elke kamer; de radioknop van elke kamer verandert het later.",
  "The music stops at the end of the queue": "De muziek stopt aan het eind van de wachtrij",
  "Squatchmix albums in every room": "Squatchmix-albums in elke kamer",
- "Squatchmix in every room": "Squatchmix in elke kamer"
+ "Squatchmix in every room": "Squatchmix in elke kamer",
+ "How do you listen: albums or songs/playlists?": "Hoe luister je: albums of nummers/afspeellijsten?",
+ "Don't worry, it's not cats vs. dogs, and you can change your answer later.": "Geen zorgen, het is geen katten tegen honden, en je kunt je antwoord later veranderen.",
+ "This will become your default Squatchmix setting. You can always change it later.": "Dit wordt je standaardinstelling voor Squatchmix. Je kunt het altijd later veranderen."
 }

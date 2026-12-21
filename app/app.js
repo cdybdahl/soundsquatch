@@ -6724,11 +6724,11 @@ function askRadio() {
   if (!A.cfg || A.cfg.radio_asked !== false || !apOn() || !A.room || A.radioAskedHere || $("#sheet").hidden === false) return;
   A.radioAskedHere = true;
   const row = (v, name, note) => `<button class="rp-row" data-act="radioAnswer" data-v="${v}"><span><b>${name}</b><em>${note}</em></span></button>`;
-  openSheet(`<div class="kicker">Squatchmix</div><h3>${T("When a queue runs out, keep it going with songs or whole albums?")}</h3><div class="rp-list">
+  openSheet(`<div class="kicker">Squatchmix</div><h3>${T("How do you listen: albums or songs/playlists?")}</h3><div class="dim">${T("Don't worry, it's not cats vs. dogs, and you can change your answer later.")}</div><div class="rp-list">
     ${row("songs", T("Songs"), T("Songs, selected by the squatch. Inspired by what's playing now."))}
     ${row("albums", T("Whole albums"), T("Whole albums, selected by the squatch. Inspired by what's playing now."))}
     ${row("off", T("Nothing"), T("the music stops at the end of the queue"))}</div>
-    <p class="plan-note">${T("For every room now; each room's radio button changes it later.")}</p>`);
+    <p class="plan-note">${T("This will become your default Squatchmix setting. You can always change it later.")}</p>`);
 }
 function begin(house) {
   // the room this screen controls: its own choice, else the last used, else the one the house plays in most
