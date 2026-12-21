@@ -3963,6 +3963,7 @@ const ACT = {
     const info = A.artistInfo.get(ak(v)); if (!info) return;
     send(["playlistcontrol", "cmd:load", "artist_id:" + info[1]]).then(() => send(["playlist", "shuffle", 1], `Shuffling ${info[0]} in ${roomName(A.room)}`));
   },
+  spinRandom: () => { const list = A.albums.filter(a => a[0] > 0 && a[4]); if (list.length) ACT.playAlbum(String(list[Math.floor(Math.random() * list.length)][0])); },
   spinRecordOf: v => { const list = albumsBy(v).filter(a => a[0] > 0); if (list.length) ACT.playAlbum(String(list[Math.floor(Math.random() * list.length)][0])); },
   shuffleGenre: v => { const fam = GENRE_FAMILIES.some(f => f[0] === v) ? familyOf(v) : [v], list = A.albums.filter(a => (a[8] || []).some(x => fam.indexOf(x) >= 0)); if (list.length) ACT.playAlbum(list[Math.floor(Math.random() * list.length)][0]); },
   pickArtist: () => { // a lead story about someone on the shelves, drawn at random; nothing is played
@@ -5951,6 +5952,15 @@ Object.assign(ACT, {
 // Now Playing always opens on the queue (Up next), whichever tab was last looked at
 function openNp() { const np = $("#np"); np.hidden = false; A.npTab = "next"; drawNp(); requestAnimationFrame(() => np.classList.add("on")); poll(); }
 function closeNp() { const np = $("#np"); np.classList.remove("on"); setTimeout(() => { np.hidden = true; }, 300); }
+// Now Playing with nothing on: ways to get music going from right here (Chad, 2026-12-21: "there's nothing the user can
+// actually do on that screen to get more music going"): the last queue back, a record at random, a station, a search
+function npStarters() {
+  const last = A.qSt && A.qSt.player === A.room && (A.qSt.undo || [])[0], st = (A.stations && A.stations.stations || []).slice(0, 6);
+  return `<div class="np-start"><div class="acts">${last ? `<button class="btn" data-act="qUndo" data-v="${esc(last.id)}">${icon("clock")} ${T("Pick up where you left off")}</button>` : ""}
+    ${A.albums.length ? `<button class="btn ${last ? "ghost" : ""}" data-act="spinRandom">${icon("dice")} ${T("Spin a record at random")}</button>` : ""}
+    <a class="btn ghost" href="#/search" data-close="1">${icon("search")} ${T("Find something")}</a></div>
+    ${st.length && on("features", "stations") ? `<div class="kicker np-start-h">${T("Stations")}</div><div class="gpicks">${st.map(x => `<button class="gpick" data-act="stationGo" data-v="${esc(x.key)}">${icon("radio")} ${esc(x.name)}</button>`).join("")}</div>` : ""}</div>`;
+}
 function drawNp() {
   if (ttLeads()) return drawTtNp();
   const t = curTrack(), np = $("#np");
@@ -5959,10 +5969,12 @@ function drawNp() {
       <div class="np-main np-silent"><div class="np-left"><div class="np-art np-art-empty">${icon("squatch")}</div></div>
       <div class="np-right"><div class="np-info"><div class="kicker">${T("Nothing playing in {room}", { room: `<span class="room-label">${esc(groupLabel())}</span>` })}</div><h1>${T("Silence")}</h1>
         <p class="np-silent-note">${T("Even the squatch is holding his breath.")}</p>
+        ${npStarters()}
         <div class="np-extra">${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioSheet">${icon("radio")} <span class="radio-name">${esc(radioName(A.room))}</span></button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button></div></div>
       <div class="np-tabs"><button data-act="npTab" data-v="next">${T("Up next")}</button><button class="np-save" hidden></button></div>
       <div class="np-next"></div></div></div>`;
     A.npTab = "next"; drawNpSide(); readRadio(A.room).then(paintRadio).catch(() => {});
+    if (!A.stations && on("features", "stations")) loadStations().then(() => { if (!curTrack() && !np.hidden) drawNp(); }).catch(() => {}); // its stations, once known
     return;
   }
   const art = trackArt(t, 800), artist = splitArtist(t.artist || ""), libAlbum = A.albums.find(a => norm(a[1]) === norm(t.album) && norm(a[2]) === norm(t.artist));

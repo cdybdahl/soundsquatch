@@ -2347,3 +2347,7 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .np-art-empty { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; background: linear-gradient(135deg, var(--bg3), var(--bg2)); color: var(--faint); }
 .np-art-empty .ic { width: 38%; height: 38%; }
 .np-silent-note { margin: 6px 0 0; font: italic 20px var(--serif); color: var(--dim); }
+.np-start { margin: 18px 0 4px; }
+.np-start .acts { margin-top: 0; }
+.np-start-h { margin: 18px 0 8px; }
+.np-start .gpick .ic { width: 15px; height: 15px; margin-right: 4px; vertical-align: -2px; color: var(--accent); }
