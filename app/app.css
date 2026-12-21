@@ -2366,3 +2366,5 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .sheet-room { position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 17px; font: 600 12px var(--sans); letter-spacing: .06em; color: var(--accent); background: none; z-index: 1; max-width: 55%; }
 .sheet-room span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-room .ic { width: 14px; height: 14px; flex: none; }
+.sheet-room.fixed { color: var(--dim); border-color: transparent; }
+.sheet-rooms { display: flex; flex-wrap: wrap; gap: 8px; margin: 34px 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }

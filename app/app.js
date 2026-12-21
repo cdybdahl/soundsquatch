@@ -5050,9 +5050,21 @@ const ACT = {
       ACT.room(v); toast(`Now playing in ${roomName(v)}`);
     }).catch(noAnswer);
   },
-  room: v => { A.room = v; store.set("sq-room", v); closeSheet(); A.st = null; A.curKey = "\u0000"; poll(); loadView().then(() => { if (current && /^(albums|artists)$/.test(current.kind)) redraw(); });
+  room: (v, t) => { A.room = v; store.set("sq-room", v); if (!(t && t.closest && t.closest(".sheet-rooms"))) closeSheet(); A.st = null; A.curKey = "\u0000"; poll(); loadView().then(() => { if (current && /^(albums|artists)$/.test(current.kind)) redraw(); });
     if (current && current.kind === "settings") { A.lmMenu = null; drawSettings(current.el); } }, // Player settings: the room now playing
   rooms: () => openRooms(),
+  sheetRooms: (v, t) => {
+    const card = t.closest(".sheet-card"), open = card.querySelector(".sheet-rooms");
+    if (open) { open.remove(); t.setAttribute("aria-expanded", "false"); return; }
+    const show = () => { t.insertAdjacentHTML("afterend", sheetRoomsHtml()); t.setAttribute("aria-expanded", "true"); };
+    if ((A.rooms || []).length) show(); else lms("", ["players", 0, 50]).then(r => { A.rooms = (r.players_loop || []).filter(p => p.connected); show(); }).catch(noAnswer);
+  },
+  sheetRoomPick: (v, t) => {
+    const card = t.closest(".sheet-card"), btn = card.querySelector(".sheet-room");
+    ACT.room(v, t);
+    const list = card.querySelector(".sheet-rooms"); if (list) list.remove();
+    if (btn) { $("span", btn).textContent = roomName(v); btn.setAttribute("aria-expanded", "false"); }
+  },
   listenHere: () => { if (hereOn() || A.hereAudio) hereStop(); else hereStart(); },
   toggle: () => { if (A.st) { A.st.mode = A.st.mode === "play" ? "pause" : "play"; A.st.time = position(); A.stAt = Date.now(); paintPlayer(); } if (hereOn()) { if (A.st && A.st.mode === "pause") A.hereAudio.pause(); else A.hereAudio.play().catch(() => {}); } send(["pause"]); },
   next: () => send(["playlist", "index", "+1"]),
@@ -5228,7 +5240,15 @@ const QUEUES = /^(addToDo|awayAddDo|awayTrackDo|topDo|qbDo|qsDo|kexpPlay|station
 function sheetRoom(card) {
   if (!A.room || card.querySelector(".sheet-room")) return;
   const plays = Array.from(card.querySelectorAll("[data-act]")).some(b => QUEUES.test(b.dataset.act) && !(b.dataset.act === "addToDo" && !/^(next|queue)$/.test(b.dataset.v || "")) && b.dataset.v !== "keep" || playsHere(b.dataset.act, b.dataset.v));
-  if (plays) card.insertAdjacentHTML("afterbegin", `<button class="sheet-room" data-act="rooms" aria-label="${T("Change the room")}">${icon("speaker")} <span>${esc(groupLabel())}</span>${icon("down")}</button>`);
+  // the queue's own menus act on this room's queue: its name, not a chooser
+  const fixed = card.querySelector("[data-qb], [data-qs], [data-act=qTool], [data-act=qSortSheet]");
+  if (plays) card.insertAdjacentHTML("afterbegin", fixed ? `<span class="sheet-room fixed">${icon("speaker")} <span>${esc(groupLabel())}</span></span>`
+    : `<button class="sheet-room" data-act="sheetRooms" aria-label="${T("Change the room")}" aria-expanded="false">${icon("speaker")} <span>${esc(groupLabel())}</span>${icon("down")}</button>`);
+}
+// the rooms, opened inside the sheet: one chosen, the sheet stays as it was, its music going there
+function sheetRoomsHtml() {
+  const rooms = (A.rooms || []).filter(p => !isGroup(p)).concat((A.rooms || []).filter(isGroup));
+  return `<div class="sheet-rooms">${rooms.map(p => `<button class="gpick ${p.playerid === A.room ? "on" : ""}" data-act="sheetRoomPick" data-v="${esc(p.playerid)}">${esc(roomName(p.playerid))}</button>`).join("")}</div>`;
 }
 function openSheet(html, cls) { const s = $("#sheet"); clearTimeout(s.closing); s.innerHTML = `<div class="sheet-bg" data-act="closeSheet"></div><div class="sheet-card${cls ? " " + cls : ""}">${html}</div>`; sheetRoom($(".sheet-card", s)); s.hidden = false; requestAnimationFrame(() => s.classList.add("on")); }
 // the page drawn afresh (after an edit to what it shows)
