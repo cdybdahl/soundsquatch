@@ -3159,7 +3159,7 @@ function drawSettings(el) {
       : toggle("setFeat", f[0], c.features[f[0]], f[1], isMA() && f[3] || f[2])).join("")))}
     ${inTab("house", section(T("For every device in the house"), T("Rooms"), rooms.map(p => { const r = c.rooms[p.playerid] || {};
         return `<div class="set-row"><span><b>${esc(roomName(p.playerid))}</b><em>${r.name ? esc(p.name) + " in " + SERVER() : T("as {server} names it", { server: SERVER() })}${r.fixed ? T(" &middot; volume set on the device") : ""}</em></span><button class="pill" data-act="roomEdit" data-v="${p.playerid}">${T("Change")}</button></div>`; }).join("") || `<p class="dim">${T("No players are connected to Lyrion.")}</p>`))}
-    ${inTab("house", section(T("For every device in the house"), T("The queue"), `<div class="set-row"><span><b>${T("Queue retention")}</b><em>${T("The queue shows this many songs after they've played. Full history is always retained on the History page.")}</em></span><span class="seg">${[[10, "10"], [25, "25"], [50, "50"], [100, "100"], [0, T("All")]].map(x => `<button class="${(c.queue_history || 0) === x[0] ? "on" : ""}" data-act="setQHist" data-v="${x[0]}">${x[1]}</button>`).join("")}</span></div>`))}
+    ${inTab("house", section(T("For every device in the house"), T("The queue"), `<div class="set-row"><span><b>${T("Queue retention")}</b><em>${T("The queue keeps this many albums or songs after they've played; an album counts as one. Full history is always retained on the History page.")}</em></span><span class="seg">${[[10, "10"], [25, "25"], [50, "50"], [100, "100"], [0, T("All")]].map(x => `<button class="${(c.queue_history || 0) === x[0] ? "on" : ""}" data-act="setQHist" data-v="${x[0]}">${x[1]}</button>`).join("")}</span></div>`))}
     ${inTab("discover", section(T("For every device in the house"), T("Discover"), discList(c)))}
     ${!isMA() ? inTab("autoplay", apSettings(c)) : ""}
     ${inTab("squatchblock", `<div id="set-bans"></div>`)}
@@ -6234,9 +6234,8 @@ function qDrawInto(el, st) {
   // everything played stays above what's playing, as in Material: scroll back as far as it goes, tap a song to play it
   // again and on from there (a tester walked out and missed three songs, 2026-12-21; three was his example, not a limit)
   // folded or not as this device last left it (open to begin with)
-  // what played, counted as people would: an album one, a song on its own one ("2 albums, 3 songs")
-  const histOpen = device.get("qhist", true), pAlbs = played.filter(b => b.n > 1).length, pSongs = played.filter(b => b.n === 1).length;
-  const playedWords = [pAlbs ? nn(pAlbs, "album") : "", pSongs ? nn(pSongs, "song") : ""].filter(Boolean).join(", ");
+  // what played, counted in songs (the album-as-one rule is Queue retention's alone, said in Settings: Chad, 2026-12-21)
+  const histOpen = device.get("qhist", true), playedWords = nn(played.reduce((n, b) => n + b.n, 0), "song");
   const playedHTML = played.length && !q ? `<div class="qm-played"><button class="qm-sec qm-hist" data-act="qHistToggle" aria-expanded="${histOpen}">${icon(histOpen ? "down" : "chev")} ${T("Played")} <span>${playedWords}</span></button>${histOpen ? played.map(b => qBlock(b, st, tm, open(b))).join("") : ""}</div>` : "";
   const here = played.length && !q && now.length ? `<div class="qm-here"><span>${icon("play")} ${T("You are here")}</span></div>` : "";
   const shownUndo = A.qUndoAll ? st.undo : st.undo.slice(0, 3);
