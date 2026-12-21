@@ -1325,8 +1325,6 @@
  "Sort the albums": "De albums sorteren",
  "Sort the albums…": "De albums sorteren…",
  "Swap": "Ruilen",
- "Swap to my copy": "Ruilen voor mijn kopie",
- "Swap to the better copy": "Ruilen voor de betere kopie",
  "Swapped to the better copy": "Geruild voor de betere kopie",
  "Swapped with another room": "Geruild met een andere kamer",
  "Swapped with the other room": "Geruild met de andere kamer",
@@ -1405,5 +1403,8 @@
  "Rated {n} of 5": "Gewaardeerd: {n} van 5",
  "Rating cleared": "Waardering gewist",
  "{n} of {total}": "{n} van {total}",
- "{done} of {all} min": "{done} van {all} min"
+ "{done} of {all} min": "{done} van {all} min",
+ "Swap to {quality}": "Wissel naar {quality}",
+ "CD quality": "cd-kwaliteit",
+ "the better copy": "de betere kopie"
 }

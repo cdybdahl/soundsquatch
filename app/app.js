@@ -6174,7 +6174,7 @@ function qBlock(b, st, tm, open) {
   const grip = b.state === "next" ? `<span class="qb-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : A.qSelect ? "" : `<span class="qb-grip ph"></span>`;
   return `<div class="qb ${b.state} ${b.keep ? "kept" : ""} ${open ? "open" : ""}" data-b="${esc(bid)}" data-start="${b.start}" data-end="${b.end}">
     <div class="qb-h">${ck}${grip}<button class="qb-t" data-act="qbToggle" data-v="${esc(bid)}"><span class="qb-sleeve">${art ? `<img class="qb-art" loading="lazy" src="${esc(art)}" alt="">` : `<span class="qb-art noimg"></span>`}</span><span class="qb-w"><b><span class="qb-kind">${icon("disc")}</span>${esc(b.album || b.rows[0].title || "")}</b><em>${sub}</em></span></button>
-      ${b.better ? `<span class="qb-better">${T("Better copy")}</span>` : ""}${b.keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}${when && b.state === "next" ? `<span class="qs-t">${qWhen(tm, when)}</span>` : ""}
+      ${b.better && up.length ? `<button class="qb-better" data-act="qbSwap" data-v="${esc(bid)}">${swapWords(b.better)}${b.better.source && b.better.source !== "local" ? ` <em>${esc(SVC_NAME(b.better.source))}</em>` : ""}</button>` : ""}${b.keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}${when && b.state === "next" ? `<span class="qs-t">${qWhen(tm, when)}</span>` : ""}
       <button class="nx-x" data-act="qbMore" data-v="${esc(bid)}" aria-label="${T("More")}">${icon("more")}</button><button class="nx-x qb-chev" data-act="qbToggle" data-v="${esc(bid)}" aria-label="${T("Show the songs")}">${icon("down")}</button></div>
     <div class="qb-songs" ${open || q ? "" : "hidden"}>${open || q ? rows.map(r => qRow(r, b, tm, st)).join("") : ""}</div></div>`;
 }
@@ -6195,6 +6195,10 @@ function qSaid(what, r) {
     swap: () => n ? T("Swapped {what} to the better copy", { what: nn(n, "song") }) : T("Nothing to swap"), to_album: () => T("{album}, the whole album", { album: qNames(r, T("The album")) }), loose: () => r.on ? T("Split into songs: each keeps its place") : T("Together again as the album"), to_playlist: () => T("Added {what} to the playlist", { what: nn(n, "song") }),
     copy_to: () => T("Sent to the other room"), swap_with: () => T("Swapped with the other room"), undo: () => T("Put back") }[what] || (() => ""))();
 }
+// what a queued album's better copy in the library is, as its button says it: "Swap to CD quality", "Swap to 24/96",
+// "Swap to FLAC 1411" (Chad, 2026-12-21: the badge "Better copy" said nothing of what or how)
+const swapWords = better => T("Swap to {quality}", { quality: better.words === "CD" ? T("CD quality") : esc(better.words || T("the better copy")) });
+const SVC_NAME = k => ({ qobuz: "Qobuz", tidal: "TIDAL" })[k] || k;
 // the queue, wherever it's mounted: the queue page and Now Playing's Up next are one interface, drawn by one function
 // Now playing, a tap away whenever the song playing is out of sight (scrolled into the history, or far down the queue)
 function qJumpWatch(el, box) {
@@ -6313,6 +6317,7 @@ Object.assign(ACT, {
   qbToggle: v => { if (A.qOpen.has(v)) A.qOpen.delete(v); else A.qOpen.add(v); qBodyDraw(); },
   qUndoMore: () => { A.qUndoAll = !A.qUndoAll; qBodyDraw(); },
   qUndo: v => qDo("undo", { id: v }),
+  qbSwap: v => { const b = qBlockOf(v); if (b) qDo("swap", { indexes: qUp(b) }); }, // the album's songs to come, for the better copy's, in place
   qHistToggle: () => { device.set("qhist", !device.get("qhist", true)); qBodyDraw(); },
   qJump: (v, t) => { const qm = t.closest(".qm"), n = qm && ($(".qs.now", qm) || $(".qb.now", qm)); if (n) n.scrollIntoView({ block: "center", behavior: "smooth" }); },
   qSelAct: v => {
@@ -6329,7 +6334,7 @@ Object.assign(ACT, {
     const one = b.n === 1 ? b.rows[0] : null; // a song on its own: its menu is the song's, by its own title
     openSheet(`<div data-qb="${esc(v)}" data-queue="${b.start}"><div class="kicker">${T("In the queue")}</div><h3>${esc(one ? one.title || "" : b.album || b.rows[0].title || "")}</h3><div class="dim">${one ? [esc(one.artist || who), esc(b.album || ""), mmss(one.duration)].filter(Boolean).join(" &middot; ") : `${esc(who)} &middot; ${nn(b.n, "song")} &middot; ${qSpan(b.dur)}`}</div>${one ? trRow(one.id, one.rating) : ""}<div class="acts col">
       ${ix.length && b.state === "next" && b.start > st.cur + 1 ? qRowBtn("qbDo", "next", "next_up", T("Spin next")) : ""}${ix.length && b.state === "next" ? qRowBtn("qbDo", "end", "move", T("End of the queue")) : ""}
-      ${ix.length ? qRowBtn("qbDo", b.keep ? "unkeep" : "keep", "pin", b.keep ? T("Let it go") : T("Keep it")) : ""}${b.better && ix.length ? qRowBtn("qbDo", "swap", "up", b.better.source === "local" ? T("Swap to my copy") : T("Swap to the better copy")) : ""}
+      ${ix.length ? qRowBtn("qbDo", b.keep ? "unkeep" : "keep", "pin", b.keep ? T("Let it go") : T("Keep it")) : ""}${b.better && ix.length ? qRowBtn("qbDo", "swap", "up", swapWords(b.better)) : ""}
       ${one && +one.album_id > 0 && !b.loose ? qRowBtn("qbDo", "album", "disc", T("Replace with the album")) : ""}${b.loose ? qRowBtn("qbDo", "join", "disc", T("Back into its album")) : ""}${b.n > 1 ? qRowBtn("qbDo", "split", "list", T("Split into songs")) : ""}${qRowBtn("qbDo", "playlist", "plus", T("Add to a playlist"))}${b.lib ? `<a class="btn ghost" href="${albumHref(b.lib)}" data-act="closeSheet">${icon("disc")} ${T("The album's page")}</a>` : ""}
       ${one ? songMenuRows(one.artist || who, one.title || "", b.album || "") : ""}
       ${same > ix.length ? qRowBtn("qbDo", "artist", "close", T("Everything by {name} (not Squatchblocked)", { name: esc(who) })) : ""}
