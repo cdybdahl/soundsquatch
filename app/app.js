@@ -6164,15 +6164,19 @@ function qSingle(b, st, tm) {
 function qBlock(b, st, tm, open) {
   if (b.n === 1) return qSingle(b, st, tm);
   const bid = qBid(b), q = (A.qFind || "").trim().toLowerCase(), first = b.rows.find(r => qIdx(r) > st.cur), when = first ? tm.map[qIdx(first)] : 0;
-  let rows = q ? b.rows.filter(r => qMatch(r, b, q)) : b.rows; if (!open && b.state === "now" && !q) rows = rows.filter(r => qIdx(r) <= st.cur); // closed, the album playing still shows what of it has played and the song playing
+  const rows = q ? b.rows.filter(r => qMatch(r, b, q)) : b.rows; // folded is folded, the album playing too: all of it (Chad, 2026-12-21)
+  // the album playing, folded: which song, where in the album, how far through ("Washer · 4 of 6 · 21 of 40 min")
+  const nowAt = b.state === "now" && !open && !q ? b.rows.findIndex(r => qIdx(r) === st.cur) : -1;
+  const sub = nowAt >= 0 ? [esc(b.rows[nowAt].title || ""), T("{n} of {total}", { n: nowAt + 1, total: b.n }), T("{done} of {all} min", { done: Math.floor((b.rows.slice(0, nowAt).reduce((t2, r) => t2 + (+r.duration || 0), 0) + (+st.time || 0)) / 60), all: Math.round(b.dur / 60) })].join(" &middot; ")
+    : [esc(b.artist), nn(b.n, "song"), qSpan(b.dur)].join(" &middot; ");
   const art = trackArt(b.art, 120), up = b.rows.filter(r => qIdx(r) > st.cur);
   const ck = A.qSelect && up.length ? `<button class="qs-ck ${up.every(r => A.qSel.has(qIdx(r))) ? "on" : ""}" data-act="qPickBlock" data-v="${esc(bid)}" aria-label="${T("Select the album")}">${icon("check")}</button>` : "";
   const grip = b.state === "next" ? `<span class="qb-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : A.qSelect ? "" : `<span class="qb-grip ph"></span>`;
   return `<div class="qb ${b.state} ${b.keep ? "kept" : ""} ${open ? "open" : ""}" data-b="${esc(bid)}" data-start="${b.start}" data-end="${b.end}">
-    <div class="qb-h">${ck}${grip}<button class="qb-t" data-act="qbToggle" data-v="${esc(bid)}"><span class="qb-sleeve">${art ? `<img class="qb-art" loading="lazy" src="${esc(art)}" alt="">` : `<span class="qb-art noimg"></span>`}</span><span class="qb-w"><b><span class="qb-kind">${icon("disc")}</span>${esc(b.album || b.rows[0].title || "")}</b><em>${[esc(b.artist), nn(b.n, "song"), qSpan(b.dur)].join(" &middot; ")}</em></span></button>
+    <div class="qb-h">${ck}${grip}<button class="qb-t" data-act="qbToggle" data-v="${esc(bid)}"><span class="qb-sleeve">${art ? `<img class="qb-art" loading="lazy" src="${esc(art)}" alt="">` : `<span class="qb-art noimg"></span>`}</span><span class="qb-w"><b><span class="qb-kind">${icon("disc")}</span>${esc(b.album || b.rows[0].title || "")}</b><em>${sub}</em></span></button>
       ${b.better ? `<span class="qb-better">${T("Better copy")}</span>` : ""}${b.keep ? `<span class="qs-keep" title="${T("Kept")}">${icon("pin")}</span>` : ""}${when && b.state === "next" ? `<span class="qs-t">${qWhen(tm, when)}</span>` : ""}
       <button class="nx-x" data-act="qbMore" data-v="${esc(bid)}" aria-label="${T("More")}">${icon("more")}</button><button class="nx-x qb-chev" data-act="qbToggle" data-v="${esc(bid)}" aria-label="${T("Show the songs")}">${icon("down")}</button></div>
-    <div class="qb-songs" ${open || b.state === "now" ? "" : "hidden"}>${rows.map(r => qRow(r, b, tm, st)).join("")}</div></div>`;
+    <div class="qb-songs" ${open || q ? "" : "hidden"}>${open || q ? rows.map(r => qRow(r, b, tm, st)).join("") : ""}</div></div>`;
 }
 // what a change touched, by name: "XO", "Spangle and 2 more" (falling back on a count where it kept no names)
 const qNames = (r, w) => { const n = r.names || []; return !n.length ? w : n.length === 1 ? `“${n[0]}”` : T("“{first}” and {n} more", { first: n[0], n: n.length - 1 }); };
