@@ -116,6 +116,13 @@ class ToAlbum(unittest.TestCase):
         qm.do(ctx_for(lyr), {"player": ME, "what": "to_album", "index": 2})
         self.assertEqual(lyr.urls(ME), ["f/c1", "f/a1", "f/a2", "f/a3", "f/b1"])
 
+    def test_a_streamed_song_playing_takes_its_place_in_the_librarys_album(self):
+        lyr = Lyrion()
+        lyr.load(ME, ["f/c1", "s/x2", "f/b1"], cur=1)  # the service's "Middle" playing; the library has First
+        qm.do(ctx_for(lyr), {"player": ME, "what": "to_album", "index": 1, "album_id": 1})
+        self.assertEqual(lyr.urls(ME), ["f/c1", "f/a1", "s/x2", "f/a3", "f/b1"])
+        self.assertEqual(lyr.q[ME][lyr.cur[ME]], "s/x2")
+
     def test_a_song_of_no_album_says_so(self):
         lyr = Lyrion()
         lyr.load(ME, ["f/c1", "f/e1"], cur=0)

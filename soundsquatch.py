@@ -4154,7 +4154,7 @@ def best_tracks(artist, n, rng, not_from=(), full=False):
     found = []
     for a in studio:
         for t in album_tracks(a[0]):
-            if not (100 <= t["duration"] <= 900) or ASIDE.search(t["title"]) or banned(t, bans):
+            if not (100 <= t["duration"] <= 900) or ASIDE.search(t["title"]) or banned(dict(t, album=t.get("album") or a[1], albumartist=a[2]), bans):
                 continue
             h, r = marks.get(copies(t.get("artist") or a[2], a[1]) + "|" + track_word(t["title"]), (0, 0))
             album = album_word(a)
@@ -7133,14 +7133,15 @@ def ban(req):
         return {"ok": True, "bans": bans()}
     if not artist and lms_qobuz.PLAYER.match(player):  # what the room is playing (the wall's and the panels' buttons)
         cur = (rpc(player, "status", "-", "1", "tags:at").get("playlist_loop") or [{}])[0]
-        artist, title = (split_artists(cur.get("artist") or "") or [""])[0] if kind == "artist" else (cur.get("artist") or ""), cur.get("title") or ""
-    if kind not in ("artist", "track") or not artist or (kind == "track" and not title):
+        cur = (rpc(player, "status", "-", "1", "tags:atl").get("playlist_loop") or [{}])[0]
+        artist, title = (split_artists(cur.get("artist") or "") or [""])[0] if kind == "artist" else (cur.get("artist") or ""), (cur.get("album") if kind == "album" else cur.get("title")) or ""
+    if kind not in ("artist", "track", "album") or not artist or (kind in ("track", "album") and not title):
         return {"error": "nothing to ban"}
     k = ban_key(kind, artist, title)
     with db_lock, db() as c:
         c.execute("insert or replace into bans values (?,?,?,?)", (kind, k, artist if kind == "artist" else f"{title} — {artist}", time.time()))
     if lms_qobuz.PLAYER.match(player):
-        cur = (rpc(player, "status", "-", "1", "tags:at").get("playlist_loop") or [{}])[0]
+        cur = (rpc(player, "status", "-", "1", "tags:atl").get("playlist_loop") or [{}])[0]
         if banned(cur, {(kind, k)}):
             skip_ahead(player)  # banned while it plays: skipped, whoever put it on
         threading.Thread(target=sweep_room, args=(player,), daemon=True).start()
@@ -7215,8 +7216,11 @@ def skip_ahead(player):
 
 
 def banned(t, keys):
-    a, ti = t.get("artist") or "", t.get("title") or ""
-    return ("artist", ban_key("artist", a)) in keys or any(("artist", ban_key("artist", x)) in keys for x in split_artists(a)) or ("track", ban_key("track", a, ti)) in keys
+    a, ti, alb = t.get("artist") or "", t.get("title") or "", t.get("album") or ""
+    if ("artist", ban_key("artist", a)) in keys or any(("artist", ban_key("artist", x)) in keys for x in split_artists(a)) or ("track", ban_key("track", a, ti)) in keys:
+        return True
+    # a whole album never played (Chad, 2026-12-21: albums first-class), by its album artist or the song's
+    return bool(alb) and any(("album", ban_key("album", x, alb)) in keys for x in {t.get("albumartist") or "", a, *split_artists(a)} if x)
 
 
 # what the radio put in each room's queue (and the tracks a station started it with): the only music a sweep may take out.
@@ -7935,7 +7939,8 @@ def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=(), now=None, s
         if banned(s, bans):
             return 0
         w = leans.get(("track", ban_key("track", s["artist"], s.get("title") or "")))
-        return 1.0 if w is None else lean_of(w)
+        wa = leans.get(("album", ban_key("album", s["artist"], s.get("album") or ""))) if s.get("album") else None
+        return (1.0 if w is None else lean_of(w)) * (1.0 if wa is None else lean_of(wa))
     picks = autoplay.pick(ranked, n, o, rules, lambda a: best_tracks(a, 8, rng, full=True), lambda a: ap_service_songs(a, player), weight, rng)
     return ranked, picks
 
@@ -8288,11 +8293,11 @@ def lean(req):
     """Less often, more often, or as before: an artist, or one song. Autoplay's chance of it; never a ban."""
     kind, way = req.get("kind"), req.get("way")
     artist, title = (req.get("artist") or "").strip()[:200], (req.get("title") or "").strip()[:300]
-    if way == "none" and kind in ("artist", "track") and isinstance(req.get("key"), str):  # undone from the list, by its key
+    if way == "none" and kind in ("artist", "track", "album") and isinstance(req.get("key"), str):  # undone from the list, by its key
         with db_lock, db() as c:
             c.execute("delete from leans where kind = ? and k = ?", (kind, req["key"]))
         return {"ok": True, "leans": leans_list()}
-    if kind not in ("artist", "track") or not artist or (kind == "track" and not title) or way not in ("less", "more", "none"):
+    if kind not in ("artist", "track", "album") or not artist or (kind in ("track", "album") and not title) or way not in ("less", "more", "none"):
         return {"error": "what, and which way?"}
     k = ban_key(kind, artist, title)
     with db_lock, db() as c:

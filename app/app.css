@@ -2368,3 +2368,12 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .sheet-room .ic { width: 14px; height: 14px; flex: none; }
 .sheet-room.fixed { color: var(--dim); border-color: transparent; }
 .sheet-rooms { display: flex; flex-wrap: wrap; gap: 8px; margin: 34px 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+/* History's album rows: Spin it and the queue's button beside its songs' opener */
+.hgrp .halb { padding-right: 132px; }
+.hgrp .hist-alb { position: absolute; top: 15px; width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 18px; right: 88px; }
+.hgrp .hist-alb[data-act$="ddTo"] { right: 46px; }
+.hgrp .hist-alb .ic { width: 16px; height: 16px; }
+/* the discography's queue button beside its Spin (albums first-class, 2026-12-21) */
+.mag-guide li a { padding-right: 88px; }
+.mag-spin.mag-add { right: 42px; }
+.mag-spin.mag-add .ic { margin-left: 0; }

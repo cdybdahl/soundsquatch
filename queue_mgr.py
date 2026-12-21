@@ -469,7 +469,7 @@ def run(ctx, player, what, req):
     if what == "to_album":  # a song swapped for its whole album, where it stands; a song playing plays on inside it
         i = num(req.get("index"), -1)
         t = by_i.get(i)
-        aid = num(t.get("album_id")) if t else 0
+        aid = (num(t.get("album_id")) or num(req.get("album_id"))) if t else 0  # a streamed song: the library's copy of its album, when the app names it
         if not aid:
             return {"error": "not an album in the library"}
         b = next(x for x in blocks if x["start"] <= i <= x["end"])  # the run of its album it stands in, filled out whole
@@ -479,8 +479,10 @@ def run(ctx, player, what, req):
         if len(urls) < 2:
             return {"error": "it's the album's only song"}
         play_url = by_i[cur].get("url") if s0 <= cur <= e0 and cur in by_i else None
-        if play_url and play_url not in urls:
-            urls = [play_url] + urls  # another copy playing: it stays, the album after it
+        if play_url and play_url not in urls:  # another copy playing (a streamed one): it stands in its own place in the album
+            want = match.title_word(match.bare(by_i[cur].get("title") or ""))
+            at = next((n for n, x in enumerate(songs) if x.get("url") and match.title_word(match.bare(x.get("title") or "")) == want), None)
+            urls = [play_url if n == at else u for n, u in enumerate(urls)] if at is not None else [play_url] + urls
         sid = snap("to_album", e0 - s0 + 1, 1, list(range(s0, e0 + 1)))
         delete_all(ctx, player, [x for x in range(s0, e0 + 1) if x != cur or not play_url])
         adds = [u for u in urls if u != play_url]
