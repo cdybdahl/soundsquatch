@@ -2343,3 +2343,7 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 @keyframes sq-step { 0% { opacity: 0; } 7% { opacity: .85; } 62% { opacity: .85; } 80%, 100% { opacity: 0; } }
 @media (max-width: 560px) { .sq-trail { transform: scale(.78); } } /* six prints across a phone */
 @media (prefers-reduced-motion: reduce) { .sq-step { animation: none; opacity: .6; } }
+/* Now Playing with nothing on: the squatch where the cover goes, the room and the radio, Up next below */
+.np-art-empty { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; background: linear-gradient(135deg, var(--bg3), var(--bg2)); color: var(--faint); }
+.np-art-empty .ic { width: 38%; height: 38%; }
+.np-silent-note { margin: 6px 0 0; font: italic 20px var(--serif); color: var(--dim); }

@@ -5528,7 +5528,7 @@ function paintPlayer() {
     bar.innerHTML = t ? `<div class="bar-prog"><i></i></div><div class="bar-left"><button class="bar-art" data-act="openNp">${trackArt(t, 150) ? `<img src="${esc(trackArt(t, 150))}" alt="">` : ""}</button>
       <button class="bar-what" data-act="openNp"><b>${esc(t.title)}</b><em>${esc(t.artist || "")}${t.album ? " &middot; " + esc(t.album) : ""}</em></button><span class="bar-q" data-act="signalPath">${quality(t)}</span></div>
       <div class="bar-ctl"><button data-act="prev" aria-label="${T("Previous")}">${icon("prev")}</button><button class="pp" data-act="toggle" aria-label="${T("Spin or pause")}"></button><button data-act="next" aria-label="${T("Next")}">${icon("next")}</button></div>${right}`
-      : `<div class="bar-left"><div class="bar-what idle"><b>${T("Nothing playing")}</b><em>${A.room ? "in " + esc(roomName(A.room)) : T("the squatch can't find a speaker")}</em></div></div><div class="bar-ctl"></div>${right}`;
+      : `<div class="bar-left"><button class="bar-what idle" data-act="openNp"><b>${T("Nothing playing")}</b><em>${A.room ? "in " + esc(roomName(A.room)) : T("the squatch can't find a speaker")}</em></button></div><div class="bar-ctl"></div>${right}`; // Now Playing opens from here too: the room, the radio, Earlier queues to put back
     const vol = $(".vol", bar); if (vol) bindVolume(vol);
     const img = $(".bar-art img", bar); if (img) tint(img, document.body);
     if (!$("#np").hidden) drawNp(); // (draws the side too: up next, or the new song's words)
@@ -5954,7 +5954,17 @@ function closeNp() { const np = $("#np"); np.classList.remove("on"); setTimeout(
 function drawNp() {
   if (ttLeads()) return drawTtNp();
   const t = curTrack(), np = $("#np");
-  if (!t) { np.innerHTML = `<button class="np-close" data-act="closeNp">${icon("down")}</button><div class="empty-state"><h1>${T("Silence")}</h1><p>Even the squatch is holding his breath. Nothing is playing in ${esc(roomName(A.room))}.</p></div>`; return; }
+  if (!t) { // nothing on: still the room, what happens when a queue runs out, and Up next (Earlier queues, to put one back)
+    np.innerHTML = `<button class="np-close" data-act="closeNp" aria-label="${T("Close")}">${icon("down")}</button>
+      <div class="np-main np-silent"><div class="np-left"><div class="np-art np-art-empty">${icon("squatch")}</div></div>
+      <div class="np-right"><div class="np-info"><div class="kicker">${T("Nothing playing in {room}", { room: `<span class="room-label">${esc(groupLabel())}</span>` })}</div><h1>${T("Silence")}</h1>
+        <p class="np-silent-note">${T("Even the squatch is holding his breath.")}</p>
+        <div class="np-extra">${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioSheet">${icon("radio")} <span class="radio-name">${esc(radioName(A.room))}</span></button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button></div></div>
+      <div class="np-tabs"><button data-act="npTab" data-v="next">${T("Up next")}</button><button class="np-save" hidden></button></div>
+      <div class="np-next"></div></div></div>`;
+    A.npTab = "next"; drawNpSide(); readRadio(A.room).then(paintRadio).catch(() => {});
+    return;
+  }
   const art = trackArt(t, 800), artist = splitArtist(t.artist || ""), libAlbum = A.albums.find(a => norm(a[1]) === norm(t.album) && norm(a[2]) === norm(t.artist));
   // the album's title always leads to it: the copy on the shelves (by the song's own album, or by title and the album's
   // artist where that isn't the song's: a guest, a compilation), or else its page on the streaming service
