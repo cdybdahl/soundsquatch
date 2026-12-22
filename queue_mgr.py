@@ -31,8 +31,9 @@ class Ctx:
     """What the server lends: rpc(player, *cmd), kv_get(k, default), kv_set(k, v), albums() (the library's, best copy a
     title, each with its other versions), radio(player) (urls the radio added), why() ({url: its reason}), playlist_add(req)."""
 
-    def __init__(self, rpc, kv_get, kv_set, albums=lambda: [], radio=lambda p: set(), why=lambda: {}, playlist_add=None):
+    def __init__(self, rpc, kv_get, kv_set, albums=lambda: [], radio=lambda p: set(), why=lambda: {}, playlist_add=None, away=None):
         self.rpc, self.kv_get, self.kv_set, self.albums, self.radio, self.why, self.playlist_add = rpc, kv_get, kv_set, albums, radio, why, playlist_add
+        self.away = away  # away(song, player): a streamed song's album, its songs in order ([{title, url}]), or []
 
 
 # ───────────────────────── reading ─────────────────────────
@@ -483,11 +484,14 @@ def run(ctx, player, what, req):
         i = num(req.get("index"), -1)
         t = by_i.get(i)
         aid = (num(t.get("album_id")) or num(req.get("album_id"))) if t else 0  # a streamed song: the library's copy of its album, when the app names it
-        if not aid:
-            return {"error": "not an album in the library"}
+        if aid:
+            songs = sorted(ctx.rpc("", "titles", "0", "500", "album_id:%d" % aid, "tags:uti").get("titles_loop") or [], key=track_order)
+        elif t and t.get("album") and ctx.away:  # a streamed song: its album from the service
+            songs = ctx.away(t, player) or []
+        else:
+            return {"error": "no album for this song"}
         b = next(x for x in blocks if x["start"] <= i <= x["end"])  # the run of its album it stands in, filled out whole
         s0, e0 = b["start"], b["end"]
-        songs = sorted(ctx.rpc("", "titles", "0", "500", "album_id:%d" % aid, "tags:uti").get("titles_loop") or [], key=track_order)
         urls = [x.get("url") for x in songs if x.get("url")]
         if len(urls) < 2:
             return {"error": "it's the album's only song"}

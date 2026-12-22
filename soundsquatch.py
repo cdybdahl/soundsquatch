@@ -8473,7 +8473,17 @@ def queue_ctx():
     with lib_lock:
         albums = list(library["albums"])
     return queue_mgr.Ctx(rpc, kv_get, kv_set, albums=lambda: albums, radio=lambda p: set(radio_added.get(p) or ()),
-                         why=lambda: kv_get("autoplay_why", {}) or {}, playlist_add=playlist_add)
+                         why=lambda: kv_get("autoplay_why", {}) or {}, playlist_add=playlist_add, away=queue_away)
+
+
+def queue_away(t, player):
+    """A streamed song's album, for the queue's Replace with the album: the library's copy if there is one, else the
+    service's release (its songs in order, [{title, url}])."""
+    artist = (split_artists(t.get("albumartist") or t.get("artist") or "") or [""])[0]
+    page = away_album(artist, t.get("album") or "", player, cover=t.get("artwork_url") or "")
+    if page.get("album_id"):
+        return sorted(rpc("", "titles", "0", "500", "album_id:%d" % int(page["album_id"]), "tags:uti").get("titles_loop") or [], key=queue_mgr.track_order)
+    return [{"title": x.get("title") or "", "url": x["url"]} for x in page.get("tracks") or [] if x.get("url")]
 
 
 def queue_do(req):

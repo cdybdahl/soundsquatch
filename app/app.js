@@ -3308,6 +3308,8 @@ function drawTrailCams(el) {
   }).catch(() => {});
 }
 const TRAILCAM_SETUP = "https://cdybdahl.github.io/soundsquatch/";  // the installer page: it needs HTTPS for the browser to reach the USB cable
+// a queued song with an album to fill out: the library's, or a streamed song's from the service (not a radio stream)
+const qHasAlbum = r => +r.album_id > 0 || (!!r.album && !/^https?:/.test(r.url || ""));
 // the phone's fourth tab, this device's choice (Stations unless chosen; Search if the one chosen isn't there): the rest are behind More
 const PHONE_TABS = ["stations", "search", "playlists", "history", "vinyl", "genres", "spoken", "radio"];
 function phoneTab() {
@@ -3761,7 +3763,7 @@ function addToSheet(ctx) {
   const rows = [
     song ? row("library", "plus", T("Your songs")) : c.kept ? row("", "check", T("In your library"), true) : streamed ? row("library", "plus", T("Your library")) : "",
     ctx.k !== "np" ? row("next", "next_up", T("Spin next")) + row("queue", "queue", T("End of the queue")) : "",
-    ctx.k === "np" && +ctx.lib > 0 && A.st && A.st.playlist_tracks ? row("wholeAlbum", "disc", T("Replace with the album")) : "", // the song playing, its whole album around it
+    ctx.k === "np" && (+ctx.lib > 0 || (streamed && ctx.album)) && A.st && A.st.playlist_tracks ? row("wholeAlbum", "disc", T("Replace with the album")) : "", // the song playing, its whole album around it
     ctx.k === "album" || (ctx.k === "np" && (+ctx.id > 0 || ctx.url)) || (ctx.k === "away" && awayUrls().length) ? row("playlist", "list", T("A playlist…")) : "",
     on("features", "stations") && c.artist ? row("station", "radio_plus", `${T("A station")} <span class="dim">(${esc(splitArtist(c.artist))})</span>`) : "",
     (ctx.k === "album" || (ctx.k === "away" && c.away && c.away.qid && SVC() === "Qobuz")) && A.cfg && A.cfg.have && A.cfg.have.listenlater ? row("later", "clock", "Listen Later") : "",
@@ -6427,7 +6429,7 @@ Object.assign(ACT, {
       ${one ? trRow(one.id, one.rating) : ""}
       ${qTopRow([ix.length && b.state === "next" && b.start > st.cur + 1 ? qTopBtn("qbDo", "next", "next_up", T("Spin next")) : "", ix.length && b.state === "next" ? qTopBtn("qbDo", "end", "move", T("End of the queue")) : "", ix.length && b.keep ? qTopBtn("qbDo", "unkeep", "pin", T("Unpin")) : ""])}
       <div class="acts col">${b.better && ix.length ? qRowBtn("qbDo", "swap", "up", swapWords(b.better)) : ""}
-      ${one && +one.album_id > 0 && !b.loose ? qRowBtn("qbDo", "album", "disc", T("Replace with the album")) : ""}${b.loose ? qRowBtn("qbDo", "join", "disc", T("Back into its album")) : ""}${b.n > 1 ? qRowBtn("qbDo", "split", "list", T("Split into songs")) : ""}${qRowBtn("qbDo", "playlist", "plus", T("Add to a playlist"))}
+      ${one && qHasAlbum(one) && !b.loose ? qRowBtn("qbDo", "album", "disc", T("Replace with the album")) : ""}${b.loose ? qRowBtn("qbDo", "join", "disc", T("Back into its album")) : ""}${b.n > 1 ? qRowBtn("qbDo", "split", "list", T("Split into songs")) : ""}${qRowBtn("qbDo", "playlist", "plus", T("Add to a playlist"))}
       ${qStation(one ? one.artist || who : who)}</div>
       ${tasteGrid(one ? one.artist || who : who, one ? one.title || "" : "", b.album || "")}
       <div class="acts col">${same > ix.length ? qRowBtn("qbDo", "artist", "close", T("Everything by {name} (not Squatchblocked)", { name: esc(who) })) : ""}
@@ -6452,7 +6454,7 @@ Object.assign(ACT, {
     const i = +v, got = qRowAt(i); if (!got) return; const r = got[0], cur = A.qSt.cur, up = i > cur;
     openSheet(`<div data-qs="${i}" data-queue="${i}"><div class="kicker">${T("In the queue")}</div>${qMenuHead(r.title, r.artist, r.album, r.album_id, [mmss(r.duration)])}${trRow(r.id, r.rating)}
       ${qTopRow([i < cur ? qTopBtn("qsDo", "from", "play", T("Spin from here")) : "", up && i > cur + 1 ? qTopBtn("qsDo", "next", "next_up", T("Spin next")) : "", up ? qTopBtn("qsDo", "end", "move", T("End of the queue")) : "", up && r._keep ? qTopBtn("qsDo", "unkeep", "pin", T("Unpin")) : ""])}
-      <div class="acts col">${+r.album_id > 0 ? qRowBtn("qsDo", "album", "disc", T("Replace with the album")) : ""}${qStation(r.artist)}</div>
+      <div class="acts col">${qHasAlbum(r) ? qRowBtn("qsDo", "album", "disc", T("Replace with the album")) : ""}${qStation(r.artist)}</div>
       ${tasteGrid(r.artist || "", r.title || "", r.album || "")}
       <div class="acts col">${qRowBtn("qsDo", "remove", "trash", T("Take it out of the queue"), "danger")}</div></div>`);
     tasteFill();

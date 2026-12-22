@@ -123,6 +123,16 @@ class ToAlbum(unittest.TestCase):
         self.assertEqual(lyr.urls(ME), ["f/c1", "f/a1", "s/x2", "f/a3", "f/b1"])
         self.assertEqual(lyr.q[ME][lyr.cur[ME]], "s/x2")
 
+    def test_a_streamed_song_becomes_its_streamed_album(self):  # Chad, 2026-12-22: streamed is treated like the library
+        lyr = Lyrion()
+        lyr.load(ME, ["f/c1", "s/x2", "f/b1"], cur=1)
+        ctx = ctx_for(lyr)
+        ctx.away = lambda t, p: [{"title": "Opener", "url": "s/x1"}, {"title": "Middle", "url": "s/x2"}]
+        r = qm.do(ctx, {"player": ME, "what": "to_album", "index": 1})
+        self.assertTrue(r.get("ok"), r)
+        self.assertEqual(lyr.urls(ME), ["f/c1", "s/x1", "s/x2", "f/b1"])
+        self.assertEqual(lyr.q[ME][lyr.cur[ME]], "s/x2")
+
     def test_a_song_of_no_album_says_so(self):
         lyr = Lyrion()
         lyr.load(ME, ["f/c1", "f/e1"], cur=0)
