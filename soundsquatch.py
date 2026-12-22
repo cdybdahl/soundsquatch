@@ -10336,39 +10336,170 @@ def screen_text(s):
     return re.sub(r"\s+", " ", "".join(out)).strip()
 
 
-def screen(rooms):
+TRAILCAMS = "trailcams"  # kv: a Trail Cam (by its MAC) → {name, room, then: [rooms], pick: a room chosen on the screen, seen}
+CAM_ID = re.compile(r"^[0-9a-f]{12}$")
+CAM_SEEN = {}  # a Trail Cam → when it last asked, and when that was last kept (kv written a few minutes apart, not every 2 s)
+
+
+def cams():
+    return kv_get(TRAILCAMS, {}) or {}
+
+
+def cam_seen(cam, name):
+    now = time.time()
+    CAM_SEEN[cam] = now
+    all_ = cams()
+    c = all_.get(cam)
+    if c is None or now - c.get("seen", 0) > 300 or (name and c.get("name") != name):
+        all_.setdefault(cam, {}).update(seen=int(now), **({"name": name[:60]} if name else {}))
+        kv_set(TRAILCAMS, all_)
+
+
+def room_label(pid, fallback=""):
+    return settings["house"]["rooms"].get(pid, {}).get("name") or fallback or pid
+
+
+def cam_rooms(cam, rooms):
+    """A screen's rooms in order: a room chosen on the screen alone; else its room and the ones after it (Settings,
+    Trail Cams); else the rooms its own firmware names (the house's screens before Settings had them). follow: none
+    chosen on the screen. fill: after its own rooms, any other room playing (its room set, no rooms after it)."""
+    c = cams().get(cam) or {} if cam else {}
+    if c.get("pick"):
+        return [c["pick"]], False, False
+    if c.get("room"):
+        then = [p for p in c.get("then") or [] if p != c["room"]]
+        return [c["room"]] + then, True, not then
+    given = [p for p in (rooms or "").split(",") if lms_qobuz.PLAYER.match(p)][:8]
+    return given, True, not given
+
+
+def next_line(loop):
+    """What comes after the song playing, as a screen says it: the next album when the album playing goes on (its own
+    songs aren't news), the next song when what's next is a song on its own. loop: the queue from the song playing."""
+    if len(loop) < 2:
+        return ""
+    cur, rest = loop[0], loop[1:]
+    rest = [t for t in rest if (t.get("album") or "") != (cur.get("album") or "") or not t.get("album")] if cur.get("album") else rest
+    if not rest:
+        return ""
+    a, b = rest[0], rest[1] if len(rest) > 1 else {}
+    if a.get("album") and b.get("album") == a.get("album"):  # an album: two of its songs in a row
+        return "Next: " + screen_text(a["album"]) + " · " + screen_text((split_artists(a.get("albumartist") or a.get("artist") or "") or [""])[0])
+    return "Next: " + screen_text(a.get("title") or "") + " · " + screen_text((split_artists(a.get("artist") or "") or [""])[0])
+
+
+def screen(rooms, cam="", name=""):
     """What a room's screen shows: the first of its rooms (its own first, then the nearest) that's playing, or paused
-    for less than SCREEN_PAUSE_HOLD; {"on": False} when none is. Flat, for a screen that parses it in a few lines."""
-    rooms = [p for p in rooms.split(",") if lms_qobuz.PLAYER.match(p)][:8]
-    for i, pid in enumerate(rooms):
+    for less than SCREEN_PAUSE_HOLD; {"on": False} when none is, with what it can start in its room. Flat, for a screen
+    that parses it in a few lines. cam: a Trail Cam's id, whose rooms Settings (or its own choice on the screen) gives."""
+    if cam and CAM_ID.match(cam):
+        cam_seen(cam, name)
+    else:
+        cam = ""
+    order, follow, fill = cam_rooms(cam, rooms)
+    if fill:  # its own rooms first, then whichever other room's song began most recently
         try:
-            st = rpc(pid, "status", "-", 1, "tags:aAlcKNdj", timeout=4)
+            others = [p["playerid"] for p in rpc("", "players", "0", "50").get("players_loop") or [] if p.get("connected") and p.get("isplaying") and p["playerid"] not in order]
+            order = order + others
         except Exception:
-            continue
+            pass
+    def live(pid):  # (status, whether it may show): playing, or paused only a little while
+        try:
+            st = rpc(pid, "status", "-", "40", "tags:aAlcKNdju", timeout=4)
+        except Exception:
+            return None, False
         if st.get("mode") == "pause":
             paused = time.time() - PAUSED_SINCE.setdefault(pid, time.time())
         else:
             PAUSED_SINCE.pop(pid, None)
-        if st.get("mode") != "play" and not (st.get("mode") == "pause" and paused < SCREEN_PAUSE_HOLD):
+        return st, st.get("mode") == "play" or (st.get("mode") == "pause" and paused < SCREEN_PAUSE_HOLD)
+    best = None
+    for i, pid in enumerate(order[:12]):
+        if fill and i > 0:  # past its own room, with none after it: of the others, the one whose song began last
+            got = [(float(st.get("time") or 0), j, q, st) for j, q in enumerate(order[1:12], 1) for st, ok in [live(q)] if ok]
+            if got:
+                _, j, q, st = min(got, key=lambda x: x[0])
+                best = (j, q, st)
+            break
+        st, ok = live(pid)
+        if ok:
+            best = (i, pid, st)
+            break
+    if not best:
+        home = order[0] if order else ""
+        out = {"on": False, "follow": follow}
+        if home:
+            out.update(player=home, room=screen_text(room_label(home)))
+            try:
+                out["resume"] = bool(queue_mgr.undo_list(queue_ctx(), home))
+            except Exception:
+                out["resume"] = False
+            if settings["features"].get("stations", True):
+                out["stations"] = [{"k": st_["key"], "n": screen_text(st_["name"])[:24]} for st_ in station_rows() if st_["seeds"] and not st_.get("dig")][:6]
+        return out
+    i, pid, st = best
+    loop = sorted(st.get("playlist_loop") or [], key=lambda t: int(t.get("playlist index") or 0))
+    t = loop[0] if loop else (st.get("remoteMeta") or {})
+    title, artist, album, art = t.get("title") or t.get("remote_title") or "", t.get("artist") or "", t.get("album") or "", ""
+    if "/turntable." in (t.get("url") or "") or title == "The turntable":  # the record on the turntable, as the app shows it
+        tt = turntable_state()
+        r, song = tt.get("record") or {}, tt.get("song") or {}
+        title, artist, album, art = song.get("title") or (r.get("title") and "On the turntable") or "The turntable", r.get("artist") or song.get("artist") or "", r.get("title") or "", r.get("image") or ""
+    elif str(t.get("coverid") or "-")[0] != "-":
+        art = str(t["coverid"])
+    elif t.get("artwork_url"):
+        art = t["artwork_url"]
+    k = hashlib.sha1(art.encode()).hexdigest()[:12] if art else ""
+    if k:
+        SCREEN_ART[k] = art
+    room = settings["house"]["rooms"].get(pid, {})
+    tid = int(t.get("id") or 0) if str(t.get("url") or "").startswith("file:") else 0
+    mix = (ap_room_mode(pid) if ap_rooms().get(pid) else "off") if ap_enabled() and not backend_ma.ON else ""
+    return {"on": True, "player": pid, "room": screen_text(room.get("name") or st.get("player_name") or ""), "here": i == 0, "playing": st.get("mode") == "play",
+            "title": screen_text(title), "artist": screen_text(artist), "album": screen_text(album), "art": f"/api/screen/art?k={k}" if k else "",
+            "pos": int(float(st.get("time") or 0)), "dur": int(float(t.get("duration") or 0)), "vol": int(st.get("mixer volume") or 0), "fixed": bool(room.get("fixed")),
+            "next": next_line(loop), "rated": tid > 0 and bool(HAVE.get("ratings")), "stars": TRACK_RATINGS.get(tid, 0) // 20 if tid > 0 else 0, "mix": mix, "follow": follow}
+
+
+def trailcam_set(req):
+    """Settings, Trail Cams: a screen's room and the rooms after it, in order; forget: off the list (it comes back if it asks again)."""
+    cam = str(req.get("cam") or "").lower()
+    all_ = cams()
+    if cam not in all_:
+        return {"error": "no such Trail Cam"}
+    if req.get("forget"):
+        all_.pop(cam, None)
+    else:
+        room = req.get("room") or ""
+        then = [p for p in req.get("then") or [] if lms_qobuz.PLAYER.match(str(p)) and p != room][:4]
+        if room and not lms_qobuz.PLAYER.match(room):
+            return {"error": "not a room"}
+        all_[cam].update(room=room, then=then)
+        if "name" in req and str(req["name"]).strip():
+            all_[cam]["name"] = str(req["name"]).strip()[:60]
+    kv_set(TRAILCAMS, all_)
+    return {"ok": True}
+
+
+def screen_rooms(cam, rooms):
+    """A Trail Cam's room chooser: Follow the music (its rooms in their order), then every room with what's on in it."""
+    c = cams().get(cam) or {} if cam and CAM_ID.match(cam) else {}
+    base = [c["room"]] + [p for p in c.get("then") or [] if p != c["room"]] if c.get("room") else [p for p in (rooms or "").split(",") if lms_qobuz.PLAYER.match(p)][:8]
+    out = []
+    for p in sorted(rpc("", "players", "0", "50").get("players_loop") or [], key=lambda x: (x["playerid"] not in base, base.index(x["playerid"]) if x["playerid"] in base else 0, x.get("name") or "")):
+        if not p.get("connected"):
             continue
-        t = (st.get("playlist_loop") or [st.get("remoteMeta") or {}])[0]
-        title, artist, album, art = t.get("title") or t.get("remote_title") or "", t.get("artist") or "", t.get("album") or "", ""
-        if "/turntable." in (t.get("url") or "") or title == "The turntable":  # the record on the turntable, as the app shows it
-            tt = turntable_state()
-            r, song = tt.get("record") or {}, tt.get("song") or {}
-            title, artist, album, art = song.get("title") or (r.get("title") and "On the turntable") or "The turntable", r.get("artist") or song.get("artist") or "", r.get("title") or "", r.get("image") or ""
-        elif str(t.get("coverid") or "-")[0] != "-":
-            art = str(t["coverid"])
-        elif t.get("artwork_url"):
-            art = t["artwork_url"]
-        k = hashlib.sha1(art.encode()).hexdigest()[:12] if art else ""
-        if k:
-            SCREEN_ART[k] = art
-        room = settings["house"]["rooms"].get(pid, {})
-        return {"on": True, "player": pid, "room": room.get("name") or st.get("player_name") or "", "here": i == 0, "playing": st.get("mode") == "play",
-                "title": screen_text(title), "artist": screen_text(artist), "album": screen_text(album), "art": f"/api/screen/art?k={k}" if k else "",
-                "pos": int(float(st.get("time") or 0)), "dur": int(float(t.get("duration") or 0)), "vol": int(st.get("mixer volume") or 0), "fixed": bool(room.get("fixed"))}
-    return {"on": False}
+        line = "Nothing playing"
+        if p.get("isplaying"):
+            try:
+                cur = (rpc(p["playerid"], "status", "-", "1", "tags:a", timeout=4).get("playlist_loop") or [{}])[0]
+                line = " · ".join(x for x in (screen_text(cur.get("title") or ""), screen_text((split_artists(cur.get("artist") or "") or [""])[0])) if x) or "Playing"
+            except Exception:
+                line = "Playing"
+        out.append({"p": p["playerid"], "n": screen_text(room_label(p["playerid"], p.get("name") or ""))[:28], "l": line[:48]})
+    names = [screen_text(room_label(p)) for p in base]
+    follow = ("Follow the music: " + ", then ".join(names[:3]) if names else "Follow the music: whichever room is playing")
+    return {"follow": not c.get("pick"), "line": follow[:60], "pick": c.get("pick") or "", "rooms": out[:8]}
 
 
 def screen_art(k):
@@ -10396,8 +10527,20 @@ def screen_art(k):
 
 
 def screen_do(req):
-    """A screen's tap: play/pause, next, back, or the volume up or down a step (not in a room whose volume is set on the device)."""
+    """A screen's tap: play/pause, next, back, the volume up or down a step (not in a room whose volume is set on the
+    device); a Trail Cam's too: rate the song, less or more often, Squatchblock it or its artist, the room's Squatchmix
+    (off, songs, albums, in turn), and when nothing plays: pick up where it left off, a record at random, a station;
+    and the room it shows (pick: a room, or "" to follow the music)."""
     pid, do = req.get("player") or "", req.get("do") or ""
+    cam = str(req.get("cam") or "")
+    if do == "room" and CAM_ID.match(cam):
+        pick = req.get("room") or ""
+        if pick and not lms_qobuz.PLAYER.match(pick):
+            return {"error": "not a room"}
+        all_ = cams()
+        all_.setdefault(cam, {})["pick"] = pick
+        kv_set(TRAILCAMS, all_)
+        return {"ok": True}
     if not lms_qobuz.PLAYER.match(pid):
         return {"error": "not a player"}
     if do == "toggle":
@@ -10406,6 +10549,31 @@ def screen_do(req):
         rpc(pid, "playlist", "index", "+1" if do == "next" else "-1")
     elif do in ("up", "down") and not settings["house"]["rooms"].get(pid, {}).get("fixed"):
         rpc(pid, "mixer", "volume", "+5" if do == "up" else "-5")
+    elif do in ("rate", "less", "more", "block_song", "block_artist"):
+        cur = (rpc(pid, "status", "-", "1", "tags:alu").get("playlist_loop") or [{}])[0]
+        artist, title = cur.get("artist") or "", cur.get("title") or ""
+        if do == "rate":
+            return rate_track({"id": cur.get("id") if str(cur.get("url") or "").startswith("file:") else 0, "url": cur.get("url"), "artist": artist, "title": title, "stars": req.get("stars")})
+        if do in ("less", "more"):
+            return lean({"kind": "track", "artist": artist, "title": title, "way": do})
+        return ban({"kind": "track" if do == "block_song" else "artist", "artist": artist if do == "block_song" else (split_artists(artist) or [artist])[0], "title": title, "player": pid})
+    elif do == "mix":  # off → songs → albums → off
+        now = ap_room_mode(pid) if ap_rooms().get(pid) else "off"
+        nxt = {"off": "songs", "songs": "albums", "albums": "off"}[now]
+        return room_radio({"player": pid, "on": nxt != "off", **({"mode": nxt} if nxt != "off" else {})})
+    elif do == "resume":  # the room's last queue put back: where it left off
+        last = (queue_mgr.undo_list(queue_ctx(), pid) or [None])[0]
+        if not last:
+            return {"error": "nothing to pick up"}
+        return queue_do({"player": pid, "what": "undo", "id": last["id"]})
+    elif do == "random":
+        with lib_lock:
+            pool = [a[0] for a in library["albums"] if a[0] > 0]
+        if not pool:
+            return {"error": "no albums"}
+        rpc(pid, "playlistcontrol", "cmd:load", f"album_id:{random.choice(pool)}")
+    elif do == "station":
+        return start_station({"key": req.get("key") or "", "player": pid})
     else:
         return {"error": "not something a screen does"}
     return {"ok": True}
@@ -10545,7 +10713,11 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/turntable":
                 return self.reply(turntable_state())
             if url.path == "/api/screen":
-                return self.reply(screen(qs.get("rooms", "")))
+                return self.reply(screen(qs.get("rooms", ""), qs.get("cam", "").lower()[:12], qs.get("name", "")[:60]))
+            if url.path == "/api/screen/rooms":
+                return self.reply(screen_rooms(qs.get("cam", "").lower()[:12], qs.get("rooms", "")))
+            if url.path == "/api/trailcams":
+                return self.reply({"cams": [dict(v, cam=k, live=time.time() - CAM_SEEN.get(k, v.get("seen", 0)) < 120) for k, v in cams().items()]})
             if url.path == "/api/screen/art":
                 art = screen_art(qs.get("k", ""))
                 return self.reply(art, "image/jpeg", "max-age=86400") if art else self.reply(b"", "text/plain", "no-store", 404)
@@ -10813,7 +10985,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             return self.pass_to_lms("POST", body)
         guarded = {"/api/ma/config/save", "/api/ma/config/action", "/api/settings", "/api/import", "/api/album-genres", "/api/track-title", "/api/track-titles", "/api/art", "/api/remove", "/api/restore", "/api/artist-photo",
-                   "/api/ban", "/api/lean", "/api/station-edit", "/api/artist-tags", "/api/artist-who", "/api/story-pick"}  # what changes the house for everyone: settings, files, never-play, stations
+                   "/api/ban", "/api/lean", "/api/station-edit", "/api/trailcam", "/api/artist-tags", "/api/artist-who", "/api/story-pick"}  # what changes the house for everyone: settings, files, never-play, stations
         if self.path in guarded and not pin_ok(self.headers.get("X-Soundsquatch-PIN")):
             return self.reply({"error": "pin", "pin": True}, status=403)
         routes = {"/api/here-timing": lambda r: (print(f"here: heard {int(r.get('ms') or 0)} ms after {str(r.get('what') or '')[:30]!r} ({int(r.get('waits') or 0)} waits) from {(self.headers.get('User-Agent') or '')[:60]!r}", flush=True), {"ok": True})[1],
@@ -10823,7 +10995,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/rate-track": rate_track, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/track-titles": track_titles_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/queue-do": queue_do, "/api/queue-next": queue_next, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/track-titles": track_titles_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/queue-do": queue_do, "/api/queue-next": queue_next, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do, "/api/trailcam": trailcam_set,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:

@@ -1,0 +1,940 @@
+# Trail Cam: Soundsquatch on a small square screen by a room's speaker (issue #12).
+#
+# A Guition ESP32-4848S040 (4" square, 480x480 touch, ESP32-S3). It asks Soundsquatch every 2 s what to show
+# (/api/screen?cam=<its MAC>), and Soundsquatch decides which room: the one chosen on the screen; else its room and the
+# rooms after it (Settings, Trail Cams); else ${rooms} below (a screen not yet set in Settings); else any room playing.
+#
+#   the music     the cover full screen; title, artist and what's next on a band at the foot, play/pause and next beside
+#                 them; the room at the top (tap: the rooms). Hold the cover: the squatch's buttons.
+#   the buttons   your rating (squatches), less or more often, Squatchblock the song or the artist, the room's Squatchmix
+#                 (off, songs, albums, in turn), back.
+#   nothing on    the clock, Pick up where you left off, Spin a record at random, and the stations, in the room shown.
+#   the rooms     Follow the music (its rooms, in order), or one room to stay on.
+#
+# Another file can add pages of its own (a house's doorbell picture, say): it sets hold_music while its page is up and
+# calls show_now when it's done.
+#
+# A screen's own file sets: name, friendly_name, api_key; and can set: rooms, rotation, soundsquatch, trail_cam (the
+# folder this file is in, from the screen's file: its pictures and marquee.h are found there).
+
+substitutions:
+  rotation: "180"  # how the screen hangs (0, 90, 180, 270)
+  soundsquatch: "http://soundsquatch.local:8097"
+  rooms: ""  # Lyrion player ids, its own room first, for a screen not yet set in Settings
+  trail_cam: "."
+  build: "trail-cam"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: true
+  build_path: .esphome/build/${build}  # its own: screens share a name (the MAC tells them apart), and a shared build
+                                      # folder sent one screen another's firmware (2026-12-11)
+  includes:
+    - <esp_sleep.h>
+    - <esp_ota_ops.h>
+    - ${trail_cam}/marquee.h
+  on_boot:
+    - priority: 800
+      then:
+        # the panel doesn't come back from a software reset: a moment's deep sleep is a power cycle
+        - lambda: |-
+            auto reason = esp_reset_reason();
+            if (reason == ESP_RST_SW) {
+              esp_ota_img_states_t ota_state;
+              const esp_partition_t *running = esp_ota_get_running_partition();
+              if (running != nullptr && esp_ota_get_state_partition(running, &ota_state) == ESP_OK &&
+                  ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
+                id(screen_safe_mode).mark_successful();
+                global_preferences->sync();
+              }
+            }
+            if (reason == ESP_RST_USB || reason == ESP_RST_SW) {
+              esp_sleep_enable_timer_wakeup(100000);
+              esp_deep_sleep_start();
+            }
+    - priority: -100
+      then:
+        - lambda: |-
+            std::string m = get_mac_address();  // its id with Soundsquatch: the MAC, 12 hex digits
+            id(cam) = m;
+            std::string n = "${friendly_name}", q;
+            for (char c : n) { if (isalnum((unsigned char) c)) q += c; else { char b[4]; snprintf(b, sizeof(b), "%%%02X", (unsigned char) c); q += b; } }
+            id(cam_name) = q;
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    advanced:
+      loop_task_stack_size: 16384
+    sdkconfig_options:
+      CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC: "y"
+      CONFIG_ESP_TASK_WDT_TIMEOUT_S: "30"
+      CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM: "8"
+      CONFIG_ESP_WIFI_RX_BA_WIN: "16"
+      CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP: "y"
+      CONFIG_SPIRAM_USE_MALLOC: "y"
+      CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL: "4096"
+      CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL: "32768"
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
+      CONFIG_LCD_RGB_RESTART_IN_VSYNC: "n"
+      CONFIG_LCD_RGB_ISR_IRAM_SAFE: "y"
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: "y"
+      CONFIG_SPIRAM_RODATA: "y"
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  hardware_uart: UART0
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  use_psram: true
+
+api:
+  encryption:
+    key: ${api_key}
+  reboot_timeout: 0s
+  max_send_queue: 12
+
+ota:
+  - platform: esphome
+    on_end:
+      - lambda: 'global_preferences->sync();'
+      - lambda: |-
+          esp_sleep_enable_timer_wakeup(100000);
+          esp_deep_sleep_start();
+
+safe_mode:
+  id: screen_safe_mode
+  boot_is_good_after: 10s
+
+http_request:
+  verify_ssl: false
+  timeout: 6s
+
+time:
+  - platform: sntp  # no Home Assistant needed
+    id: clock_time
+
+# ───────────────────────── the panel, its touch and its light ─────────────────────────
+output:
+  - platform: ledc
+    pin: GPIO38
+    id: backlight_pwm
+    frequency: 150Hz  # the backlight driver wants a low rate: higher ones look off below ~85%
+    min_power: 0.01
+    zero_means_zero: true
+
+light:
+  - platform: monochromatic
+    output: backlight_pwm
+    name: Backlight
+    id: backlight
+    restore_mode: ALWAYS_ON
+    default_transition_length: 400ms
+    gamma_correct: 1.0
+
+spi:
+  - id: lcd_spi
+    clk_pin: GPIO48
+    mosi_pin: GPIO47
+
+i2c:
+  sda: GPIO19
+  scl:
+    number: 45
+    ignore_strapping_warning: true
+
+display:
+  - platform: mipi_rgb
+    model: GUITION-4848S040
+    id: panel
+    setup_priority: 240  # after WiFi has its buffers
+    pclk_frequency: 10MHz
+    update_interval: never
+    auto_clear_enabled: false
+    transform:  # the model's default mirroring streaks on some of these panels
+      mirror_x: false
+      mirror_y: false
+
+touchscreen:
+  - platform: gt911
+    id: touch
+    display: panel
+    update_interval: 16ms
+    calibration:
+      x_min: 0
+      x_max: 480
+      y_min: 0
+      y_max: 480
+    transform:
+      mirror_x: false
+      mirror_y: false
+
+# ───────────────────────── what it knows ─────────────────────────
+globals:
+  - id: cam  # its id with Soundsquatch (its MAC)
+    type: std::string
+  - id: cam_name  # its name, ready for an address
+    type: std::string
+  - id: player  # the room on screen (or, when nothing plays, the room it would start music in)
+    type: std::string
+  - id: art_url  # the cover wanted: the music on screen's
+    type: std::string
+  # one cover fetched at a time, and the one that actually arrived remembered: a fetch asked for while another ran was
+  # dropped, so a cover from a moment's switch to another room (between two songs) stayed over the right one (2026-12-11)
+  - id: art_got
+    type: std::string
+  - id: art_fetching
+    type: std::string
+  - id: art_since
+    type: uint32_t
+  - id: playing
+    type: bool
+    initial_value: "false"
+  - id: pos
+    type: int
+  - id: dur
+    type: int
+  - id: on_music  # something is playing in one of its rooms
+    type: bool
+    initial_value: "false"
+  - id: hold_music  # another file's page is up: the music and the clock wait (show_now when it's done)
+    type: bool
+    initial_value: "false"
+  - id: stars  # the song's rating, 0 to 5
+    type: int
+  - id: rated  # the song can be rated (it's in the library, and Lyrion rates)
+    type: bool
+    initial_value: "false"
+  - id: mix  # the room's Squatchmix: off, songs, albums ("" when the house has none)
+    type: std::string
+  - id: st_keys  # the stations on the idle page, by button
+    type: std::vector<std::string>
+  - id: room_ids  # the rooms on the rooms page, by button
+    type: std::vector<std::string>
+
+font:
+  - file: "gfonts://Inter@700"
+    id: f_title
+    size: 30
+    bpp: 4
+    glyphsets: [GF_Latin_Core, GF_Latin_Plus, GF_Greek_Core, GF_Cyrillic_Core]
+  - file: "gfonts://Inter@400"
+    id: f_artist
+    size: 21
+    bpp: 4
+    glyphsets: [GF_Latin_Core, GF_Latin_Plus, GF_Greek_Core, GF_Cyrillic_Core]
+  - file: "gfonts://Inter@600"
+    id: f_small
+    size: 16
+    bpp: 4
+    glyphsets: [GF_Latin_Core, GF_Latin_Plus, GF_Greek_Core, GF_Cyrillic_Core]
+  - file: "gfonts://Inter@600"
+    id: f_button
+    size: 19
+    bpp: 4
+    glyphsets: [GF_Latin_Core, GF_Latin_Plus, GF_Greek_Core, GF_Cyrillic_Core]
+  - file: "gfonts://Inter@300"
+    id: f_clock
+    size: 92
+    bpp: 4
+    glyphs: "0123456789:"
+  - file: "https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/fonts/materialdesignicons-webfont.ttf"
+    id: f_icon
+    size: 36
+    bpp: 4
+    glyphs: ["\U000F03E4", "\U000F040A", "\U000F04AD",  # pause, play, next
+             "\U000F0140", "\U000F0143", "\U000F073A", "\U000F0003", "\U000F004D"]  # less, more, Squatchblock, Squatchmix, back
+  - file: "https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/fonts/materialdesignicons-webfont.ttf"
+    id: f_icon_s
+    size: 24
+    bpp: 4
+    glyphs: ["\U000F035D", "\U000F099B", "\U000F0025", "\U000F012C"]  # the room's ▾, pick up, a record, chosen
+
+image:
+  - file: ${trail_cam}/squatch-on.png
+    id: sq_on
+    type: RGB565
+    transparency: alpha_channel
+  - file: ${trail_cam}/squatch-off.png
+    id: sq_off
+    type: RGB565
+    transparency: alpha_channel
+
+online_image:
+  - id: cover
+    url: "${soundsquatch}/api/screen/art"
+    format: JPEG
+    type: RGB565
+    resize: 480x480
+    update_interval: never
+    on_download_finished:
+      - lambda: 'id(art_got) = id(art_fetching); id(art_fetching) = "";'
+      - lvgl.image.update:
+          id: cover_img
+          src: cover
+    on_error:
+      - lambda: 'id(art_got) = id(art_fetching); id(art_fetching) = "";'
+
+interval:
+  - interval: 2s
+    then:
+      - script.execute: fetch_now
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (id(playing)) id(pos)++;
+          int p = id(dur) > 0 ? std::min(1000, id(pos) * 1000 / id(dur)) : 0;
+          lv_bar_set_value(id(progress), p, LV_ANIM_OFF);
+          auto t = id(clock_time).now();
+          if (t.is_valid()) {  // by hand: the firmware's strftime has no %-I, and says ERROR
+            char hm[6];
+            snprintf(hm, sizeof(hm), "%d:%02d", t.hour % 12 ? t.hour % 12 : 12, t.minute);
+            lv_label_set_text(id(clock_lbl), hm);
+          }
+
+script:
+  - id: fetch_now  # what to show, from Soundsquatch
+    mode: single
+    then:
+      - http_request.get:
+          url: !lambda 'return std::string("${soundsquatch}/api/screen?cam=") + id(cam) + "&name=" + id(cam_name) + "&rooms=${rooms}";'
+          capture_response: true
+          max_response_buffer_size: 2048
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code != 200) return;
+                  json::parse_json(body, [](JsonObject r) -> bool {
+                    bool was = id(on_music);
+                    id(on_music) = r["on"] | false;
+                    id(player) = r["player"] | "";
+                    std::string room = r["room"] | "";
+                    lv_label_set_text(id(room_lbl), room.c_str());
+                    lv_label_set_text(id(idle_room_lbl), room.c_str());
+                    if (!id(on_music)) {
+                      id(art_url) = "";
+                      bool resume = r["resume"] | false;
+                      if (resume) lv_obj_clear_flag(id(resume_btn), LV_OBJ_FLAG_HIDDEN);
+                      else lv_obj_add_flag(id(resume_btn), LV_OBJ_FLAG_HIDDEN);
+                      lv_obj_t *btns[6] = {id(st0), id(st1), id(st2), id(st3), id(st4), id(st5)};
+                      lv_obj_t *lbls[6] = {id(st0_lbl), id(st1_lbl), id(st2_lbl), id(st3_lbl), id(st4_lbl), id(st5_lbl)};
+                      id(st_keys).clear();
+                      JsonArray sts = r["stations"].as<JsonArray>();
+                      int n = 0;
+                      for (JsonObject s : sts) {
+                        if (n >= 6) break;
+                        id(st_keys).push_back(s["k"] | "");
+                        lv_label_set_text(lbls[n], s["n"] | "");
+                        lv_obj_clear_flag(btns[n], LV_OBJ_FLAG_HIDDEN);
+                        n++;
+                      }
+                      for (int i = n; i < 6; i++) lv_obj_add_flag(btns[i], LV_OBJ_FLAG_HIDDEN);
+                      if (n) lv_obj_clear_flag(id(st_head), LV_OBJ_FLAG_HIDDEN);
+                      else lv_obj_add_flag(id(st_head), LV_OBJ_FLAG_HIDDEN);
+                    } else {
+                      id(playing) = r["playing"] | false;
+                      id(pos) = r["pos"] | 0;
+                      id(dur) = r["dur"] | 0;
+                      id(stars) = r["stars"] | 0;
+                      id(rated) = r["rated"] | false;
+                      id(mix) = r["mix"] | "";
+                      bool fresh = mq_set(id(title_lbl), r["title"] | "");
+                      fresh = mq_set(id(artist_lbl), r["artist"] | "") || fresh;
+                      if (fresh) id(marquee).execute();
+                      lv_label_set_text(id(next_lbl), r["next"] | "");
+                      lv_label_set_text(id(play_lbl), id(playing) ? "\U000F03E4" : "\U000F040A");
+                      std::string who = r["artist"] | "";
+                      lv_label_set_text(id(block_artist_lbl), ("Squatchblock\n" + who).c_str());
+                      id(paint_menu).execute();
+                      id(art_url) = r["art"] | "";
+                      bool idle = id(art_fetching).empty() || millis() - id(art_since) > 20000;
+                      if (!id(art_url).empty() && id(art_url) != id(art_got) && idle) {
+                        id(art_fetching) = id(art_url);
+                        id(art_since) = millis();
+                        id(cover).set_url("${soundsquatch}" + id(art_url));
+                        id(cover).update();
+                      }
+                    }
+                    if (was != id(on_music)) id(show_now).execute();
+                    return true;
+                  });
+  - id: paint_menu  # the buttons page as the song stands: its squatches, and the room's Squatchmix
+    then:
+      - lambda: |-
+          lv_obj_t *on[5] = {id(sq1_on), id(sq2_on), id(sq3_on), id(sq4_on), id(sq5_on)};
+          lv_obj_t *off[5] = {id(sq1_off), id(sq2_off), id(sq3_off), id(sq4_off), id(sq5_off)};
+          for (int i = 0; i < 5; i++) {
+            if (i < id(stars)) { lv_obj_clear_flag(on[i], LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(off[i], LV_OBJ_FLAG_HIDDEN); }
+            else { lv_obj_add_flag(on[i], LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(off[i], LV_OBJ_FLAG_HIDDEN); }
+          }
+          if (id(rated)) { lv_obj_clear_flag(id(rate_row), LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(id(rate_lbl), LV_OBJ_FLAG_HIDDEN); }
+          else { lv_obj_add_flag(id(rate_row), LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(id(rate_lbl), LV_OBJ_FLAG_HIDDEN); }
+          const char *m = id(mix) == "songs" ? "Songs" : id(mix) == "albums" ? "Albums" : "Off";
+          lv_label_set_text(id(mix_lbl), m);
+          if (id(mix).empty()) lv_obj_add_flag(id(mix_btn), LV_OBJ_FLAG_HIDDEN);
+          else lv_obj_clear_flag(id(mix_btn), LV_OBJ_FLAG_HIDDEN);
+  - id: marquee  # a song changed (or a tap): let it settle, then slide any line too long to read
+    mode: restart
+    then:
+      - delay: 3s
+      - lambda: |-
+          mq_run(id(title_lbl));
+          mq_run(id(artist_lbl));
+  - id: show_now  # the music, or the clock when nothing plays (never over what holds it)
+    then:
+      - if:
+          condition:
+            lambda: 'return !id(hold_music);'
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(on_music);'
+                then:
+                  - lvgl.page.show: music
+                  - light.turn_on: { id: backlight, brightness: 100% }
+                else:
+                  - lvgl.page.show: idle
+                  - light.turn_on: { id: backlight, brightness: 60% }
+  - id: tap  # a tap for the room on screen (arg: the stars, a station's key, a room)
+    parameters:
+      what: string
+      arg: string
+    then:
+      - if:
+          condition:
+            lambda: 'return !id(player).empty() || what == "room";'
+          then:
+            - http_request.post:
+                url: "${soundsquatch}/api/screen"
+                request_headers:
+                  Content-Type: application/json
+                json:
+                  player: !lambda 'return id(player);'
+                  do: !lambda 'return what;'
+                  cam: !lambda 'return id(cam);'
+                  stars: !lambda 'return arg;'
+                  key: !lambda 'return arg;'
+                  room: !lambda 'return arg;'
+            - delay: 400ms
+            - script.execute: fetch_now
+  - id: rate  # a squatch tapped: that many; the same again, none
+    parameters:
+      n: int
+    then:
+      - lambda: |-
+          id(stars) = (n == id(stars)) ? 0 : n;
+          id(paint_menu).execute();
+      - script.execute: { id: tap, what: rate, arg: !lambda 'return to_string(id(stars));' }
+  - id: rooms_open  # the rooms, as they are now
+    then:
+      - lvgl.page.show: rooms
+      - http_request.get:
+          url: !lambda 'return std::string("${soundsquatch}/api/screen/rooms?cam=") + id(cam) + "&rooms=${rooms}";'
+          capture_response: true
+          max_response_buffer_size: 2048
+          on_response:
+            then:
+              - lambda: |-
+                  if (response->status_code != 200) return;
+                  json::parse_json(body, [](JsonObject r) -> bool {
+                    bool follow = r["follow"] | true;
+                    std::string pick = r["pick"] | "";
+                    lv_label_set_text(id(follow_lbl), r["line"] | "Follow the music");
+                    lv_obj_set_style_bg_color(id(follow_btn), lv_color_hex(follow ? 0xE8E0D0 : 0x1E1E1E), 0);
+                    lv_obj_set_style_text_color(id(follow_lbl), lv_color_hex(follow ? 0x111111 : 0xFFFFFF), 0);
+                    lv_obj_t *btns[8] = {id(rm0), id(rm1), id(rm2), id(rm3), id(rm4), id(rm5), id(rm6), id(rm7)};
+                    lv_obj_t *names[8] = {id(rm0_n), id(rm1_n), id(rm2_n), id(rm3_n), id(rm4_n), id(rm5_n), id(rm6_n), id(rm7_n)};
+                    lv_obj_t *lines[8] = {id(rm0_l), id(rm1_l), id(rm2_l), id(rm3_l), id(rm4_l), id(rm5_l), id(rm6_l), id(rm7_l)};
+                    id(room_ids).clear();
+                    int n = 0;
+                    for (JsonObject x : r["rooms"].as<JsonArray>()) {
+                      if (n >= 8) break;
+                      std::string p = x["p"] | "";
+                      id(room_ids).push_back(p);
+                      lv_label_set_text(names[n], x["n"] | "");
+                      lv_label_set_text(lines[n], x["l"] | "");
+                      bool on = !follow && p == pick;
+                      lv_obj_set_style_bg_color(btns[n], lv_color_hex(on ? 0xE8E0D0 : 0x1E1E1E), 0);
+                      lv_obj_set_style_text_color(names[n], lv_color_hex(on ? 0x111111 : 0xFFFFFF), 0);
+                      lv_obj_set_style_text_color(lines[n], lv_color_hex(on ? 0x555555 : 0x9A9A9A), 0);
+                      lv_obj_clear_flag(btns[n], LV_OBJ_FLAG_HIDDEN);
+                      n++;
+                    }
+                    for (int i = n; i < 8; i++) lv_obj_add_flag(btns[i], LV_OBJ_FLAG_HIDDEN);
+                    return true;
+                  });
+  - id: room_pick  # a room chosen (or "" to follow the music): shown at once
+    parameters:
+      p: string
+    then:
+      - script.execute: { id: tap, what: room, arg: !lambda 'return p;' }
+      - script.execute: show_now
+
+lvgl:
+  displays: panel
+  touchscreens:
+    - touchscreen_id: touch
+      long_press_time: 700ms
+  rotation: ${rotation}
+  buffer_size: 12%
+  theme:
+    label:
+      text_color: 0xFFFFFF
+  style_definitions:
+    - id: play_btn  # the play controls, on the band beside the title
+      bg_color: 0xFFFFFF
+      radius: 32
+      border_width: 0
+      shadow_width: 0
+      pad_all: 0
+      text_color: 0x000000
+    - id: next_btn
+      bg_opa: 0%
+      border_width: 0
+      shadow_width: 0
+      pad_all: 0
+      text_color: 0xFFFFFF
+    - id: menu_btn  # the buttons page's
+      bg_color: 0x1E1E1E
+      radius: 18
+      border_width: 0
+      shadow_width: 0
+      text_color: 0xFFFFFF
+      text_font: f_button
+    - id: pill  # the room at the top
+      bg_color: 0x000000
+      bg_opa: 70%
+      radius: 20
+      border_width: 0
+      shadow_width: 0
+      pad_left: 14
+      pad_right: 10
+      pad_top: 0
+      pad_bottom: 0
+    - id: wide_btn  # nothing on: the ways to start
+      bg_color: 0x1E1E1E
+      radius: 29
+      border_width: 0
+      shadow_width: 0
+      height: 58
+      width: 448
+      pad_left: 22
+      text_font: f_button
+    - id: chip  # a station
+      bg_opa: 0%
+      border_width: 1
+      border_color: 0x3A3A3A
+      radius: 20
+      shadow_width: 0
+      height: 40
+      pad_left: 16
+      pad_right: 16
+      pad_top: 0
+      pad_bottom: 0
+    - id: room_btn  # a room on the rooms page
+      bg_color: 0x1E1E1E
+      radius: 16
+      border_width: 0
+      shadow_width: 0
+      width: 448
+      height: 64
+      pad_left: 18
+  pages:
+    # ───── nothing on: the clock, and the ways to start ─────
+    - id: idle
+      bg_color: 0x000000
+      scrollable: false
+      pad_all: 0
+      widgets:
+        - button:
+            styles: pill
+            bg_color: 0x1E1E1E
+            bg_opa: 100%
+            x: 16
+            y: 16
+            height: 40
+            width: SIZE_CONTENT
+            layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, pad_column: 4 }
+            on_click:
+              - script.execute: rooms_open
+            widgets:
+              - label: { id: idle_room_lbl, text: "", text_font: f_small }
+              - label: { text: "\U000F035D", text_font: f_icon_s }
+        - label:
+            id: clock_lbl
+            align: TOP_MID
+            y: 62
+            text: ""
+            text_font: f_clock
+            text_color: 0xB8B8B8
+        - obj:
+            x: 16
+            y: 172
+            width: 448
+            height: 296
+            bg_opa: 0%
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            layout: { type: FLEX, flex_flow: COLUMN, pad_row: 8 }
+            widgets:
+              - button:
+                  id: resume_btn
+                  styles: wide_btn
+                  hidden: true
+                  layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, pad_column: 12 }
+                  on_click:
+                    - script.execute: { id: tap, what: resume, arg: "" }
+                  widgets:
+                    - label: { text: "\U000F099B", text_font: f_icon_s }
+                    - label: { text: "Pick up where you left off" }
+              - button:
+                  styles: wide_btn
+                  layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, pad_column: 12 }
+                  on_click:
+                    - script.execute: { id: tap, what: random, arg: "" }
+                  widgets:
+                    - label: { text: "\U000F0025", text_font: f_icon_s }
+                    - label: { text: "Spin a record at random" }
+              - label:
+                  id: st_head
+                  hidden: true
+                  text: "STATIONS"
+                  text_font: f_small
+                  text_color: 0x8A8A8A
+                  pad_top: 6
+                  pad_left: 4
+              - obj:
+                  width: 448
+                  height: SIZE_CONTENT
+                  bg_opa: 0%
+                  border_width: 0
+                  pad_all: 0
+                  scrollable: false
+                  layout: { type: FLEX, flex_flow: ROW_WRAP, pad_row: 10, pad_column: 10 }
+                  widgets:
+                    - button: { id: st0, styles: chip, hidden: true, on_click: [ { script.execute: { id: tap, what: station, arg: !lambda 'return id(st_keys).size() > 0 ? id(st_keys)[0] : std::string("");' } } ], widgets: [ { label: { id: st0_lbl, align: CENTER, text: "", text_font: f_small } } ] }
+                    - button: { id: st1, styles: chip, hidden: true, on_click: [ { script.execute: { id: tap, what: station, arg: !lambda 'return id(st_keys).size() > 1 ? id(st_keys)[1] : std::string("");' } } ], widgets: [ { label: { id: st1_lbl, align: CENTER, text: "", text_font: f_small } } ] }
+                    - button: { id: st2, styles: chip, hidden: true, on_click: [ { script.execute: { id: tap, what: station, arg: !lambda 'return id(st_keys).size() > 2 ? id(st_keys)[2] : std::string("");' } } ], widgets: [ { label: { id: st2_lbl, align: CENTER, text: "", text_font: f_small } } ] }
+                    - button: { id: st3, styles: chip, hidden: true, on_click: [ { script.execute: { id: tap, what: station, arg: !lambda 'return id(st_keys).size() > 3 ? id(st_keys)[3] : std::string("");' } } ], widgets: [ { label: { id: st3_lbl, align: CENTER, text: "", text_font: f_small } } ] }
+                    - button: { id: st4, styles: chip, hidden: true, on_click: [ { script.execute: { id: tap, what: station, arg: !lambda 'return id(st_keys).size() > 4 ? id(st_keys)[4] : std::string("");' } } ], widgets: [ { label: { id: st4_lbl, align: CENTER, text: "", text_font: f_small } } ] }
+                    - button: { id: st5, styles: chip, hidden: true, on_click: [ { script.execute: { id: tap, what: station, arg: !lambda 'return id(st_keys).size() > 5 ? id(st_keys)[5] : std::string("");' } } ], widgets: [ { label: { id: st5_lbl, align: CENTER, text: "", text_font: f_small } } ] }
+    # ───── the music ─────
+    - id: music
+      bg_color: 0x000000
+      scrollable: false
+      pad_all: 0
+      on_long_press:
+        - script.execute: paint_menu
+        - lvgl.page.show: menu
+      widgets:
+        - image:
+            id: cover_img
+            src: cover
+            x: 0
+            y: 0
+            clickable: false
+        - obj:  # the band at the foot
+            x: 0
+            y: 336
+            width: 480
+            height: 144
+            bg_color: 0x000000
+            bg_opa: 72%
+            border_width: 0
+            radius: 0
+            pad_all: 0
+            clickable: false
+            scrollable: false
+            widgets:
+              # Each line sits in its own clipping box: at rest a long one ends in …, and once
+              # a song changes (or on a tap) it slides across and back a single time (marquee.h)
+              - obj: &line_box
+                  id: title_box
+                  x: 24
+                  y: 22
+                  width: 284  # to the controls, less a gap
+                  height: 38  # one line: a label only cuts short (…) at a fixed height, else it wraps
+                  bg_opa: 0%
+                  border_width: 0
+                  radius: 0
+                  pad_all: 0
+                  scrollable: false
+                  on_click:
+                    - script.execute: marquee
+                  widgets:
+                    - label:
+                        id: title_lbl
+                        x: 0
+                        y: 0
+                        width: 100%
+                        height: 38
+                        long_mode: DOT
+                        text: ""
+                        text_font: f_title
+              - obj:
+                  <<: *line_box
+                  id: artist_box
+                  y: 60
+                  height: 28
+                  widgets:
+                    - label:
+                        id: artist_lbl
+                        x: 0
+                        y: 0
+                        width: 100%
+                        height: 28
+                        long_mode: DOT
+                        text: ""
+                        text_font: f_artist
+                        text_color: 0xD0D0D0
+              - label:  # what comes after
+                  id: next_lbl
+                  x: 24
+                  y: 98
+                  width: 284
+                  height: 22
+                  long_mode: DOT
+                  text: ""
+                  text_font: f_small
+                  text_color: 0x9A9A9A
+              - bar:
+                  id: progress
+                  x: 0
+                  y: 140
+                  width: 480
+                  height: 4
+                  min_value: 0
+                  max_value: 1000
+                  radius: 0
+                  bg_color: 0x444444
+                  bg_opa: 100%
+                  indicator:
+                    bg_color: 0xFFFFFF
+                    radius: 0
+              - button:  # play/pause: shows the other at once, before the room answers
+                  styles: play_btn
+                  x: 324
+                  y: 32
+                  width: 64
+                  height: 64
+                  on_click:
+                    - lambda: |-
+                        id(playing) = !id(playing);
+                        lv_label_set_text(id(play_lbl), id(playing) ? "\U000F03E4" : "\U000F040A");
+                    - script.execute: { id: tap, what: toggle, arg: "" }
+                  widgets:
+                    - label: { id: play_lbl, align: CENTER, text: "\U000F03E4", text_font: f_icon, text_color: 0x000000 }
+              - button:
+                  styles: next_btn
+                  x: 400
+                  y: 32
+                  width: 56
+                  height: 64
+                  on_click:
+                    - script.execute: { id: tap, what: next, arg: "" }
+                  widgets:
+                    - label: { align: CENTER, text: "\U000F04AD", text_font: f_icon }
+        - button:  # the room: tap for the rooms
+            id: room_tag
+            styles: pill
+            x: 16
+            y: 16
+            height: 40
+            width: SIZE_CONTENT
+            layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, pad_column: 4 }
+            on_click:
+              - script.execute: rooms_open
+            widgets:
+              - label: { id: room_lbl, text: "", text_font: f_small }
+              - label: { text: "\U000F035D", text_font: f_icon_s }
+    # ───── hold the cover: the squatch's buttons ─────
+    - id: menu
+      bg_color: 0x000000
+      scrollable: false
+      pad_all: 0
+      widgets:
+        - obj:
+            id: rate_row
+            align: TOP_MID
+            y: 14
+            width: SIZE_CONTENT
+            height: 56
+            bg_opa: 0%
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            layout: { type: FLEX, flex_flow: ROW, pad_column: 14 }
+            widgets:
+              - button: &sq
+                  width: 52
+                  height: 56
+                  bg_opa: 0%
+                  border_width: 0
+                  shadow_width: 0
+                  pad_all: 0
+                  on_click:
+                    - script.execute: { id: rate, n: 1 }
+                  widgets:
+                    - image: { id: sq1_on, src: sq_on, align: CENTER, hidden: true }
+                    - image: { id: sq1_off, src: sq_off, align: CENTER }
+              - button:
+                  <<: *sq
+                  on_click:
+                    - script.execute: { id: rate, n: 2 }
+                  widgets:
+                    - image: { id: sq2_on, src: sq_on, align: CENTER, hidden: true }
+                    - image: { id: sq2_off, src: sq_off, align: CENTER }
+              - button:
+                  <<: *sq
+                  on_click:
+                    - script.execute: { id: rate, n: 3 }
+                  widgets:
+                    - image: { id: sq3_on, src: sq_on, align: CENTER, hidden: true }
+                    - image: { id: sq3_off, src: sq_off, align: CENTER }
+              - button:
+                  <<: *sq
+                  on_click:
+                    - script.execute: { id: rate, n: 4 }
+                  widgets:
+                    - image: { id: sq4_on, src: sq_on, align: CENTER, hidden: true }
+                    - image: { id: sq4_off, src: sq_off, align: CENTER }
+              - button:
+                  <<: *sq
+                  on_click:
+                    - script.execute: { id: rate, n: 5 }
+                  widgets:
+                    - image: { id: sq5_on, src: sq_on, align: CENTER, hidden: true }
+                    - image: { id: sq5_off, src: sq_off, align: CENTER }
+        - label:
+            id: rate_lbl
+            align: TOP_MID
+            y: 76
+            text: "YOUR RATING"
+            text_font: f_small
+            text_color: 0x9A9A9A
+        - obj:
+            x: 16
+            y: 110
+            width: 448
+            height: 354
+            bg_opa: 0%
+            border_width: 0
+            pad_all: 0
+            scrollable: false
+            layout:
+              type: GRID
+              grid_columns: [FR(1), FR(1)]
+              grid_rows: [FR(1), FR(1), FR(1)]
+              pad_row: 12
+              pad_column: 12
+            widgets:
+              - button:
+                  styles: menu_btn
+                  grid_cell_column_pos: 0
+                  grid_cell_row_pos: 0
+                  grid_cell_x_align: STRETCH
+                  grid_cell_y_align: STRETCH
+                  on_click:
+                    - script.execute: { id: tap, what: less, arg: "" }
+                    - lvgl.page.show: music
+                  widgets:
+                    - label: { align: TOP_MID, y: 6, text: "\U000F0140", text_font: f_icon }
+                    - label: { align: BOTTOM_MID, y: -8, text: "Less often", text_align: CENTER }
+              - button:
+                  styles: menu_btn
+                  grid_cell_column_pos: 1
+                  grid_cell_row_pos: 0
+                  grid_cell_x_align: STRETCH
+                  grid_cell_y_align: STRETCH
+                  on_click:
+                    - script.execute: { id: tap, what: more, arg: "" }
+                    - lvgl.page.show: music
+                  widgets:
+                    - label: { align: TOP_MID, y: 6, text: "\U000F0143", text_font: f_icon }
+                    - label: { align: BOTTOM_MID, y: -8, text: "More often", text_align: CENTER }
+              - button:
+                  styles: menu_btn
+                  grid_cell_column_pos: 0
+                  grid_cell_row_pos: 1
+                  grid_cell_x_align: STRETCH
+                  grid_cell_y_align: STRETCH
+                  on_click:
+                    - script.execute: { id: tap, what: block_song, arg: "" }
+                    - lvgl.page.show: music
+                  widgets:
+                    - label: { align: TOP_MID, y: 6, text: "\U000F073A", text_font: f_icon, text_color: 0xFF7A6B }
+                    - label: { align: BOTTOM_MID, y: -8, text: "Squatchblock\nthe song", text_align: CENTER }
+              - button:
+                  styles: menu_btn
+                  grid_cell_column_pos: 1
+                  grid_cell_row_pos: 1
+                  grid_cell_x_align: STRETCH
+                  grid_cell_y_align: STRETCH
+                  on_click:
+                    - script.execute: { id: tap, what: block_artist, arg: "" }
+                    - lvgl.page.show: music
+                  widgets:
+                    - label: { align: TOP_MID, y: 6, text: "\U000F073A", text_font: f_icon, text_color: 0xFF7A6B }
+                    - label: { id: block_artist_lbl, align: BOTTOM_MID, y: -8, width: 190, long_mode: DOT, text: "Squatchblock", text_align: CENTER }
+              - button:
+                  id: mix_btn
+                  styles: menu_btn
+                  grid_cell_column_pos: 0
+                  grid_cell_row_pos: 2
+                  grid_cell_x_align: STRETCH
+                  grid_cell_y_align: STRETCH
+                  on_click:
+                    - script.execute: { id: tap, what: mix, arg: "" }
+                  widgets:
+                    - label: { align: TOP_MID, y: 2, text: "\U000F0003", text_font: f_icon, text_color: 0x7BD88F }
+                    - label: { align: CENTER, y: 12, text: "Squatchmix" }
+                    - label: { id: mix_lbl, align: BOTTOM_MID, y: -6, text: "", text_font: f_small, text_color: 0x9A9A9A }
+              - button:
+                  styles: menu_btn
+                  grid_cell_column_pos: 1
+                  grid_cell_row_pos: 2
+                  grid_cell_x_align: STRETCH
+                  grid_cell_y_align: STRETCH
+                  on_click:
+                    - script.execute: show_now
+                  widgets:
+                    - label: { align: TOP_MID, y: 6, text: "\U000F004D", text_font: f_icon, text_color: 0x909090 }
+                    - label: { align: BOTTOM_MID, y: -8, text: "Back", text_align: CENTER, text_color: 0x909090 }
+    # ───── the rooms ─────
+    - id: rooms
+      bg_color: 0x000000
+      pad_all: 16
+      layout: { type: FLEX, flex_flow: COLUMN, pad_row: 8 }
+      widgets:
+        - label: { text: "SHOW THE MUSIC IN", text_font: f_small, text_color: 0x8A8A8A, pad_bottom: 2 }
+        - button:
+            id: follow_btn
+            styles: room_btn
+            on_click:
+              - script.execute: { id: room_pick, p: "" }
+            widgets:
+              - label: { id: follow_lbl, align: LEFT_MID, width: 410, long_mode: DOT, text: "Follow the music" }
+        - button: { id: rm0, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 0 ? id(room_ids)[0] : std::string("");' } } ], widgets: [ { label: { id: rm0_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm0_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm1, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 1 ? id(room_ids)[1] : std::string("");' } } ], widgets: [ { label: { id: rm1_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm1_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm2, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 2 ? id(room_ids)[2] : std::string("");' } } ], widgets: [ { label: { id: rm2_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm2_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm3, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 3 ? id(room_ids)[3] : std::string("");' } } ], widgets: [ { label: { id: rm3_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm3_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm4, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 4 ? id(room_ids)[4] : std::string("");' } } ], widgets: [ { label: { id: rm4_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm4_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm5, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 5 ? id(room_ids)[5] : std::string("");' } } ], widgets: [ { label: { id: rm5_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm5_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm6, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 6 ? id(room_ids)[6] : std::string("");' } } ], widgets: [ { label: { id: rm6_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm6_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm7, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 7 ? id(room_ids)[7] : std::string("");' } } ], widgets: [ { label: { id: rm7_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm7_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button:
+            styles: room_btn
+            bg_opa: 0%
+            on_click:
+              - script.execute: show_now
+            widgets:
+              - label: { align: CENTER, text: "Back", text_color: 0x909090 }

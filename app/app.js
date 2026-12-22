@@ -3170,6 +3170,7 @@ function drawSettings(el) {
       : toggle("setFeat", f[0], c.features[f[0]], f[1], isMA() && f[3] || f[2])).join("")))}
     ${inTab("house", section(T("For every device in the house"), T("Rooms"), rooms.map(p => { const r = c.rooms[p.playerid] || {};
         return `<div class="set-row"><span><b>${esc(roomName(p.playerid))}</b><em>${r.name ? esc(p.name) + " in " + SERVER() : T("as {server} names it", { server: SERVER() })}${r.fixed ? T(" &middot; volume set on the device") : ""}</em></span><button class="pill" data-act="roomEdit" data-v="${p.playerid}">${T("Change")}</button></div>`; }).join("") || `<p class="dim">${T("No players are connected to Lyrion.")}</p>`))}
+    ${inTab("house", `<div id="set-trailcams"></div>`)}
     ${inTab("house", section(T("For every device in the house"), T("The queue"), `<div class="set-row"><span><b>${T("Queue retention")}</b><em>${T("The queue keeps this many albums or songs after they've played; an album counts as one. Full history is always retained on the History page.")}</em></span><span class="seg">${[[10, "10"], [25, "25"], [50, "50"], [100, "100"], [0, T("All")]].map(x => `<button class="${(c.queue_history || 0) === x[0] ? "on" : ""}" data-act="setQHist" data-v="${x[0]}">${x[1]}</button>`).join("")}</span></div>`))}
     ${inTab("discover", section(T("For every device in the house"), T("Discover"), discList(c)))}
     ${!isMA() ? inTab("autoplay", apSettings(c)) : ""}
@@ -3234,6 +3235,7 @@ function drawSettings(el) {
   drawSuspects(el);
   drawMisfiled(el);
   const ptab = $("#set-phonetab", el); if (ptab) ptab.addEventListener("change", e => { device.set("phonetab", e.target.value); phoneTab(); toast(T("{tab} is the fourth tab", { tab: e.target.selectedOptions[0].textContent })); });
+  drawTrailCams(el);
   $("#set-room", el).addEventListener("change", e => { device.set("room", e.target.value); toast(e.target.value ? `This device starts in ${roomName(e.target.value)}` : T("This device starts in the last room used")); });
   lyrionRoomSettings(el);
   pluginPages(el);
@@ -3284,6 +3286,25 @@ function applyHouse() {
   }
   if (!on("features", "archive")) A.archive = [];
   phoneTab();
+}
+// Trail Cams (#12): the small screens that asked for music, each with its room and the rooms after it (none: any room playing)
+function drawTrailCams(el) {
+  const box = $("#set-trailcams", el); if (!box) return;
+  api("/api/trailcams").then(r => {
+    const list = (r.cams || []).sort((a, b) => (a.name || a.cam).localeCompare(b.name || b.cam)); if (!list.length || !box.isConnected) return;
+    const rooms = (A.rooms || []).filter(p => !isGroup(p));
+    const pick = (cam, k, val, none) => `<select data-cam="${esc(cam)}" data-k="${k}"><option value="">${none}</option>${rooms.map(p => `<option value="${esc(p.playerid)}" ${p.playerid === val ? "selected" : ""}>${esc(roomName(p.playerid))}</option>`).join("")}</select>`;
+    box.innerHTML = section(T("For every device in the house"), "Trail Cams", list.map(c => {
+      const then = c.then || [];
+      return `<div class="set-row tc-row"><span><b>${esc(c.name || c.cam)}</b><em>${c.live ? T("On now") : T("Last seen {date}", { date: new Date((c.seen || 0) * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }) })}${c.pick ? " &middot; " + T("showing {room}, chosen on the screen", { room: esc(roomName(c.pick)) }) : ""}</em></span>
+        <span class="tc-rooms">${pick(c.cam, "room", c.room, T("As its own file says"))}${c.room ? [0, 1, 2].map(i => i <= then.length ? `<span class="dim">${T("then")}</span>${pick(c.cam, "then" + i, then[i] || "", i ? T("nothing more") : T("any room playing"))}` : "").join("") : ""}</span></div>`;
+    }).join(""));
+    box.querySelectorAll("select[data-cam]").forEach(sel => sel.addEventListener("change", () => {
+      const cam = sel.dataset.cam, get = k => (box.querySelector(`select[data-cam="${cam}"][data-k="${k}"]`) || {}).value || "";
+      const then = [0, 1, 2].map(i => get("then" + i)).filter(Boolean);
+      api("/api/trailcam", { cam: cam, room: get("room"), then: get("room") ? then : [] }).then(x => { if (x.error) return toast(x.error); toast(T("Saved")); drawTrailCams(el); }).catch(() => toast(T("The server didn't save it")));
+    }));
+  }).catch(() => {});
 }
 // the phone's fourth tab, this device's choice (Stations unless chosen; Search if the one chosen isn't there): the rest are behind More
 const PHONE_TABS = ["stations", "search", "playlists", "history", "vinyl", "genres", "spoken", "radio"];

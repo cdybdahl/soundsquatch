@@ -2376,6 +2376,8 @@ h3 .q-link { text-decoration: none; }
 .sheet-room span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-room .ic { width: 14px; height: 14px; flex: none; }
 .sheet-room.fixed { color: var(--dim); border-color: transparent; }
+.tc-rooms { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; justify-content: flex-end; max-width: 60%; }
+.tc-rooms select { max-width: 180px; }
 .sheet-room.in-row { position: static; margin-left: auto; }
 .st-top + .sheet-rooms { margin-top: 14px; }
 .sheet-rooms { display: flex; flex-wrap: wrap; gap: 8px; margin: 34px 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
