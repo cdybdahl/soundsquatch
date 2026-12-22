@@ -566,7 +566,7 @@ lvgl:
             y: 16
             height: 40
             width: SIZE_CONTENT
-            layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, pad_column: 4 }
+            layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 4 }
             on_click:
               - script.execute: rooms_open
             widgets:
@@ -754,7 +754,7 @@ lvgl:
             y: 16
             height: 40
             width: SIZE_CONTENT
-            layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, pad_column: 4 }
+            layout: { type: FLEX, flex_flow: ROW, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 4 }
             on_click:
               - script.execute: rooms_open
             widgets:
