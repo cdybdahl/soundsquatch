@@ -457,7 +457,7 @@ def analyse_side(path):
     """
     cmd = ["ffmpeg", "-v", "quiet", "-i", path, "-f", "s16le", "-ac", "2", "-ar", str(SR), "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
-    bal, corr, quiet_db, hum, rumble = [], [], [], [], []
+    bal, corr, quiet_db, hum, rumble, levels = [], [], [], [], [], []
     clicks = clipped = 0
     peak, seconds = 0.0, 0
     freqs = np.fft.rfftfreq(SR, 1 / SR)
@@ -474,6 +474,7 @@ def analyse_side(path):
         m = (L + R) / 2
         rl, rr, rm = float(np.sqrt(np.mean(L * L))) + 1e-9, float(np.sqrt(np.mean(R * R))) + 1e-9, float(np.sqrt(np.mean(m * m))) + 1e-9
         db = 20 * np.log10(rm)
+        levels.append((20 * np.log10(rl), 20 * np.log10(rr)))
         if db > -35:
             bal.append(20 * np.log10(rl / rr))
             corr.append(float(np.mean(L * R) / (rl * rr)))
@@ -493,4 +494,46 @@ def analyse_side(path):
     med = lambda v: round(float(np.median(v)), 2) if len(v) else None
     return {"seconds": seconds, "balance": med(bal), "corr": med(corr), "noise": med(quiet_db) if len(quiet_db) >= 5 else None,
             "hum": med(hum) if len(hum) >= 5 else None, "rumble": med(rumble), "clicks": round(clicks / (len(quiet_db) / 60), 1) if len(quiet_db) >= 5 else None,
-            "clipped": clipped, "peak": round(float(20 * np.log10(peak + 1e-9)), 1), "music": len(bal), "quiet": len(quiet_db)}
+            "clipped": clipped, "peak": round(float(20 * np.log10(peak + 1e-9)), 1), "music": len(bal), "quiet": len(quiet_db),
+            "dropout": channel_dropout(levels)}
+
+
+def channel_dropout(levels, run=30):
+    """A channel that went dead partway through (a loose plug or cable at the capture device), from the side's levels a
+    second at a time ((left dB, right dB)): a second is dead on one side when that channel is down near the floor (under
+    -40 dB) while the other plays (above -35) at least 20 dB louder. A stretch of dead seconds on the same side, broken
+    only by the quiet between songs and the odd second that isn't (a loud moment leaking across), counts once it holds
+    `run` seconds of them. The longest such stretch: which channel, from and to which second of the side, how many
+    seconds dead, how far down, and whether it stayed out to the end of the music. None when both channels played.
+    One side is enough: a record mixed hard to one side for half a minute still leaks into the other above the floor."""
+    def kind(l, r):
+        if max(l, r) < -35:
+            return None  # quiet: the lead-in, a gap, the run-out
+        if r < -40 and l - r >= 20:
+            return "right"
+        if l < -40 and r - l >= 20:
+            return "left"
+        return "ok"
+    ks = [kind(l, r) for l, r in levels]
+    music = [i for i, k in enumerate(ks) if k]
+    if not music:
+        return None
+    best, cur = None, None
+    for i, k in enumerate(ks):
+        if k in ("left", "right"):
+            if cur and cur["ch"] == k and cur["ok"] <= 5:
+                cur.update(until=i, ok=0)
+                cur["dead"].append(i)
+            else:
+                cur = {"ch": k, "at": i, "until": i, "ok": 0, "dead": [i]}
+        elif k == "ok" and cur:
+            cur["ok"] += 1
+        if cur and len(cur["dead"]) >= run and (not best or len(cur["dead"]) > len(best["dead"])):
+            best = dict(cur, dead=list(cur["dead"]))
+    if not best:
+        return None
+    ci = 1 if best["ch"] == "right" else 0
+    gap = sorted(abs(levels[i][0] - levels[i][1]) for i in best["dead"])
+    return {"ch": best["ch"], "at": best["at"], "until": best["until"], "seconds": len(best["dead"]),
+            "db": round(float(gap[len(gap) // 2]), 1), "to_end": bool(best["until"] >= music[-1] - 5),
+            "floor": round(float(sorted(levels[i][ci] for i in best["dead"])[len(best["dead"]) // 2]), 1)}

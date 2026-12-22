@@ -9668,6 +9668,26 @@ def flac_seconds(path):
         return 0.0
 
 
+TAKE_MARK = "capture_problem"  # in a captured song's tags: what went wrong in its take, so the next take replaces it
+
+
+def dropout_in(dropout, a, b):
+    """What a channel dropout (turntable.channel_dropout, by seconds of the side) did to the song from a to b, as the mark
+    its file carries ("right channel dropped out"), or "" when the song is clear of it (ten seconds' overlap counts)."""
+    if not dropout or min(b, dropout["until"]) - max(a, dropout["at"]) < 10:
+        return ""
+    return f"{dropout['ch']} channel dropped out"
+
+
+def take_marked(path):
+    """Whether a captured song's take is marked as spoiled (a channel dropped out in it): the next take replaces it."""
+    try:
+        from mutagen.flac import FLAC
+        return bool(FLAC(path).get(TAKE_MARK))
+    except Exception:
+        return False
+
+
 def set_aside(path):
     """A file moved out of the library into music-removed (never deleted), beside where it was: a capture replaced."""
     rel = os.path.relpath(path, capture_dir())
@@ -9688,8 +9708,9 @@ def tt_side(path, s0, s1, gaps):
         if s1 - s0 < 20:
             return
         marks = [m for m in TT.get("marks", []) if s0 - 900 < m["start"] < s1 - 5]
+        dropout = None
         try:
-            tt_signal(path, [m for m in marks if m["start"] > s0 - 30])
+            dropout = (tt_signal(path, [m for m in marks if m["start"] > s0 - 30]) or {}).get("dropout")
         except Exception as e:
             note_error(f"turntable signal: {type(e).__name__}: {e}"[:200])
         by = {}
@@ -9744,7 +9765,7 @@ def tt_side(path, s0, s1, gaps):
             have = [f for f in os.listdir(folder) if f.endswith(".flac")] if os.path.isdir(folder) else []
             if rec and pos:  # this record's song captured already: the house keeps one take, a whole one
                 mine = [f for f in have if f.startswith(pos + " ")]
-                if mine and not partial_take(flac_seconds(os.path.join(folder, mine[0])), known, end - start):
+                if mine and not partial_take(flac_seconds(os.path.join(folder, mine[0])), known, end - start) and not take_marked(os.path.join(folder, mine[0])):
                     continue
                 for f in mine:  # only a part of it (a restart cut it short): this longer take in its place, the part kept aside
                     set_aside(os.path.join(folder, f))
@@ -9771,6 +9792,9 @@ def tt_side(path, s0, s1, gaps):
                     f.update(vinyl_numbers(pos, sides))
                 if rec:
                     f.update(record_tags(rec[0]))
+                hit = dropout_in(dropout, start - s0, end - s0)
+                if hit:
+                    f[TAKE_MARK] = hit
                 f.save()
             except Exception as e:
                 note_error(f"turntable tags: {e}")
@@ -9939,20 +9963,30 @@ def tt_signal(path, marks):
             continue  # said once a fortnight at most
         a.update(at=int(time.time()), id=f"{a['key']}-{int(time.time())}")
         kv_set("tt_alerts", (alerts + [a])[-50:])
+    return got
 
 
 def tt_judge(hist, now):
     """What the sides say, in plain words with what to try. The chain (balance, hum, speed) only from a pattern across
     many sides, so one odd pressing doesn't raise it; a record's own noise against the collection's usual."""
     out = []
-    recent = hist[-10:]
+    d = now.get("dropout")
+    if d:  # one side is enough: the songs it hit are already spoiled
+        mins = lambda s: f"{round(s / 60)} minute{'s' if round(s / 60) != 1 else ''}"
+        where = "from the start" if d["at"] < 30 else f"about {mins(d['at'])} in"
+        long = " and stayed out to the end of the side" if d["to_end"] else f" for about {mins(d['until'] - d['at'])}" if d["until"] - d["at"] >= 90 else f" for {d['until'] - d['at']} seconds"
+        what = f"{now['title']}, side {now['side']}" if now.get("title") and now.get("side") else now.get("title") or "The last side"
+        out.append({"key": f"dropout-{now.get('at', 0)}", "title": f"The {d['ch']} channel dropped out",
+                    "text": f"{what}: the {d['ch']} channel went silent {where}{long}. That's a connection, not the record: check the plug and the cable at the capture device. The songs it hit are marked, so playing the side again replaces them."})
+    recent = [h for h in hist[-10:] if not h.get("dropout")]  # a dropout is the connection: it says nothing of the cartridge
     bal = [h["balance"] for h in recent if h.get("balance") is not None]
     for sign, quieter in ((1, "right"), (-1, "left")):
         off = [b for b in bal if b * sign > 1.0]
         if len(bal) >= 8 and len(off) >= 8:
             db = round(sum(off) / len(off) * sign, 1)
-            out.append({"key": "balance", "title": f"The {quieter} channel is {db} dB quieter",
-                        "text": f"On {len(off)} of the last {len(bal)} sides, every record, so it's the chain, not the pressings. Check the cartridge's tracking force and azimuth (its tilt) and the stylus; then swap the turntable's left and right leads at the amplifier: if the quiet side moves, it's before the swap (cartridge, tonearm wiring, leads); if it stays, it's the amplifier or the interface."})
+            text = (f"On {len(off)} of the last {len(bal)} sides, every record: far more than a cartridge does, so it's a connection. Check the plugs and cables from the turntable to the amplifier and on to the capture device." if db > 12 else
+                    f"On {len(off)} of the last {len(bal)} sides, every record, so it's the chain, not the pressings. Check the cartridge's tracking force and azimuth (its tilt) and the stylus; then swap the turntable's left and right leads at the amplifier: if the quiet side moves, it's before the swap (cartridge, tonearm wiring, leads); if it stays, it's the amplifier or the interface.")
+            out.append({"key": "balance", "title": f"The {quieter} channel is {db} dB quieter", "text": text})
     if now.get("corr") is not None and now["corr"] < -0.2:
         out.append({"key": "polarity", "title": "One channel looks wired backwards",
                     "text": "The two channels are moving in opposite directions. Check the cartridge's four pin connections (one channel's + and − swapped) and the leads."})
