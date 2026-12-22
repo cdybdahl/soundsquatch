@@ -9962,9 +9962,10 @@ def tt_side(path, s0, s1, gaps):
         if s1 - s0 < 20:
             return
         marks = [m for m in TT.get("marks", []) if s0 - 900 < m["start"] < s1 - 5]
-        dropout = None
+        dropout, sig = None, {}
         try:
-            dropout = (tt_signal(path, [m for m in marks if m["start"] > s0 - 30]) or {}).get("dropout")
+            sig = tt_signal(path, [m for m in marks if m["start"] > s0 - 30]) or {}
+            dropout = sig.get("dropout")
         except Exception as e:
             note_error(f"turntable signal: {type(e).__name__}: {e}"[:200])
         cuts = side_plan(s0, s1, gaps, marks)
@@ -10033,7 +10034,7 @@ def tt_side(path, s0, s1, gaps):
         note_error(f"turntable side: {type(e).__name__}: {e}"[:200])
     finally:
         try:
-            keep_side(path, s0, s1, gaps, marks if "marks" in locals() else [])
+            keep_side(path, s0, s1, gaps, marks if "marks" in locals() else [], (sig if "sig" in locals() else {}).get("at"))
         except Exception as e:
             note_error(f"turntable keep side: {type(e).__name__}: {e}"[:200])
         if os.path.exists(path):
@@ -10048,7 +10049,7 @@ def tt_side(path, s0, s1, gaps):
 SIDES_KEPT = 8  # the last few whole sides, kept (FLAC, with their quiet moments and namings) so a change to the cutting can be tried on real sides
 
 
-def keep_side(path, s0, s1, gaps, marks):
+def keep_side(path, s0, s1, gaps, marks, signal_at=None):
     """The whole side, as the Ear wrote it, kept beside the data with what cut it (its clock, quiet moments and the
     namings), the newest SIDES_KEPT only: a fix to tt_side can then be re-run on real sides."""
     import subprocess
@@ -10059,10 +10060,16 @@ def keep_side(path, s0, s1, gaps, marks):
     name = time.strftime("%Y-%m-%d %H.%M.%S")
     subprocess.run(["ffmpeg", "-v", "quiet", "-y", "-i", path, "-c:a", "flac", "-compression_level", "5", os.path.join(d, name + ".flac")], timeout=900)
     with open(os.path.join(d, name + ".json"), "w") as f:
-        json.dump({"s0": s0, "s1": s1, "gaps": gaps, "marks": [{k: v for k, v in m.items() if k in ("start", "title", "pos", "rec", "artist", "album")} for m in marks]}, f)
-    kept = sorted(n[:-5] for n in os.listdir(d) if n.endswith(".json"))
+        json.dump({"s0": s0, "s1": s1, "gaps": gaps, "signal_at": signal_at, "marks": [{k: v for k, v in m.items() if k in ("start", "title", "pos", "rec", "artist", "album")} for m in marks]}, f)
+    if signal_at:  # the signal check's row for this side knows its recording (Squatchwave draws it)
+        hist = kv_get("tt_signal", []) or []
+        for h in hist:
+            if h.get("at") == signal_at:
+                h["kept"] = name
+        kv_set("tt_signal", hist)
+    kept = sorted(n[:-5] for n in os.listdir(d) if n.endswith(".json") and not n.endswith(".wave.json"))
     for old in kept[:-SIDES_KEPT]:
-        for ext in (".flac", ".json"):
+        for ext in (".flac", ".json", ".wave.json"):
             try:
                 os.remove(os.path.join(d, old + ext))
             except OSError:
@@ -10203,7 +10210,8 @@ def tt_signal(path, marks):
     got["speed"] = round(float(sorted(speeds)[len(speeds) // 2]), 4) if speeds else None
     rec = next((m["rec"] for m in marks if m.get("rec")), None)
     side = next((m.get("side") for m in marks if m.get("side")), "")
-    got.update(at=int(time.time()), id=rec[0] if rec else 0, title=rec[1] if rec else "", artist=rec[2] if rec else "", side=side)
+    got.update(at=int(time.time()), id=rec[0] if rec else 0, title=rec[1] if rec else "", artist=rec[2] if rec else "", side=side,
+               setup=(kv_get("tt_setup", {}) or {}).get("text", ""))
     hist = (kv_get("tt_signal", []) or []) + [got]
     kv_set("tt_signal", hist[-300:])
     for a in tt_judge(hist, got):
@@ -10213,6 +10221,98 @@ def tt_signal(path, marks):
         a.update(at=int(time.time()), id=f"{a['key']}-{int(time.time())}")
         kv_set("tt_alerts", (alerts + [a])[-50:])
     return got
+
+
+def turntable_setup(req):
+    """The turntable setup (cartridge, headshell, tracking force: free text), written when it changes; every side after
+    carries it. The old ones are kept, with when each began."""
+    text = str(req.get("text") or "").strip()[:200]
+    cur = kv_get("tt_setup", {}) or {}
+    if text != cur.get("text", ""):
+        kv_set("tt_setup", {"text": text, "since": int(time.time())})
+        kv_set("tt_setups", ((kv_get("tt_setups", []) or []) + [{"text": text, "since": int(time.time())}])[-50:])
+    return {"ok": True, "setup": kv_get("tt_setup", {}) or {}}
+
+
+def turntable_side_note(req):
+    """A captured side's notes (listening notes; its setup, when it differs from what was written then)."""
+    at = int(req.get("at") or 0)
+    hist = kv_get("tt_signal", []) or []
+    h = next((x for x in hist if x.get("at") == at), None)
+    if not h:
+        return {"error": "no such side"}
+    if "notes" in req:
+        h["notes"] = str(req.get("notes") or "").strip()[:4000]
+    if "setup" in req:
+        h["setup"] = str(req.get("setup") or "").strip()[:200]
+    kv_set("tt_signal", hist)
+    return {"ok": True}
+
+
+WAVE_LOCK = threading.Lock()
+
+
+def squatchwave(at):
+    """Squatchwave for a side of the signal check: its kept recording drawn (turntable.side_wave), set against the
+    house's digital copy of one of its songs when there is one (a file in the library). Worked out once, kept beside
+    the recording."""
+    hist = kv_get("tt_signal", []) or []
+    h = next((x for x in hist if x.get("at") == at), None)
+    if not h:
+        return {"error": "no such side"}
+    base = {k: h.get(k) for k in ("at", "id", "title", "artist", "side", "setup", "notes", "dropout", "balance", "noise", "hum", "clicks", "speed", "peak")}
+    d = os.path.join(DATA, "turntable", "sides")
+    name = h.get("kept")
+    if not name and os.path.isdir(d):  # a side kept before its row knew it: the recording written within minutes after it
+        for n in sorted(x[:-5] for x in os.listdir(d) if x.endswith(".json") and not x.endswith(".wave.json")):
+            try:
+                when = time.mktime(time.strptime(n, "%Y-%m-%d %H.%M.%S"))
+            except ValueError:
+                continue
+            if 0 <= when - at < 900:
+                name = n
+                break
+    if not name or not os.path.exists(os.path.join(d, name + ".flac")):
+        return dict(base, kept=False)
+    cache = os.path.join(d, name + ".wave.json")
+    if os.path.exists(cache):
+        with open(cache) as f:
+            return dict(base, kept=True, **json.load(f))
+    with WAVE_LOCK:
+        with open(os.path.join(d, name + ".json")) as f:
+            side = json.load(f)
+        s0 = side["s0"]
+        songs, seen = [], set()
+        for m in sorted(side.get("marks") or [], key=lambda m: m["start"]):
+            t = (m.get("title") or "").strip()
+            if m["start"] >= s0 - 30 and t and t not in seen and (not h.get("id") or (m.get("rec") or [0])[0] == h["id"]):
+                seen.add(t)
+                songs.append([round(max(0.0, m["start"] - s0), 1), t])
+        ref = None
+        try:  # a digital copy in the library: the record's own album's file for one of its songs, a minute or longer
+            row = next((r for r in physical_now()[1] if r[0] == h.get("id")), None)
+            aid = row[8] if row and len(row) > 8 and isinstance(row[8], int) else 0
+            files = {}
+            for ver in ([aid] + [v[0] for v in (next((a for a in library["albums"] if a[0] == aid), [None] * 11)[10] or [])]) if aid else []:
+                for t in rpc("", "titles", "0", "200", f"album_id:{ver}", "tags:ud").get("titles_loop") or []:
+                    u = t.get("url") or ""
+                    if u.startswith("file://") and float(t.get("duration") or 0) >= 90 and not re.search(r"/From vinyl/", urllib.parse.unquote(u)):
+                        files.setdefault(match.title_word(match.bare(t.get("title") or "")), urllib.parse.unquote(u[7:]))
+            for at_s, title in songs:
+                p = files.get(match.title_word(match.bare(title)))
+                if p and os.path.exists(p):
+                    ref = {"path": p, "at": at_s, "title": title}
+                    break
+        except Exception as e:
+            note_error(f"Squatchwave copy: {type(e).__name__}: {e}"[:200])
+        got = turntable.side_wave(os.path.join(d, name + ".flac"), [[g[0] - s0, g[1] - s0] for g in side.get("gaps") or []], ref, h.get("dropout"))
+        got["songs"] = songs
+        if ref and got.get("ref"):
+            got["ref"]["title"] = ref["title"]
+            got["ref"]["file"] = os.path.basename(ref["path"])
+        with open(cache, "w") as f:
+            json.dump(got, f)
+        return dict(base, kept=True, **got)
 
 
 def tt_judge(hist, now):
@@ -10226,7 +10326,7 @@ def tt_judge(hist, now):
         long = " and stayed out to the end of the side" if d["to_end"] else f" for about {mins(d['until'] - d['at'])}" if d["until"] - d["at"] >= 90 else f" for {d['until'] - d['at']} seconds"
         what = f"{now['title']}, side {now['side']}" if now.get("title") and now.get("side") else now.get("title") or "The last side"
         out.append({"key": f"dropout-{now.get('at', 0)}", "title": f"The {d['ch']} channel dropped out",
-                    "text": f"{what}: the {d['ch']} channel went silent {where}{long}. That's a connection, not the record: check the plug and the cable at the capture device. The songs it hit are marked, so playing the side again replaces them."})
+                    "text": f"{what}: the {d['ch']} channel went silent {where}{long}. Silence like that is a broken connection, not the record. If you heard it in the room too, it's at the turntable or amplifier end: the cartridge clips, the turntable's plugs, the amplifier's input. If not, it's the cable to the capture device. The songs it hit are marked, so playing the side again replaces them."})
     recent = [h for h in hist[-10:] if not h.get("dropout")]  # a dropout is the connection: it says nothing of the cartridge
     bal = [h["balance"] for h in recent if h.get("balance") is not None]
     for sign, quieter in ((1, "right"), (-1, "left")):
@@ -11031,7 +11131,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path in ("/turntable.flac", "/turntable.mp3"):
                 return self.turntable_stream(url.path.endswith(".mp3"))
             if url.path == "/api/turntable/signal":
-                return self.reply({"sides": (kv_get("tt_signal", []) or [])[-60:], "alerts": kv_get("tt_alerts", []) or []})
+                return self.reply({"sides": (kv_get("tt_signal", []) or [])[-60:], "alerts": kv_get("tt_alerts", []) or [], "setup": kv_get("tt_setup", {}) or {}})
+            if url.path == "/api/turntable/wave":
+                return self.reply(squatchwave(int(qs.get("at") or 0)))
             if url.path == "/api/record":
                 rid = int(qs.get("id") or 0)
                 rec = next((r for r in (kv_get("discogs", {}) or {}).get("records", []) if r[0] == rid), None)
@@ -11284,7 +11386,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             return self.pass_to_lms("POST", body)
         guarded = {"/api/ma/config/save", "/api/ma/config/action", "/api/settings", "/api/import", "/api/album-genres", "/api/track-title", "/api/track-titles", "/api/art", "/api/remove", "/api/restore", "/api/artist-photo",
-                   "/api/ban", "/api/lean", "/api/station-edit", "/api/trailcam", "/api/artist-tags", "/api/artist-who", "/api/story-pick"}  # what changes the house for everyone: settings, files, never-play, stations
+                   "/api/ban", "/api/lean", "/api/station-edit", "/api/trailcam", "/api/turntable/setup", "/api/turntable/side", "/api/artist-tags", "/api/artist-who", "/api/story-pick"}  # what changes the house for everyone: settings, files, never-play, stations
         if self.path in guarded and not pin_ok(self.headers.get("X-Soundsquatch-PIN")):
             return self.reply({"error": "pin", "pin": True}, status=403)
         routes = {"/api/here-timing": lambda r: (print(f"here: heard {int(r.get('ms') or 0)} ms after {str(r.get('what') or '')[:30]!r} ({int(r.get('waits') or 0)} waits) from {(self.headers.get('User-Agent') or '')[:60]!r}", flush=True), {"ok": True})[1],
@@ -11294,7 +11396,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/rate-track": rate_track, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/track-titles": track_titles_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/queue-do": queue_do, "/api/queue-next": queue_next, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do, "/api/trailcam": trailcam_set,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/track-titles": track_titles_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/queue-do": queue_do, "/api/queue-next": queue_next, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do, "/api/trailcam": trailcam_set, "/api/turntable/setup": turntable_setup, "/api/turntable/side": turntable_side_note,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:

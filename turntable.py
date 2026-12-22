@@ -537,3 +537,118 @@ def channel_dropout(levels, run=30):
     return {"ch": best["ch"], "at": best["at"], "until": best["until"], "seconds": len(best["dead"]),
             "db": round(float(gap[len(gap) // 2]), 1), "to_end": bool(best["until"] >= music[-1] - 5),
             "floor": round(float(sorted(levels[i][ci] for i in best["dead"])[len(best["dead"]) // 2]), 1)}
+
+
+# ───────────────────────── Squatchwave: a kept side drawn, and set against a digital copy ─────────────────────────
+WAVE_SR = 44100
+
+
+def _decode(path, start=None, dur=None, sr=WAVE_SR):
+    cmd = ["ffmpeg", "-v", "quiet"] + (["-ss", f"{start:.3f}"] if start is not None else []) + ["-i", path] + (["-t", f"{dur:.3f}"] if dur else []) + ["-ac", "2", "-ar", str(sr), "-f", "f32le", "-"]
+    return np.frombuffer(subprocess.run(cmd, capture_output=True, timeout=600).stdout, np.float32).reshape(-1, 2)
+
+
+def _db(x):
+    return float(20 * np.log10(np.sqrt(np.mean(np.square(x, dtype=np.float64))) + 1e-12)) if len(x) else -120.0
+
+
+def _psd(x, n=8192):
+    w = np.hanning(n)
+    segs = [x[i:i + n] * w for i in range(0, len(x) - n, n // 2)]
+    return np.mean([np.abs(np.fft.rfft(s)) ** 2 for s in segs], axis=0) if segs else np.zeros(n // 2 + 1)
+
+
+def side_wave(path, gaps=(), ref=None, dropout=None):
+    """What Squatchwave draws of a kept side (path, FLAC): each channel's level second by second, the clicks (sharp
+    spikes, as times), and the noise in the longest quiet moment (a spectrum, hum and all). With ref, a digital copy of
+    one of its songs (ref: {"path", "at": where the song starts in the side, s}): the two lined up (the offset found by
+    cross-correlation), 40 ms of both, the speed (from the offset at two points), and the capture's tone against the
+    copy's (1/6 octave, 0 dB at 1 kHz, per channel), kept clear of a dropout. Seconds from the side's start."""
+    out = {"levels": [], "clicks": []}
+    proc = subprocess.Popen(["ffmpeg", "-v", "quiet", "-i", path, "-ac", "2", "-ar", str(WAVE_SR), "-f", "f32le", "-"], stdout=subprocess.PIPE)
+    sec, prev = 0, None
+    while True:  # a second at a time: a whole side at full rate would not fit comfortably in memory
+        raw = proc.stdout.read(WAVE_SR * 8)
+        if len(raw) < 8:
+            break
+        x = np.frombuffer(raw[:len(raw) // 8 * 8], np.float32).reshape(-1, 2)
+        out["levels"].append([round(_db(x[:, 0]), 1), round(_db(x[:, 1]), 1)])
+        d = np.abs(np.diff(x[:, 0]))
+        if len(d) > 100:
+            hits = np.where(d > max(np.median(d) * 40, 0.02))[0]
+            last = -1e9
+            for h in hits:
+                if h - last > 2000 and len(out["clicks"]) < 5000:
+                    out["clicks"].append(round(sec + h / WAVE_SR, 2))
+                last = h
+        sec += 1
+    proc.wait()
+    out["seconds"] = sec
+    quiet = [g for g in gaps if g[1] - g[0] > 1.2]
+    if quiet:  # the noise floor: the longest quiet moment
+        g = max(quiet, key=lambda g: g[1] - g[0])
+        q = _decode(path, g[0] + 0.1, min(8.0, g[1] - g[0] - 0.2))
+        n = 16384 if len(q) > 16384 * 2 else 4096
+        P = _psd(q[:, 0], n) / (np.hanning(n) ** 2).sum()
+        f = np.fft.rfftfreq(n, 1 / WAVE_SR)
+        pts, nxt = [], 10.0
+        for i, fr in enumerate(f):
+            if 10 < fr < 22000 and fr >= nxt:
+                pts.append([round(float(fr), 1), round(float(10 * np.log10(P[i] + 1e-20)), 1)])
+                nxt = fr * 1.02
+        out["noise"] = {"at": [round(g[0], 1), round(g[1], 1)], "db": round(_db(q[:, 0]), 1), "points": pts}
+    if not ref:
+        return out
+    r = _decode(ref["path"])
+    if len(r) < WAVE_SR * 60:
+        return out
+    song = ref["at"]
+    cap = _decode(path, max(0, song - 25), min(len(r) / WAVE_SR + 50, 900))
+    base = max(0, song - 25)
+
+    def offset(t, win=8.0, search=40.0, guess=None):  # where ref time t is in the capture (side seconds)
+        a = r[int(t * WAVE_SR):int((t + win) * WAVE_SR), 0]
+        c0 = (song + t - search / 2) if guess is None else (guess + t - search / 2)
+        c0 = max(base, c0)
+        c = cap[int((c0 - base) * WAVE_SR):int((c0 - base + win + search) * WAVE_SR), 0]
+        if len(a) < WAVE_SR or len(c) < len(a):
+            return None
+        n = 1 << int(np.ceil(np.log2(len(c) + len(a))))
+        xc = np.fft.irfft(np.fft.rfft(c, n) * np.conj(np.fft.rfft(a, n)), n)
+        return c0 + np.argmax(xc[:len(c) - len(a) + 1]) / WAVE_SR - t  # the song's start in the side, by this point
+    o1 = offset(30.0)
+    if o1 is None:
+        return out
+    t2 = min(len(r) / WAVE_SR - 20, 30.0 + 250)
+    o2 = offset(t2, search=4.0, guess=o1) if t2 > 90 else None
+    out["ref"] = {"start": round(float(o1), 3)}
+    if o2 is not None:
+        out["speed"] = round(float(1 + (o2 - o1) / (t2 - 30.0)), 5)
+    span = min(60.0, len(r) / WAVE_SR - 40)
+    t0 = 30.0
+    if dropout:  # the tone from a stretch the dropout didn't touch
+        for cand in (30.0, 90.0, 150.0, 210.0):
+            a, b = o1 + cand, o1 + cand + span
+            if b < dropout["at"] or a > dropout["until"]:
+                t0 = cand
+                break
+    A = cap[int((o1 + t0 - base) * WAVE_SR):int((o1 + t0 + span - base) * WAVE_SR)]
+    B = r[int(t0 * WAVE_SR):int((t0 + span) * WAVE_SR)]
+    w = int(0.04 * WAVE_SR)
+    a40, b40 = A[WAVE_SR * 10:WAVE_SR * 10 + w, 0], B[WAVE_SR * 10:WAVE_SR * 10 + w, 0]
+    g = float(np.sqrt(np.mean(b40 ** 2) / (np.mean(a40 ** 2) + 1e-12)))
+    out["wave"] = {"capture": [round(float(v), 4) for v in a40[::4] * g], "digital": [round(float(v), 4) for v in b40[::4]], "at": round(float(o1 + t0 + 10), 2)}
+    freqs = np.fft.rfftfreq(8192, 1 / WAVE_SR)
+    top = 16000 if ref["path"].lower().endswith((".mp3", ".m4a", ".aac", ".ogg")) else 20000  # a lossy copy stops near 16 kHz
+    bands = [20 * 2 ** (k / 6) for k in range(0, 61) if 20 * 2 ** (k / 6) <= top]
+    resp = {"bands": [round(f, 1) for f in bands]}
+    for ch, name in ((0, "left"), (1, "right")):
+        PA, PB = _psd(A[:, ch]), _psd(B[:, ch])
+        vals = []
+        for f in bands:
+            sel = (freqs > f / 2 ** (1 / 12)) & (freqs < f * 2 ** (1 / 12))
+            vals.append(float(10 * np.log10(PA[sel].sum() / (PB[sel].sum() + 1e-20) + 1e-20)) if sel.any() else None)
+        k1 = min(range(len(bands)), key=lambda i: abs(bands[i] - 1000))
+        resp[name] = [round(v - vals[k1], 2) if v is not None and vals[k1] is not None else None for v in vals]
+    out["response"] = resp
+    return out

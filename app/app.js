@@ -2090,12 +2090,74 @@ function signalCheck(el) {
     const fresh = (d.alerts || []).filter(a => Date.now() / 1000 - a.at < 30 * 86400).reverse();
     const v = (x, unit, dp) => x == null ? "&mdash;" : (x > 0 && unit === " dB" && dp == null ? "+" : "") + (+x).toFixed(dp == null ? 1 : dp) + unit;
     const when = t => new Date(t * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" });
+    A.ttSetup = (d.setup || {}).text || "";
     box.innerHTML = `<div class="kicker">${icon("disc")} ${T("The signal check")}</div><h2>${T("How the turntable sounds")}</h2>
+      <div class="tt-setup" id="tt-setup">${ttSetupLine()}</div>
       ${fresh.length ? fresh.map(a => `<div class="tt-alert"><b>${esc(a.title)}</b><p>${esc(a.text)}</p><i>${when(a.at)}</i></div>`).join("") : `<p class="dim">${T("Nothing to look into: balance, hum, speed and levels are where they should be.")}</p>`}
       <div class="tt-sides"><div class="tt-row h"><span>${T("Side")}</span><span>${T("Balance")}</span><span>${T("Surface")}</span><span>${T("Hum")}</span><span>${T("Clicks")}</span><span>${T("Speed")}</span><span>${T("Peak")}</span></div>${d.sides.slice().reverse().slice(0, 12).map(x =>
-        `<div class="tt-row"><span>${x.id ? `<a href="#/record/${esc(String(x.id))}"><b>${esc(x.title || T("A side"))}</b></a>` : `<b>${esc(x.title || T("A side"))}</b>`}${x.side ? " &middot; " + esc(x.side) : ""}<i>${when(x.at)}</i></span>${x.dropout ? `<span class="bad">${x.dropout.ch === "right" ? T("Right out") : T("Left out")}</span>` : `<span>${v(x.balance, " dB")}</span>`}<span>${v(x.noise, " dB", 0)}</span><span>${v(x.hum, " dB", 0)}</span><span>${x.clicks == null ? "&mdash;" : Math.round(x.clicks) + "/min"}</span><span>${x.speed ? ((x.speed - 1) * 100 >= 0 ? "+" : "") + ((x.speed - 1) * 100).toFixed(2) + "%" : "&mdash;"}</span><span class="${x.clipped > 50 ? "bad" : ""}">${v(x.peak, " dB", 1)}</span></div>`).join("")}</div>
+        `<div class="tt-row tap" data-act="wave" data-v="${x.at}"><span>${x.id ? `<a href="#/record/${esc(String(x.id))}"><b>${esc(x.title || T("A side"))}</b></a>` : `<b>${esc(x.title || T("A side"))}</b>`}${x.side ? " &middot; " + esc(x.side) : ""}<i>${when(x.at)}</i></span>${x.dropout ? `<span class="bad">${x.dropout.ch === "right" ? T("Right out") : T("Left out")}</span>` : `<span>${v(x.balance, " dB")}</span>`}<span>${v(x.noise, " dB", 0)}</span><span>${v(x.hum, " dB", 0)}</span><span>${x.clicks == null ? "&mdash;" : Math.round(x.clicks) + "/min"}</span><span>${x.speed ? ((x.speed - 1) * 100 >= 0 ? "+" : "") + ((x.speed - 1) * 100).toFixed(2) + "%" : "&mdash;"}</span><span class="${x.clipped > 50 ? "bad" : ""}">${v(x.peak, " dB", 1)}</span></div>`).join("")}</div>
       <p class="plan-note">${T("Balance is left over right (+ means the right is quieter); surface is the noise between songs; hum is 60 Hz above that noise; speed is against the house's own copies of the songs. One odd side is the pressing; the same thing side after side is the chain.")}</p>`;
   }).catch(() => {});
+}
+// the turntable setup: one line, changed when the cartridge or headshell is; every side captured after carries it
+const ttSetupLine = () => `<span class="dim">${T("Turntable setup")}</span> ${A.ttSetup ? `<b>${esc(A.ttSetup)}</b>` : `<span class="dim">&mdash;</span>`} <button class="linkish" data-act="ttSetup">${T("Change")}</button>`;
+/* Squatchwave: a captured side drawn, and set against the house's digital copy of one of its songs */
+const SQW = { acc: "#d9a55b", ink: "rgba(242,236,226,.78)", grid: "rgba(242,236,226,.08)", bad: "#e0705a" };
+function sqwTimeline(w) {
+  const W = 900, H = 170, n = w.levels.length || 1, x = i => i / n * W, y = d => 10 + (Math.max(-90, Math.min(0, d)) / -90) * (H - 30);
+  const line = ch => w.levels.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v[ch]).toFixed(1)}`).join("");
+  let g = "";
+  if (w.dropout) g += `<rect x="${x(w.dropout.at)}" y="0" width="${x(w.dropout.until) - x(w.dropout.at)}" height="${H - 20}" fill="${SQW.bad}" opacity=".13"/><text x="${x(w.dropout.at) + 6}" y="14" style="fill:${SQW.bad};font-weight:600">${w.dropout.ch === "right" ? T("Right channel silent") : T("Left channel silent")} ${mmss(w.dropout.at)}–${mmss(w.dropout.until)}</text>`;
+  [-20, -40, -60, -80].forEach(d => g += `<line x1="0" x2="${W}" y1="${y(d)}" y2="${y(d)}" stroke="${SQW.grid}"/><text x="${W + 6}" y="${y(d) + 4}">${d}</text>`);
+  (w.songs || []).forEach(([t, name], i) => { const nx = (w.songs[i + 1] || [n])[0], room = Math.max(4, Math.floor((x(nx) - x(t)) / 6.2)); g += `<line x1="${x(t)}" x2="${x(t)}" y1="0" y2="${H - 20}" stroke="rgba(242,236,226,.22)" stroke-dasharray="2 3"/><text x="${x(t) + 4}" y="${H - 6}">${esc(name.length > room ? name.slice(0, room - 1) + "…" : name)}</text>`; });
+  (w.clicks || []).forEach(c => g += `<line x1="${x(c).toFixed(1)}" x2="${x(c).toFixed(1)}" y1="${H - 24}" y2="${H - 18}" stroke="${SQW.acc}" opacity=".6"/>`);
+  return `<svg viewBox="0 0 ${W + 30} ${H}">${g}<path d="${line(0)}" fill="none" stroke="${SQW.ink}" stroke-width="1.2"/><path d="${line(1)}" fill="none" stroke="${SQW.acc}" stroke-width="1.2"/></svg>`;
+}
+function sqwWave(w) {
+  const H = 150, c = w.wave.capture, d = w.wave.digital, m = Math.max(...c.map(Math.abs), ...d.map(Math.abs)) * 1.1 || 1;
+  const p = arr => arr.map((v, i) => `${i ? "L" : "M"}${(i / (arr.length - 1) * 430).toFixed(1)},${(H / 2 - v / m * (H / 2 - 8)).toFixed(1)}`).join("");
+  return `<svg viewBox="0 0 430 ${H}"><line x1="0" x2="430" y1="${H / 2}" y2="${H / 2}" stroke="${SQW.grid}"/><path d="${p(d)}" fill="none" stroke="${SQW.ink}" stroke-width="1.4"/><path d="${p(c)}" fill="none" stroke="${SQW.acc}" stroke-width="1.4" opacity=".9"/><text x="0" y="${H - 2}">0 ms</text><text x="400" y="${H - 2}">40 ms</text></svg>`;
+}
+function sqwResponse(w) {
+  const H = 170, b = w.response.bands, top = b[b.length - 1], lx = f => Math.log(f / 20) / Math.log(top / 20) * 430, y = v => H / 2 - Math.max(-9, Math.min(9, v)) / 9 * (H / 2 - 14);
+  const p = arr => { let s = "", on = false; arr.forEach((v, i) => { if (v == null) { on = false; return; } s += `${on ? "L" : "M"}${lx(b[i]).toFixed(1)},${y(v).toFixed(1)}`; on = true; }); return s; };
+  let g = `<rect x="0" y="${y(3)}" width="430" height="${y(-3) - y(3)}" fill="rgba(242,236,226,.04)"/>`;
+  [-6, -3, 0, 3, 6].forEach(v => g += `<line x1="0" x2="430" y1="${y(v)}" y2="${y(v)}" stroke="${v ? SQW.grid : "rgba(242,236,226,.2)"}"/><text x="436" y="${y(v) + 4}">${v > 0 ? "+" : ""}${v}</text>`);
+  [[50, "50"], [100, "100"], [500, "500"], [1000, "1k"], [5000, "5k"], [10000, "10k"]].filter(f => f[0] < top).forEach(([f, t]) => g += `<text x="${lx(f) - 8}" y="${H - 2}">${t}</text>`);
+  return `<svg viewBox="0 0 460 ${H}">${g}<path d="${p(w.response.left)}" fill="none" stroke="${SQW.ink}" stroke-width="1.6"/><path d="${p(w.response.right)}" fill="none" stroke="${SQW.acc}" stroke-width="1.6"/></svg>`;
+}
+function sqwNoise(w) {
+  const W = 900, H = 190, NW = 860, pts = w.noise.points, lx = f => Math.log(f / 10) / Math.log(22000 / 10) * NW;
+  const vs = pts.map(p => p[1]), hi = Math.ceil(Math.max(...vs) / 10) * 10 + 5, lo = Math.floor(Math.min(...vs) / 10) * 10;
+  const y = v => 10 + (hi - Math.max(lo, Math.min(hi, v))) / (hi - lo || 1) * (H - 32);
+  let g = ""; for (let v = hi - 5; v > lo; v -= 20) g += `<line x1="0" x2="${NW}" y1="${y(v)}" y2="${y(v)}" stroke="${SQW.grid}"/><text x="${NW + 6}" y="${y(v) + 4}">${v}</text>`;
+  [[20, "20 Hz"], [60, "60"], [120, "120"], [1000, "1k"], [10000, "10k"]].forEach(([f, t]) => g += `<text x="${lx(f) - 6}" y="${H - 2}">${t}</text>`);
+  [60, 120, 180, 240, 300].forEach(f => g += `<line x1="${lx(f)}" x2="${lx(f)}" y1="10" y2="${H - 22}" stroke="${SQW.bad}" stroke-dasharray="2 3" opacity=".35"/>`);
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${lx(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
+  return `<svg viewBox="0 0 ${W + 30} ${H}">${g}<path d="${path}" fill="none" stroke="${SQW.acc}" stroke-width="1.3"/><text x="${lx(310) + 4}" y="22" style="fill:${SQW.bad}">${T("hum and its harmonics: every 60 Hz")}</text></svg>`;
+}
+function sqwSheet(w) {
+  const key = (a, b) => `<div class="sqw-key"><span><i style="background:${SQW.ink}"></i>${a}</span><span><i style="background:${SQW.acc}"></i>${b}</span></div>`;
+  const when = new Date(w.at * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric", year: "numeric" });
+  const tile = (big, small, bad) => `<div class="sqw-tile${bad ? " bad" : ""}"><b>${big}</b><span>${small}</span></div>`;
+  const sp = w.speed ? (w.speed - 1) * 100 : null, perMin = w.clicks && w.clicks.length && w.seconds ? Math.round(w.clicks.length / w.seconds * 60) : w.clicks;
+  const tiles = [w.dropout ? tile(mmss(w.dropout.until - w.dropout.at), w.dropout.ch === "right" ? T("right channel silent") : T("left channel silent"), true) : tile((w.balance > 0 ? "+" : "") + (+w.balance || 0).toFixed(1) + " dB", T("balance")),
+    sp != null ? (Math.abs(sp) < 0.005 ? tile("0.00%", T("on speed")) : tile((sp >= 0 ? "+" : "") + sp.toFixed(2) + "%", sp > 0 ? T("speed (slow)") : T("speed (fast)"))) : "",
+    (w.noise && w.noise.db != null) || typeof w.noise === "number" ? tile((w.noise && w.noise.db != null ? w.noise.db : w.noise) + " dB", T("surface noise")) : "",
+    perMin != null && typeof perMin === "number" ? tile(perMin + "/min", T("clicks")) : ""].join("");
+  const chart = (title, note, svg, k) => `<div class="sqw-panel"><h4>${title}</h4><p>${note}</p>${svg}${k || ""}</div>`;
+  const body = !w.kept ? `<p class="dim">${T("Only the last few sides are kept whole, and this one isn't among them, so there's nothing to draw.")}</p>`
+    : `${chart(T("The side, second by second"), T("Each channel's level. Ticks along the bottom are clicks."), sqwTimeline(w), key(T("Left"), T("Right")))}
+      ${w.wave && w.response ? `<div class="sqw-two">${chart(T("Capture against the digital copy"), T("40 ms of {song}, lined up to the sample.", { song: esc(w.ref.title) }), sqwWave(w), key(T("Digital copy"), T("Your capture")))}
+        ${chart(T("What the turntable adds"), T("Your capture's tone against the digital copy. Flat is faithful; the band is ±3 dB."), sqwResponse(w), key(T("Left"), T("Right")))}</div>`
+        : `<p class="dim">${T("No digital copy of these songs in the library to compare with.")}</p>`}
+      ${w.noise && w.noise.points ? chart(T("Between the songs"), T("The noise in the quietest moment: hiss across the top, hum as spikes at the bottom."), sqwNoise(w)) : ""}`;
+  return `<div class="sqw" data-at="${w.at}"><div class="kicker">Squatchwave</div><h3>${esc(w.title || T("A side"))}${w.side ? " &middot; " + T("side {s}", { s: esc(w.side) }) : ""}</h3>
+    <div class="dim">${esc(w.artist || "")}${w.artist ? " &middot; " : ""}${when}</div>
+    <div class="sqw-tiles">${tiles}</div>${body}
+    <div class="sqw-notes"><label>${T("Turntable setup")}<input data-sqw="setup" value="${esc(w.setup || "")}" placeholder="${T("Cartridge, headshell, tracking force")}"></label>
+      <label>${T("Notes")}<textarea data-sqw="notes" rows="3" placeholder="${T("What you heard, what you changed")}">${esc(w.notes || "")}</textarea></label>
+      <button class="btn" data-act="sqwSave">${T("Save")}</button></div></div>`;
 }
 // the record on the turntable now, at the head of the Vinyl page
 function ttPanel() {
@@ -6562,6 +6624,25 @@ if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matche
   document.addEventListener("scroll", e => { const t = e.target; if (t && t.matches && t.matches(HS)) hsState(t); }, true);
   window.addEventListener("resize", () => { if (!A.hsT) A.hsT = requestAnimationFrame(hsSweep); });
 }
+ACT.wave = (v, t, e) => {
+  if (e && e.target && e.target.closest("a")) return; // the record's own link
+  openSheet(`<div class="sqw"><div class="kicker">Squatchwave</div>${gathering()}</div>`, "sqw-card");
+  api("/api/turntable/wave?at=" + encodeURIComponent(v)).then(w => { const card = document.querySelector("#sheet .sqw"); if (!card) return; if (w.error) { card.innerHTML = `<p class="dim">${esc(w.error)}</p>`; return; } card.outerHTML = sqwSheet(w); })
+    .catch(() => { const card = document.querySelector("#sheet .sqw"); if (card) card.innerHTML = `<p class="dim">${T("The server didn't answer")}</p>`; });
+};
+ACT.sqwSave = (v, t) => {
+  const box = t.closest(".sqw"), get = k => (box.querySelector(`[data-sqw="${k}"]`) || {}).value || "";
+  api("/api/turntable/side", { at: +box.dataset.at, notes: get("notes"), setup: get("setup") }).then(x => { if (x.error) return toast(x.error); toast(T("Saved")); if (current && current.kind === "vinyl") signalCheck(current.el); }).catch(() => toast(T("The server didn't save it")));
+};
+ACT.ttSetup = () => {
+  const box = $("#tt-setup"); if (!box) return;
+  box.innerHTML = `<input data-tt-setup value="${esc(A.ttSetup || "")}" placeholder="${T("Cartridge, headshell, tracking force")}"><button class="btn" data-act="ttSetupSave">${T("Save")}</button>`;
+  $("input", box).focus();
+};
+ACT.ttSetupSave = () => {
+  const i = document.querySelector("[data-tt-setup]"); if (!i) return;
+  api("/api/turntable/setup", { text: i.value }).then(x => { if (x.error) return toast(x.error); A.ttSetup = (x.setup || {}).text || ""; const box = $("#tt-setup"); if (box) box.innerHTML = ttSetupLine(); toast(T("Saved")); }).catch(() => toast(T("The server didn't save it")));
+};
 ACT.camUpdate = v => api("/api/trailcam", { cam: v, update: true }).then(x => { if (x.error) return toast(x.error); toast(T("Updating… the screen restarts when it's done")); drawTrailCams(document); }).catch(() => toast(T("The server didn't save it")));
 ACT.hsGo = (v, t) => { const sc = t.closest(".hs-wrap").querySelector(HS); if (sc) sc.scrollBy({ left: +v * sc.clientWidth * 0.8, behavior: "smooth" }); };
 // a format in words: DSD by its rate (DSD64 is 64 × 44.1 kHz), lossless by bits and rate, the rest by bitrate

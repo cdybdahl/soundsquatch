@@ -1,0 +1,36 @@
+"""Capture notes (2026-12-22): the turntable setup is written once, when it changes, and every side after carries it;
+a side's own notes and setup are kept with its signal check row; Squatchwave says so plainly when a side wasn't kept."""
+import os, sys, tempfile, unittest
+os.environ["SOUNDSQUATCH_DATA"] = tempfile.mkdtemp()
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import soundsquatch as ss  # noqa: E402
+
+ss.setup()
+
+
+class Notes(unittest.TestCase):
+    def setUp(self):
+        ss.kv_set("tt_setup", {}); ss.kv_set("tt_setups", [])
+        ss.kv_set("tt_signal", [{"at": 100, "title": "Millions Now Living Will Never Die", "side": "B"}])
+
+    def test_setup_kept_with_its_history(self):
+        ss.turntable_setup({"text": "Nagaoka MP-200"})
+        ss.turntable_setup({"text": "Nagaoka MP-200"})  # unchanged: not a new one
+        ss.turntable_setup({"text": "Ortofon 2M Blue · new headshell"})
+        self.assertEqual(ss.kv_get("tt_setup")["text"], "Ortofon 2M Blue · new headshell")
+        self.assertEqual([x["text"] for x in ss.kv_get("tt_setups")], ["Nagaoka MP-200", "Ortofon 2M Blue · new headshell"])
+
+    def test_a_side_s_notes_and_setup(self):
+        self.assertEqual(ss.turntable_side_note({"at": 100, "notes": "popping in A Survey", "setup": "2M Blue"}), {"ok": True})
+        h = ss.kv_get("tt_signal")[0]
+        self.assertEqual((h["notes"], h["setup"]), ("popping in A Survey", "2M Blue"))
+        self.assertIn("error", ss.turntable_side_note({"at": 999, "notes": "x"}))
+
+    def test_a_side_not_kept_says_so(self):
+        w = ss.squatchwave(100)
+        self.assertFalse(w["kept"])
+        self.assertEqual(w["title"], "Millions Now Living Will Never Die")
+
+
+if __name__ == "__main__":
+    unittest.main()

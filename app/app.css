@@ -1562,6 +1562,30 @@ html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
 .tt-row.h { font: 700 10px var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
 .tt-row b { font-weight: 600; } .tt-row i { display: block; font-style: normal; color: var(--dim); font-size: 12px; }
 .tt-row .bad { color: #f0a08a; }
+.tt-row.tap { cursor: pointer; } .tt-row.tap:hover { background: rgba(242, 236, 226, .03); }
+.tt-setup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; font: 15px var(--sans); }
+.tt-setup input { flex: 1; min-width: 220px; max-width: 520px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
+/* Squatchwave */
+.sheet-card.sqw-card { width: min(980px, 94vw); max-height: 88vh; }
+.sqw-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 18px 0 6px; }
+.sqw-tile { background: var(--bg3); border-radius: 12px; padding: 12px 14px; }
+.sqw-tile b { display: block; font: 600 24px var(--sans); color: var(--ink); font-variant-numeric: tabular-nums; }
+.sqw-tile span { font: 12px var(--sans); color: var(--dim); }
+.sqw-tile.bad b { color: #e0705a; }
+.sqw-panel { margin: 22px 0 0; }
+.sqw-panel h4 { font: 700 11px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); margin: 0 0 4px; }
+.sqw-panel p { font: 14px/1.45 var(--serif); color: var(--dim); margin: 2px 0 8px; }
+.sqw svg { width: 100%; height: auto; display: block; overflow: visible; }
+.sqw svg text { font: 11px var(--sans); fill: var(--faint); }
+.sqw-key { display: flex; gap: 16px; font: 12px var(--sans); color: var(--dim); margin-top: 6px; }
+.sqw-key i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.sqw-two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.sqw-notes { display: grid; gap: 12px; margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--rule); }
+.sqw-notes label { display: grid; gap: 6px; font: 700 11px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.sqw-notes input, .sqw-notes textarea { font: 15px/1.45 var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink); background: var(--bg3); border: 1px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+.sqw-notes .btn { justify-self: start; }
+@media (max-width: 700px) { .sqw-two { grid-template-columns: 1fr; } .sqw-tiles { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 640px) { .tt-row { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); } .tt-row > span:nth-child(n+5) { display: none; } }
 /* the record's tracklist on the turntable's screens: the song playing marked, those heard ticked */
 .tt-tl { margin: 4px 0 22px; }

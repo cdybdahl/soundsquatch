@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))) i
 import soundsquatch as ss  # noqa: E402
 
 d = os.path.join(ss.DATA, "turntable", "sides")
-names = sorted(n[:-5] for n in os.listdir(d) if n.endswith(".json")) if os.path.isdir(d) else []
+names = sorted(n[:-5] for n in os.listdir(d) if n.endswith(".json") and not n.endswith(".wave.json")) if os.path.isdir(d) else []
 if not names:
     sys.exit("no kept sides yet")
 name = sys.argv[1] if len(sys.argv) > 1 else names[-1]
