@@ -9342,8 +9342,11 @@ def tt_lengths(rec):
     (by title); kept once found."""
     k = f"tl:{rec[0]}"
     out = kv_get(k)
-    if out:
-        return out
+    if out and len(out) >= sum(1 for t in discogs_release(rec[0]).get("tracks") or [] if t["type"] == "track"):
+        return out  # (one kept before partial lengths were asked again is asked again now)
+    part = kv_get(k + ":part")  # some lengths found, not all: asked again a week later (MusicBrainz grows)
+    if part and time.time() - part.get("at", 0) < 7 * 86400:
+        return part.get("out") or {}
     tracks = [t for t in discogs_release(rec[0]).get("tracks") or [] if t["type"] == "track"]
 
     def secs(d):
@@ -9361,18 +9364,28 @@ def tt_lengths(rec):
             try:
                 q = f'artist:"{rec[2].replace(chr(34), "")}" AND release:"{rec[1].strip().replace(chr(34), "")}"'
                 rs = mb_get("release", query=q, limit=10).get("releases") or []
-                rel = next((x for x in rs if x.get("track-count") == len(tracks)), None)
-                if rel:
+                want = {lms_qobuz.plain(t["title"]) for t in tracks} - set(others)
+                # the edition whose songs best match (a reissue's bonus songs or a missing one no longer rule it out):
+                # the closest in song count first, three at most, stopping once every song has a length
+                for rel in sorted(rs, key=lambda x: abs((x.get("track-count") or 0) - len(tracks)))[:3]:
+                    got = {}
                     for m in mb_get("release/" + rel["id"], inc="recordings").get("media") or []:
                         for t in m.get("tracks") or []:
-                            others.setdefault(lms_qobuz.plain(t.get("title") or ""), (t.get("length") or 0) / 1000)
+                            if t.get("length"):
+                                got.setdefault(lms_qobuz.plain(t.get("title") or ""), t["length"] / 1000)
+                    for title, secs_ in got.items():
+                        others.setdefault(title, secs_)
+                    if not want - set(others):
+                        break
             except Exception as e:
                 note_error(f"song lengths: {e}")
         for t in tracks:
             if t["pos"] not in out and others.get(lms_qobuz.plain(t["title"])):
                 out[t["pos"]] = others[lms_qobuz.plain(t["title"])]
-    if out:
+    if out and len(out) >= len(tracks):
         kv_set(k, out)
+    elif out:
+        kv_set(k + ":part", {"at": time.time(), "out": out})
     return out
 
 
@@ -9764,7 +9777,9 @@ def recapture_list():
         return RECAPTURE["records"]
     from mutagen.flac import FLAC
     root, out = capture_dir(), []
-    recs = {(key(r[2]), lms_qobuz.plain(r[1].strip())): r for r in (kv_get("discogs", {}) or {}).get("records", [])}
+    recs = {}  # (artist, title) → every record of that name (two pressings of one record: the one the files fit is chosen below)
+    for r in (kv_get("discogs", {}) or {}).get("records", []):
+        recs.setdefault((key(r[2]), lms_qobuz.plain(r[1].strip())), []).append(r)
     secs = lambda d: (lambda m: int(m[1]) * 60 + int(m[2]) if m else 0)(re.match(r"^(\d+):(\d\d)$", d or ""))
     for d, _, files in os.walk(root) if os.path.isdir(root) else []:
         songs, heard = {}, set()  # its position → (spoiled why, seconds); the titles captured
@@ -9784,8 +9799,9 @@ def recapture_list():
             heard.add(track_word(re.sub(r" \(take \d+\)$", "", name[len(m.group(0)):-5])))
         if not songs:
             continue
-        r = recs.get((key(artist), lms_qobuz.plain(album.strip())))
-        tracks = [t for t in ((kv_get(f"dr:{r[0]}") or {}).get("tracks") or [] if r else []) if t.get("type") == "track" and re.match(r"^[A-Z]{1,2}\d*$", t.get("pos") or "")]
+        cands = [(c, [t for t in (kv_get(f"dr:{c[0]}") or discogs_release(c[0]) or {}).get("tracks") or [] if t.get("type") == "track" and re.match(r"^[A-Z]{1,2}\d*$", t.get("pos") or "")])
+                 for c in recs.get((key(artist), lms_qobuz.plain(album.strip())), [])]
+        r, tracks = next(((c, t) for c, t in cands if t and all(p in {x["pos"] for x in t} for p in songs)), cands[0] if cands else (None, []))
         side = lambda pos: re.match(r"^[A-Z]+", pos).group(0)
         if any(p not in {t["pos"] for t in tracks} for p in songs):
             tracks = []  # the files' sides aren't this release's (another pressing's tracklist): only what's marked can be said
@@ -9796,8 +9812,9 @@ def recapture_list():
         for pos, (why, got) in songs.items():
             if why:
                 spoiled.setdefault(why, []).append(pos)
+        lens = (kv_get(f"tl:{r[0]}") or (kv_get(f"tl:{r[0]}:part") or {}).get("out") or {}) if r else {}  # tt_lengths's: Discogs, the house's copy, MusicBrainz
         for t in tracks:
-            pos, want = t["pos"], secs(t.get("dur"))
+            pos, want = t["pos"], lens.get(t["pos"]) or secs(t.get("dur"))
             if pos in songs:
                 if not songs[pos][0] and want and partial_take(songs[pos][1], want, want + 10):
                     short.append(pos)
