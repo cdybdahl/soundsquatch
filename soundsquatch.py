@@ -8386,6 +8386,9 @@ def ap_keep_once():
             cur, total = int(st.get("playlist_cur_index") or 0), int(st.get("playlist_tracks") or 0)
             if total - cur - 1 > AP_LOW:
                 continue
+            now = next((t for t in st.get("playlist_loop") or [] if int(t.get("playlist index") or -1) == cur), {})
+            if "/turntable." in (now.get("url") or "") or now.get("title") == "The turntable":
+                continue  # the record playing in the room: nothing queued after it (Squatchmix came on at a side's end, 2026-12-22)
             seeds = ses["seeds"] if ses else ap_room_seeds(st, player)
             if not seeds:
                 continue
