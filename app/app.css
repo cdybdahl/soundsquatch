@@ -1568,6 +1568,8 @@ html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
 .linkish { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
 /* Squatchwave */
 .sheet-card.sqw-card { width: min(980px, 94vw); max-height: 88vh; }
+.sqw-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 10px; font-size: 14px; }
+.sqw-back svg { width: 16px; height: 16px; }
 .sqw-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 18px 0 6px; }
 .sqw-tile { background: var(--bg3); border-radius: 12px; padding: 12px 14px; }
 .sqw-tile b { display: block; font: 600 24px var(--sans); color: var(--ink); font-variant-numeric: tabular-nums; }

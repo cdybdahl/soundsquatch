@@ -2075,10 +2075,8 @@ VIEWS.vinyl = function (el) {
   const both = A.physical.filter(r => r[8]).length, picked = digCount("vinyl");
   A.vinylShown = rows.map(x => x.vinyl);
   el.innerHTML = `${pageBar(T("Let's get physical"), [T("The collection"), picked ? T("{n} of {all}", { n: rows.length.toLocaleString(LOCALE), all: nn(A.physical.length, "record") }) : `${nn(A.physical.length, "record")} &middot; ${both.toLocaleString(LOCALE)} ${T("also digital")}`])}
-    ${digBar("vinyl", sort, "vinylSort", [rows.length, "record"])}${againLine}
-    ${ttOn() ? ttPanel() : ""}${rows.length ? `${ttOn() || again ? "" : vinylPull()}${(card => sort === "artist" && !capture && !again ? azShelves(rows, card) : `<div class="grid">${rows.map(card).join("")}</div>`)(x => capture ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-${captureRank(x.vinyl)}">${captureWords(x.vinyl)}</div><div class="t">`) : again && recaptureOf(x.vinyl) ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-0">${recaptureWords(recaptureOf(x.vinyl))}</div><div class="t">`) : vinylCard(x.vinyl))}` : `<p class="dim center">${T("None of the records are all of those.")}</p>`}
-    <section class="sec tt-signal" id="tt-signal"></section>`;
-  signalCheck(el);
+    ${digBar("vinyl", sort, "vinylSort", [rows.length, "record"], A.cfg && A.cfg.features && A.cfg.features.turntable_capture || ttOn() ? `<button class="pill" data-act="signalOpen">${icon("disc")}<span>${T("Signal check")}</span></button>` : "")}${againLine}
+    ${ttOn() ? ttPanel() : ""}${rows.length ? `${ttOn() || again ? "" : vinylPull()}${(card => sort === "artist" && !capture && !again ? azShelves(rows, card) : `<div class="grid">${rows.map(card).join("")}</div>`)(x => capture ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-${captureRank(x.vinyl)}">${captureWords(x.vinyl)}</div><div class="t">`) : again && recaptureOf(x.vinyl) ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-0">${recaptureWords(recaptureOf(x.vinyl))}</div><div class="t">`) : vinylCard(x.vinyl))}` : `<p class="dim center">${T("None of the records are all of those.")}</p>`}`;
   setTimeout(ttAlertSheet, 400);
 };
 A.vinylShown = [];
@@ -2086,8 +2084,10 @@ A.vinylShown = [];
    interface), with anything worth looking into said plainly first */
 function signalCheck(el) {
   api("/api/turntable/signal").then(d => {
-    const box = $("#tt-signal", el); if (!box || !(d.sides || []).length) return;
-    const fresh = (d.alerts || []).filter(a => Date.now() / 1000 - a.at < 30 * 86400).reverse();
+    const box = $("#tt-signal", el); if (!box) return;
+    if (!(d.sides || []).length) { box.innerHTML = `<div class="kicker">${icon("disc")} ${T("The signal check")}</div><p class="dim">${T("No sides captured yet.")}</p>`; return; }
+    const clean = Math.max(0, ...(d.sides || []).filter(x => !x.dropout && x.balance != null && Math.abs(x.balance) < 6).map(x => x.at)); // a dropout notice is done once a later side came through clean
+    const fresh = (d.alerts || []).filter(a => Date.now() / 1000 - a.at < 30 * 86400 && !(/^dropout/.test(a.key || "") && a.at < clean)).reverse();
     const v = (x, unit, dp) => x == null ? "&mdash;" : (x > 0 && unit === " dB" && dp == null ? "+" : "") + (+x).toFixed(dp == null ? 1 : dp) + unit;
     const when = t => new Date(t * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" });
     A.ttSetup = (d.setup || {}).text || "";
@@ -2152,7 +2152,7 @@ function sqwSheet(w) {
         ${chart(T("What the turntable adds"), T("Your capture's tone against the digital copy. Flat is faithful; the band is ±3 dB."), sqwResponse(w), key(T("Left"), T("Right")))}</div>`
         : `<p class="dim">${T("No digital copy of these songs in the library to compare with.")}</p>`}
       ${w.noise && w.noise.points ? chart(T("Between the songs"), T("The noise in the quietest moment: hiss across the top, hum as spikes at the bottom."), sqwNoise(w)) : ""}`;
-  return `<div class="sqw" data-at="${w.at}"><div class="kicker">Squatchwave</div><h3>${esc(w.title || T("A side"))}${w.side ? " &middot; " + T("side {s}", { s: esc(w.side) }) : ""}</h3>
+  return `<div class="sqw" data-at="${w.at}"><button class="linkish sqw-back" data-act="signalOpen">${icon("back")} ${T("The signal check")}</button><div class="kicker">Squatchwave</div><h3>${esc(w.title || T("A side"))}${w.side ? " &middot; " + T("side {s}", { s: esc(w.side) }) : ""}</h3>
     <div class="dim">${esc(w.artist || "")}${w.artist ? " &middot; " : ""}${when}</div>
     <div class="sqw-tiles">${tiles}</div>${body}
     <div class="sqw-notes"><label>${T("Turntable setup")}<input data-sqw="setup" value="${esc(w.setup || "")}" placeholder="${T("Cartridge, headshell, tracking force")}"></label>
@@ -2613,12 +2613,12 @@ function digAlbums(dig) {
   if (dig.page === "vinyl") return A.physical.filter(r => r[8] && digMatch("vinyl", r, dig.f)).map(r => r[8]);
   return A.albums.filter(a => digMatch(dig.page === "genre" ? "albums" : dig.page || "albums", a, dig.f)).map(a => a[0]);
 }
-function digBar(page, sort, sortAct, found) { // found: how many the dig finds now, [n, word]
+function digBar(page, sort, sortAct, found, extra) { // found: how many the dig finds now, [n, word]; extra: buttons after Dig
   const st = digState(page), fs = DIG[page](), open = A.digOpen === page, chips = [];
   fs.forEach(f => (st[f[0]] || []).forEach(v => { const o = f[2]().find(c => String(c[0]) === String(v)); chips.push(`<button class="dig-chip" data-act="digPick" data-v="${esc(page + "|" + f[0] + "|" + v)}">${esc(o ? stripTags(o[1]) : v)} ${icon("close")}</button>`); }));
   const kept = focusSaved().map((k, i) => [k, i]).filter(x => (x[0].page || "albums") === page);
   return `<div class="digbar">${sort ? `<div class="seg">${Object.keys(SORTS).map(k => `<button class="${k === sort ? "on" : ""}" data-act="${sortAct}" data-v="${k}">${SORTS[k][0]}</button>`).join("")}</div>` : ""}
-    <button class="pill dig-btn ${open || chips.length ? "on" : ""}" data-act="digOpen" data-v="${page}">${icon("tag")}<span>${T("Dig")}${chips.length ? " &middot; " + chips.length : ""}</span></button>
+    <button class="pill dig-btn ${open || chips.length ? "on" : ""}" data-act="digOpen" data-v="${page}">${icon("tag")}<span>${T("Dig")}${chips.length ? " &middot; " + chips.length : ""}</span></button>${extra || ""}
     ${chips.join("")}${chips.length && page !== "vinyl" || chips.length && A.vinylShown.some(r => r[8]) ? `<button class="pill" data-act="digPlay" data-v="${page}">${icon("shuffle")}<span>${T("Spin these")}</span></button>` : ""}${chips.length && found ? `<span class="dig-count">${nn(found[0], found[1])}</span>` : ""}</div>
     ${open ? `<div class="dig-panel">
       ${kept.length ? `<div class="facet"><div class="kicker">${T("Kept digs")}</div><div class="gpicks">${kept.map(x => `<span class="gpick kept"><button data-act="digUse" data-v="${page}|${x[1]}">${esc(x[0].name)}</button><button data-act="digForget" data-v="${page}|${x[1]}" aria-label="${T("Forget it")}">${icon("close")}</button></span>`).join("")}</div></div>` : ""}
@@ -6624,6 +6624,8 @@ if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matche
   document.addEventListener("scroll", e => { const t = e.target; if (t && t.matches && t.matches(HS)) hsState(t); }, true);
   window.addEventListener("resize", () => { if (!A.hsT) A.hsT = requestAnimationFrame(hsSweep); });
 }
+// the signal check, in a sheet from the top of the Vinyl page (not at the foot of 300 records)
+ACT.signalOpen = () => { openSheet(`<section class="tt-signal" id="tt-signal">${gathering()}</section>`, "sqw-card"); signalCheck(document); };
 ACT.wave = (v, t, e) => {
   if (e && e.target && e.target.closest("a")) return; // the record's own link
   openSheet(`<div class="sqw"><div class="kicker">Squatchwave</div>${gathering()}</div>`, "sqw-card");
@@ -6632,7 +6634,7 @@ ACT.wave = (v, t, e) => {
 };
 ACT.sqwSave = (v, t) => {
   const box = t.closest(".sqw"), get = k => (box.querySelector(`[data-sqw="${k}"]`) || {}).value || "";
-  api("/api/turntable/side", { at: +box.dataset.at, notes: get("notes"), setup: get("setup") }).then(x => { if (x.error) return toast(x.error); toast(T("Saved")); if (current && current.kind === "vinyl") signalCheck(current.el); }).catch(() => toast(T("The server didn't save it")));
+  api("/api/turntable/side", { at: +box.dataset.at, notes: get("notes"), setup: get("setup") }).then(x => { if (x.error) return toast(x.error); toast(T("Saved")); }).catch(() => toast(T("The server didn't save it")));
 };
 ACT.ttSetup = () => {
   const box = $("#tt-setup"); if (!box) return;
