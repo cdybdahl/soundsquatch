@@ -1419,5 +1419,8 @@
  "Unpin": "Losmaken",
  "Unpinned": "Losgemaakt",
  "Pinned: the queue's tools leave them where they are": "Vastgezet: de wachtrijhulpmiddelen laten ze staan waar ze staan",
- "Pinned: the queue's tools leave it where it is": "Vastgezet: de wachtrijhulpmiddelen laten het staan waar het staat"
+ "Pinned: the queue's tools leave it where it is": "Vastgezet: de wachtrijhulpmiddelen laten het staan waar het staat",
+ "Fourth tab": "Vierde tabblad",
+ "the tab beside Queue at the bottom of the screen": "het tabblad naast Wachtrij onderaan het scherm",
+ "{tab} is the fourth tab": "{tab} is het vierde tabblad"
 }

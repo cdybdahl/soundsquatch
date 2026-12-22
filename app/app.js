@@ -899,6 +899,7 @@ function route() {
   document.querySelectorAll("#rail a").forEach(a => a.classList.toggle("on", a.dataset.tab === kind || (kind === "discover" && a.dataset.tab === "discover") ||
     (kind === "genre" && a.dataset.tab === "genres") || (kind === "record" && a.dataset.tab === "vinyl") || (kind === "playlist" && a.dataset.tab === "playlists") || (kind === "podcast" && a.dataset.tab === "spoken")
     || (a.classList.contains("rail-more") && MORE_TABS.indexOf(kind) >= 0)));
+  const pk = $("#rail a.phone-pick.on"), mo = $("#rail a.rail-more"); if (pk && mo) mo.classList.remove("on"); // the phone's own tab lit, not More
   let v = A.views.get(h);
   const fresh = !v || (kind === "discover" && Date.now() - A.homeAt > 15 * 60000);
   if (!v) {
@@ -3179,6 +3180,7 @@ function drawSettings(el) {
     ${inTab("device", section(T("This device only"), T("This device"), `
       <div class="set-row"><span><b>${T("Starts in")}</b><em>${T("the room this device controls when it opens")}</em></span><select id="set-room"><option value="">${T("the last one used")}</option>${rooms.map(p => `<option value="${p.playerid}" ${p.playerid === start ? "selected" : ""}>${esc(roomName(p.playerid))}</option>`).join("")}</select></div>
       <div class="set-row"><span><b>${T("Text size")}</b><em>${T("everything larger or smaller on this device")}</em></span><div class="seg">${[[0.9, T("Smaller")], [1, T("Normal")], [1.1, T("Larger")], [1.2, T("Largest")]].map(z => `<button class="${z[0] === device.get("zoom", 1) ? "on" : ""}" data-act="setZoom" data-v="${z[0]}">${z[1]}</button>`).join("")}</div></div>
+      ${matchMedia("(max-width: 760px)").matches ? `<div class="set-row"><span><b>${T("Fourth tab")}</b><em>${T("the tab beside Queue at the bottom of the screen")}</em></span><select id="set-phonetab">${PHONE_TABS.map(k => { const a = $(`#rail a[data-tab="${k}"]`); return a && (!a.hidden || k === "search") ? `<option value="${k}" ${$("#rail a.phone-pick") === a ? "selected" : ""}>${esc($("span", a).textContent)}</option>` : ""; }).join("")}</select></div>` : ""}
       ${toggle("setDev", "lite", device.get("lite", false), T("Lighter drawing"), T("no frosted glass or big blurs: smoother on a modest machine"))}
       ${toggle("setDev", "still", device.get("still", false), T("Reduce motion"), T("no slow zooms or shimmer, and the cover stories don't turn by themselves"))}
       <div class="set-row"><span><b>${T("Look")}</b><em>${T("Classic, or set like a printed music magazine")}</em></span><div class="seg">${[["classic", T("Classic")], ["magazine", T("Magazine")]].map(l => `<button class="${(magOn() ? "magazine" : "classic") === l[0] ? "on" : ""}" data-act="setLook" data-v="${l[0]}">${l[1]}</button>`).join("")}</div></div>
@@ -3230,6 +3232,7 @@ function drawSettings(el) {
   drawLeans(el); drawApRooms(el);
   drawSuspects(el);
   drawMisfiled(el);
+  const ptab = $("#set-phonetab", el); if (ptab) ptab.addEventListener("change", e => { device.set("phonetab", e.target.value); phoneTab(); toast(T("{tab} is the fourth tab", { tab: e.target.selectedOptions[0].textContent })); });
   $("#set-room", el).addEventListener("change", e => { device.set("room", e.target.value); toast(e.target.value ? `This device starts in ${roomName(e.target.value)}` : T("This device starts in the last room used")); });
   lyrionRoomSettings(el);
   pluginPages(el);
@@ -3279,6 +3282,15 @@ function applyHouse() {
     const i = $(".ic", sp); if (i) i.outerHTML = icon(pods ? "mic" : "book");
   }
   if (!on("features", "archive")) A.archive = [];
+  phoneTab();
+}
+// the phone's fourth tab, this device's choice (Stations unless chosen; Search if the one chosen isn't there): the rest are behind More
+const PHONE_TABS = ["stations", "search", "playlists", "history", "vinyl", "genres", "spoken", "radio"];
+function phoneTab() {
+  const want = device.get("phonetab", "stations"), links = Array.from(document.querySelectorAll("#rail a[data-tab]"));
+  const pick = links.find(a => a.dataset.tab === want && (!a.hidden || want === "search")) || links.find(a => a.dataset.tab === "search");
+  links.forEach(a => a.classList.toggle("phone-pick", a === pick));
+  requestAnimationFrame(fitTabs);
 }
 // this device's settings, put to work: its text size, its drawing, its motion
 function applyDevice() {
@@ -5014,7 +5026,7 @@ const ACT = {
   // and no Search or Queue among them)
   railMore: (v, t, e) => {
     if (e) e.preventDefault();
-    const links = Array.from(document.querySelectorAll("#rail a[data-tab]")).filter(a => MORE_TABS.indexOf(a.dataset.tab) >= 0 && !a.hidden);
+    const links = Array.from(document.querySelectorAll("#rail a[data-tab]")).filter(a => MORE_TABS.indexOf(a.dataset.tab) >= 0 && !a.hidden && !a.classList.contains("phone-pick"));
     openSheet(`<div class="kicker">${T("More")}</div><div class="acts col more-list">${links.map(a => `<a class="btn ghost ${a.classList.contains("badged") ? "badged" : ""}" href="${a.getAttribute("href")}" data-act="closeSheet">${a.querySelector("i, svg") ? a.querySelector("i, svg").outerHTML : ""} ${esc(a.querySelector("span").textContent)}</a>`).join("")}</div>`);
   },
   searchOpen: () => {

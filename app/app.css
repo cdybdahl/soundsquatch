@@ -40,7 +40,7 @@ img { display: block; }
 #rail a .srv1 { display: block; font-style: normal; margin-bottom: 3px; }
 #rail a.on { color: var(--ink); background: rgba(255, 255, 255, .06); }
 #rail a.on .ic { color: var(--accent); }
-#rail a.rail-phone { display: none; } /* Search, Queue and More: the phone's tab bar only */
+#rail a.rail-phone { display: none; } /* More: the phone's tab bar only (Search is on every page's own header) */
 .more-list a.badged { position: relative; }
 .more-list a.badged::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); margin-left: auto; }
 
@@ -384,6 +384,10 @@ input[type=range].vol::-webkit-slider-thumb { -webkit-appearance: none; width: 2
   /* six tabs, each a finger wide with a word you can read: Discover, Albums, Artists, Search, Queue, More (the rest) */
   #rail a[data-tab="vinyl"], #rail a[data-tab="genres"], #rail a[data-tab="playlists"], #rail a[data-tab="stations"], #rail a[data-tab="spoken"], #rail a[data-tab="history"], #rail a[data-tab="radio"] { display: none; }
   #rail a.rail-phone { display: flex; }
+  /* the phone's own tab (Settings, This device: Stations unless chosen otherwise), then Queue, then More */
+  #rail a.phone-pick { display: flex; order: 1; }
+  #rail a.rail-queue { order: 2; }
+  #rail a.rail-more { order: 3; }
   #rail a { font-size: 10.5px; }
   #rail a .srv1 { display: none; }
   #rail a.on { background: none; }
@@ -1079,7 +1083,7 @@ a.inlink:hover { color: var(--accent); }
 .mag-run .mast-search { position: static; margin-left: 12px; width: 34px; height: 34px; } /* in the line, also on a phone (where the bar's own is pinned at the corner) */
 .mag-run .mast-search .ic { width: 16px; height: 16px; }
 html.mag .mast { border-top: 3px double rgba(236, 228, 214, .5); border-bottom: 1px solid rgba(236, 228, 214, .3); }
-html.mag .mast-name { font-style: italic; }
+html.mag .mast-name { font-style: italic; padding-right: .14em; margin-right: -.14em; } /* an italic's last letter leans past its box: room for it, or the clip cuts it ("The queue", 2026-12-22) */
 html.mag .mast-line span { letter-spacing: .24em; }
 
 /* the front page as a magazine (mock-up, #/front) */
