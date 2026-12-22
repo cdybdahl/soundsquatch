@@ -1438,7 +1438,11 @@
  "Updating…": "Bijwerken…",
  "Update": "Bijwerken",
  "Updating… the screen restarts when it's done": "Bijwerken… het scherm herstart als het klaar is",
- "To capture again": "Opnieuw op te nemen",
  "Sides {s}": "Kanten {s}",
- "Side {s}": "Kant {s}"
+ "Side {s}": "Kant {s}",
+ "Showing the records to capture again": "De platen om opnieuw op te nemen",
+ "1 record to capture again": "1 plaat om opnieuw op te nemen",
+ "{n} records to capture again": "{n} platen om opnieuw op te nemen",
+ "Show all": "Alles tonen",
+ "Show": "Tonen"
 }

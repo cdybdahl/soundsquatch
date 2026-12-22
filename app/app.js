@@ -2028,7 +2028,7 @@ const recaptureWords = x => (x.sides.length ? (x.sides.length > 1 ? T("Sides {s}
 const captureRank = r => { const d = digitalOf(r); return d === "qobuz" ? 2 : A.vinylQobuz && A.vinylQobuz[r[0]] === false ? 0 : 1; };
 const captureWords = r => { const d = digitalOf(r); return d === "qobuz" ? `Only on ${SVC()}` : A.vinylQobuz && A.vinylQobuz[r[0]] === false ? `Not on ${SVC()}` : T("Nothing digital"); };
 const VINYL_FACETS = [
-  ["digital", T("Digital copy"), () => [["capture", T("To capture")], ["captured", T("Captured")], ["again", T("To capture again")]], (r, v) => { if (v === "again") return !!recaptureOf(r); const d = digitalOf(r); return v === "capture" ? d === "none" || d === "qobuz" : d === "vinyl"; }],
+  ["digital", T("Digital copy"), () => [["capture", T("To capture")], ["captured", T("Captured")]], (r, v) => { const d = digitalOf(r); return v === "capture" ? d === "none" || d === "qobuz" : d === "vinyl"; }],
   ["have", T("Library"), () => [["both", T("Also digital")], ["only", A.physWord === "vinyl" ? T("Only on vinyl") : T("Only physical")]], (r, v) => v === "both" ? !!r[8] : !r[8]],
   ["format", T("Format"), () => [["lp", "LP"], ["dlp", T("Double LP and more")], ["ep", '12" and EPs'], ["small", '7" and 10"'], ["box", T("Box sets")], ["cd", "CDs"], ["tape", T("Cassettes")]], (r, v) => {
     const f = r[5] || "", d = pressDetails(r);
@@ -2057,16 +2057,18 @@ VIEWS.vinyl = function (el) {
   }
   const sort = store.get("sq-vsort", "artist"), st = digState("vinyl"); // a record shop's bins to begin with
   const capture = (st.digital || []).indexOf("capture") >= 0;
-  const again = (st.digital || []).indexOf("again") >= 0;
-  const rows = A.physical.filter(r => digMatch("vinyl", r)).map(vinylRow).sort(SORTS[sort][1]);
+  const again = A.vAgain && (A.recapture || []).length > 0; // the records to capture again, alone (the line at the top)
+  const rows = A.physical.filter(r => again ? recaptureOf(r) : digMatch("vinyl", r)).map(vinylRow).sort(SORTS[sort][1]);
+  const nAgain = A.physical.filter(r => recaptureOf(r)).length;
+  const againLine = nAgain ? `<button class="v-again${again ? " on" : ""}" data-act="vinylAgain">${icon("disc")} <span>${again ? T("Showing the records to capture again") : nAgain === 1 ? T("1 record to capture again") : T("{n} records to capture again", { n: nAgain })}</span><b>${again ? T("Show all") : T("Show")}</b></button>` : "";
   if (capture) rows.sort((x, y) => captureRank(x.vinyl) - captureRank(y.vinyl)); // stable: the chosen order within each
   if (!A.recapture) { A.recapture = []; api("/api/turntable/recapture").then(q => { A.recapture = q.records || []; if (A.recapture.length && el.isConnected && current && current.el === el) VIEWS.vinyl(el); }).catch(() => {}); }
   if (!A.vinylQobuz && streams()) api("/api/vinyl-qobuz").then(q => { A.vinylQobuz = q; if (capture && el.isConnected && current && current.el === el) VIEWS.vinyl(el); }).catch(() => {});
   const both = A.physical.filter(r => r[8]).length, picked = digCount("vinyl");
   A.vinylShown = rows.map(x => x.vinyl);
   el.innerHTML = `${pageBar(T("Let's get physical"), [T("The collection"), picked ? T("{n} of {all}", { n: rows.length.toLocaleString(LOCALE), all: nn(A.physical.length, "record") }) : `${nn(A.physical.length, "record")} &middot; ${both.toLocaleString(LOCALE)} ${T("also digital")}`])}
-    ${digBar("vinyl", sort, "vinylSort", [rows.length, "record"])}
-    ${ttOn() ? ttPanel() : ""}${rows.length ? `${ttOn() ? "" : vinylPull()}${(card => sort === "artist" && !capture ? azShelves(rows, card) : `<div class="grid">${rows.map(card).join("")}</div>`)(x => capture ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-${captureRank(x.vinyl)}">${captureWords(x.vinyl)}</div><div class="t">`) : again && recaptureOf(x.vinyl) ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-0">${recaptureWords(recaptureOf(x.vinyl))}</div><div class="t">`) : vinylCard(x.vinyl))}` : `<p class="dim center">${T("None of the records are all of those.")}</p>`}
+    ${digBar("vinyl", sort, "vinylSort", [rows.length, "record"])}${againLine}
+    ${ttOn() ? ttPanel() : ""}${rows.length ? `${ttOn() || again ? "" : vinylPull()}${(card => sort === "artist" && !capture && !again ? azShelves(rows, card) : `<div class="grid">${rows.map(card).join("")}</div>`)(x => capture ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-${captureRank(x.vinyl)}">${captureWords(x.vinyl)}</div><div class="t">`) : again && recaptureOf(x.vinyl) ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-0">${recaptureWords(recaptureOf(x.vinyl))}</div><div class="t">`) : vinylCard(x.vinyl))}` : `<p class="dim center">${T("None of the records are all of those.")}</p>`}
     <section class="sec tt-signal" id="tt-signal"></section>`;
   signalCheck(el);
   setTimeout(ttAlertSheet, 400);
@@ -4573,6 +4575,7 @@ const ACT = {
   setDisc: v => { const f = {}; f[v] = !A.cfg.discover[v]; saveSettings({ discover: f }, `${DISC.find(x => x[0] === v)[1]} ${f[v] ? "shown" : "hidden"} on Discover`); },
   connEdit: (v, t) => { t.closest(".conn").classList.add("open"); t.closest(".settings").classList.add("editing"); const i = t.closest(".conn").querySelector("[data-conn]"); if (i) i.focus(); },
   vinylSort: v => { store.set("sq-vsort", v); VIEWS.vinyl(current.el); },
+  vinylAgain: () => { A.vAgain = !A.vAgain; VIEWS.vinyl(current.el); },
   genreSort: v => { store.set("sq-gsort", v); const y = main().scrollTop; VIEWS.genre(current.el, current.arg); main().scrollTop = y; },
   arTab: (v, t) => { store.set("sq-art-tab", v); const pg = t.closest(".view") || document; pg.querySelectorAll(".ar-tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); pg.querySelectorAll(".ar-pane").forEach(p => { p.hidden = p.dataset.tab !== v; }); if (typeof hsSweep === "function") hsSweep(); },
   recTab: v => { store.set("sq-rec-tab", v); document.querySelectorAll(".rec-tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); document.querySelectorAll(".rec-pane").forEach(p => { p.hidden = p.dataset.tab !== v; }); },
