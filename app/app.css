@@ -2357,6 +2357,8 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 .sheet-room span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-room .ic { width: 14px; height: 14px; flex: none; }
 .sheet-room.fixed { color: var(--dim); border-color: transparent; }
+.sheet-room.in-row { position: static; margin-left: auto; }
+.st-top + .sheet-rooms { margin-top: 14px; }
 .sheet-rooms { display: flex; flex-wrap: wrap; gap: 8px; margin: 34px 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
 /* History's album rows: Spin it and the queue's button beside its songs' opener */
 .hgrp .halb { padding-right: 132px; }

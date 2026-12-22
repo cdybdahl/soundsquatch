@@ -2244,6 +2244,7 @@ function openStation(k) {
     <div class="acts col">${can ? `<button class="btn" data-act="stationGo" data-v="${esc(st.key)}">${icon("radio")} ${T("Spin it in {room}", { room: esc(roomName(A.room)) })}</button>` : st.dig ? `<p class="dim">${T("Nothing in your library fits its dig now.")}</p>` : `<p class="dim">${T("Add a seed artist or two to spin it.")}</p>`}
     ${apOn() && !st.dig && st.beyond && st.seeds.length ? `<button class="btn ghost" data-act="stationPreview" data-v="${esc(st.key)}">${icon("list")} ${T("What it would play")}</button>` : ""}</div>
     ${toggle("stationBeyond", st.key, st.beyond, T("Beyond your library"), T("on, {mix} can bring in music you don't own; off, only what's in your library", { mix: MIX(), Mix: MIX(1) }))}
+    ${st.beyond && !st.dig && apOn() ? toggle("stationDeep", st.key, st.deep, T("Deep squatch"), T("on, the least-known artists like its seeds, mostly ones you've never heard")) : ""}
     <p class="plan-note">${st.dig ? (st.beyond ? T("Songs from the {n} albums that match its dig, then {mix} picks similar music.", { mix: MIX(), n: n.toLocaleString(LOCALE) })
         : T("Only songs from the {n} albums that match its dig, worked out again each time it starts.", { n: n.toLocaleString(LOCALE) }))
       : st.beyond ? T("Three of its seed artists, nine of their tracks, then {mix} picks similar music.", { mix: MIX(), Mix: MIX(1) }) : T("Only its seed artists and similar artists from your library.")}</p>
@@ -4925,6 +4926,11 @@ const ACT = {
     ask({ kicker: T("New station"), title: T("Name it"), note: T("Then add a few artists who set its mood."), fields: [{ placeholder: T("Late night, Sunday morning…"), max: 60 }], ok: T("Make it") })
       .then(v => { if (v) stationEdit({ what: "new", name: v[0] }).then(r => { if (r && r.key) openStation(r.key); }); });
   },
+  stationDeep: v => {
+    const st = A.stations.stations.find(x => x.key === v); if (!st) return;
+    api("/api/station-edit", { what: "deep", key: v, on: !st.deep }).then(r => { if (r.error) return toast(r.error); st.deep = !st.deep; openStation(v); })
+      .catch(() => toast(T("The server didn't take it")));
+  },
   stationBeyond: v => {
     const st = A.stations.stations.find(x => x.key === v); if (!st) return;
     api("/api/station-edit", { what: "beyond", key: v, on: !st.beyond }).then(r => { if (r.error) return toast(r.error); st.beyond = !st.beyond; openStation(v); })
@@ -5102,7 +5108,7 @@ const ACT = {
   sheetRooms: (v, t) => {
     const card = t.closest(".sheet-card"), open = card.querySelector(".sheet-rooms");
     if (open) { open.remove(); t.setAttribute("aria-expanded", "false"); return; }
-    const show = () => { t.insertAdjacentHTML("afterend", sheetRoomsHtml()); t.setAttribute("aria-expanded", "true"); };
+    const show = () => { (t.closest(".st-top") || t).insertAdjacentHTML("afterend", sheetRoomsHtml()); t.setAttribute("aria-expanded", "true"); };
     if ((A.rooms || []).length) show(); else lms("", ["players", 0, 50]).then(r => { A.rooms = (r.players_loop || []).filter(p => p.connected); show(); }).catch(noAnswer);
   },
   sheetRoomPick: (v, t) => {
@@ -5288,7 +5294,9 @@ function sheetRoom(card) {
   const plays = Array.from(card.querySelectorAll("[data-act]")).some(b => QUEUES.test(b.dataset.act) && !(b.dataset.act === "addToDo" && !/^(next|queue|wholeAlbum)$/.test(b.dataset.v || "")) && b.dataset.v !== "keep" || playsHere(b.dataset.act, b.dataset.v));
   // the queue's own menus act on this room's queue: its name, not a chooser
   const fixed = card.querySelector("[data-qb], [data-qs], [data-act=qTool], [data-act=qSortSheet]");
-  if (plays) card.insertAdjacentHTML("afterbegin", fixed ? `<span class="sheet-room fixed">${icon("speaker")} <span>${esc(groupLabel())}</span></span>`
+  const row = card.querySelector(".st-top > .pill"); // a sheet with its own Done up there (a station's): the room beside it, not over it
+  if (plays && row) row.insertAdjacentHTML("beforebegin", `<button class="sheet-room in-row" data-act="sheetRooms" aria-label="${T("Change the room")}" aria-expanded="false">${icon("speaker")} <span>${esc(groupLabel())}</span>${icon("down")}</button>`);
+  else if (plays) card.insertAdjacentHTML("afterbegin", fixed ? `<span class="sheet-room fixed">${icon("speaker")} <span>${esc(groupLabel())}</span></span>`
     : `<button class="sheet-room" data-act="sheetRooms" aria-label="${T("Change the room")}" aria-expanded="false">${icon("speaker")} <span>${esc(groupLabel())}</span>${icon("down")}</button>`);
 }
 // the rooms, opened inside the sheet: one chosen, the sheet stays as it was, its music going there

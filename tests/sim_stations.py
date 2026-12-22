@@ -38,7 +38,7 @@ def fold(s):
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
 
-def simulate(station, days, hours, room, seed, seeds_only=None):
+def simulate(station, days, hours, room, seed, seeds_only=None, deep=False):
     sys.path.insert(0, HERE)
     import soundsquatch as ss
     import autoplay
@@ -64,6 +64,9 @@ def simulate(station, days, hours, room, seed, seeds_only=None):
     if hasattr(ss, "ap_alias_names"):
         ss.ap_alias_names(wait=True)  # people's other names, as the fetcher has them
     shelf = {k: a["name"] for k, a in ss.library["artists"].items()}
+    if deep:  # the station as a deep dive, without touching the copy's own setting
+        rows = ss.station_rows
+        ss.station_rows = lambda: [dict(r, deep=True) if r["key"] == st["key"] else r for r in rows()]
 
     def choose(seeds, n, upcoming, focus):
         if "now" in ss.ap_choose.__code__.co_varnames:  # the house's own, on the simulated clock
@@ -75,7 +78,7 @@ def simulate(station, days, hours, room, seed, seeds_only=None):
             ss.ap_resolve_wanted.clear()
             if ss.ap_fame_wanted:
                 ss.ap_fame_fetch(); ss.ap_fame_wanted.clear(); ss.ap_cache.pop("fame", None)
-            return ss.ap_choose(seeds, n, room, upcoming=upcoming, focus=focus, now=now[0])[1]
+            return ss.ap_choose(seeds, n, room, upcoming=upcoming, focus=focus, now=now[0], station=st["key"] if deep else None)[1]
         o = ss.ap_opts()
         with ss.db() as c:
             bans = {(kd, kk) for kd, kk in c.execute("select kind, k from bans")}
@@ -185,6 +188,7 @@ def report(d, quiet=False):
         "repeats_within_14d": repeats14,
         "top10_share": round(sum(c for _, c in ac.most_common(10)) / max(1, N), 3),
         "artists_over_half_the_nights": sorted(a for a, v in artist_nights.items() if len(v) > nights / 2 and nights >= 4),
+        "further_share": round(sum(1 for *_, s in plays if (s.get("why") or "").startswith("Further out")) / max(1, N), 3),
         "seed_share": round(sum(1 for _, a, _, _ in plays if a in seeds) / max(1, N), 3),
         "artists": len(ac), "discovered": sorted(found, key=found.get),
     }
@@ -204,11 +208,17 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out")
     ap.add_argument("--report", help="score a run kept before")
+    ap.add_argument("--deep", action="store_true", help="the station as a deep dive")
+    ap.add_argument("--no-surprise", action="store_true", help="without the surprise slot (one in ten from further out), to compare")
     a = ap.parse_args()
     if a.report:
         report(json.load(open(a.report)))
         sys.exit(0)
-    d = simulate(a.station, a.days, a.hours, a.room, a.seed, [x.strip() for x in a.radio.split(",")] if a.radio else None)
+    if a.no_surprise:
+        sys.path.insert(0, HERE)
+        import autoplay
+        autoplay.SURPRISE = 0
+    d = simulate(a.station, a.days, a.hours, a.room, a.seed, [x.strip() for x in a.radio.split(",")] if a.radio else None, a.deep)
     if a.out:
         json.dump(d, open(a.out, "w"), ensure_ascii=False)
     print(json.dumps(report(d, quiet=True), ensure_ascii=False))

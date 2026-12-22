@@ -912,7 +912,7 @@ def setup():
         # (artist, release…) and how it went: for Diagnostics, and for talking to MetaBrainz about how much we ask
         c.execute("create table if not exists mb_stats (day text, why text, kind text, outcome text, n integer, ms integer, primary key (day, why, kind, outcome))")
         c.execute("create table if not exists stations (key text primary key, name text, blurb text, seeds text, pos integer)")
-        for col in ("dig text", "beyond integer default 1"):  # since 0.19: a station made from a dig; one that stays on the shelves
+        for col in ("dig text", "beyond integer default 1", "deep integer default 0"):  # since 0.19: a station made from a dig; one that stays on the shelves; (0.23) a deep dive
             try:
                 c.execute("alter table stations add column " + col)
             except sqlite3.OperationalError:
@@ -4999,7 +4999,7 @@ def keeps_backfill():
     n = 0
     for k, artist, album, at in finds:
         a = key((split_artists(artist) or [artist])[0])
-        hit = [(t, w) for u, t, w in whys if at - KEEP_DAYS * 86400 < t < at and (w.startswith("New to you") or w.startswith("Heard before"))
+        hit = [(t, w) for u, t, w in whys if at - KEEP_DAYS * 86400 < t < at and w.startswith(("New to you", "Heard before", "Further out"))
                and key((split_artists(by_url.get(u) or "") or [""])[0]) == a]
         if not hit:
             continue
@@ -6726,8 +6726,8 @@ def import_stations():
 
 def station_rows():
     with db() as c:
-        return [{"key": k, "name": n, "blurb": b, "seeds": json.loads(sd), "dig": json.loads(dg) if dg else None, "beyond": beyond is None or bool(beyond)}
-                for k, n, b, sd, dg, beyond in c.execute("select key, name, blurb, seeds, dig, beyond from stations order by pos, name")]
+        return [{"key": k, "name": n, "blurb": b, "seeds": json.loads(sd), "dig": json.loads(dg) if dg else None, "beyond": beyond is None or bool(beyond), "deep": bool(deep)}
+                for k, n, b, sd, dg, beyond, deep in c.execute("select key, name, blurb, seeds, dig, beyond, deep from stations order by pos, name")]
 
 
 # ───────────────────────── the sound of each album: dynamic range, and whether its lossless copy is the real thing ─────────────────────────
@@ -7232,6 +7232,9 @@ def station_edit(req):
     elif what == "beyond":  # Beyond your shelves, on or off
         with db_lock, db() as c:
             c.execute("update stations set beyond = ? where key = ?", (1 if req.get("on") else 0, k))
+    elif what == "deep":  # a deep dive: the least known of its kin, most of it from beyond (autoplay.obscurity)
+        with db_lock, db() as c:
+            c.execute("update stations set deep = ? where key = ?", (1 if req.get("on") else 0, k))
     elif what == "delete":
         with db_lock, db() as c:
             c.execute("delete from stations where key = ?", (k,))
@@ -7672,6 +7675,8 @@ def autoplay_fetcher():
                 for st in station_rows():  # ahead of need: each station's likeliest new artists' records
                     if st["beyond"] and st["seeds"] and not st.get("dig"):
                         ranked, _ = ap_choose(st["seeds"], 0)
+                        for a in [a for a in ranked if not a.get("seed") and not a.get("further")][:autoplay.FURTHER_VIA]:
+                            ap_fetch(a["name"])  # the nearest kin's own kin: the surprise slot's two steps out
                         for a in [a for a in ranked if not a["mine"] and not a.get("left") and not a.get("seed")][:30]:
                             m = ap_mbids().get(autoplay.fold(a["name"]))
                             if m and kv_get("mb-titles:" + m) is None and m not in ap_titles_wanted:
@@ -8067,8 +8072,12 @@ def ap_name_ids():
 
 
 def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=(), now=None, station=None, played=()):
-    """For the seeds: the artists ranked, and n songs for a room's queue by the house's rules (autoplay.rank, pick)."""
+    """For the seeds: the artists ranked, and n songs for a room's queue by the house's rules (autoplay.rank, pick). A
+    station set to dive deep leans to the least known, mostly from beyond, a quarter of that further out."""
     o = ap_opts(over)
+    sk = station if station is not None else (autoplay_sessions.get(player) or {}).get("station") if player else None
+    if sk and next((r for r in station_rows() if r["key"] == sk and r.get("deep")), None):
+        o.update(outside=max(o["outside"], autoplay.DEEP_OUTSIDE), obscure=True, surprise=autoplay.DEEP_SURPRISE, day_cap=min(o["day_cap"], autoplay.DEEP_CAP))
     with db() as c:
         bans = {(kd, kk) for kd, kk in c.execute("select kind, k from bans")}
         leans = {(kd, kk): w for kd, kk, w in c.execute("select kind, k, way from leans")}
@@ -8076,7 +8085,7 @@ def ap_choose(seeds, n, player="", over=None, upcoming=(), focus=(), now=None, s
     with lib_lock:
         shelf = {k: a["name"] for k, a in library["artists"].items()}
     ranked = autoplay.rank(seeds, ap_lists, shelf, o, {kk for kd, kk in bans if kd == "artist"},
-                           {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs(), ap_known(), focus, wide=True,
+                           {kk: lean_of(w) for (kd, kk), w in leans.items() if kd == "artist"}, ap_history() if o["history"] else {}, ap_hubs(), ap_known(), focus, wide=True, further=True,
                            kept=ap_kept(station if station is not None else (autoplay_sessions.get(player) or {}).get("station")) if player or station else ())
     mbids, fame, ties = ap_mbids(), ap_fame(), ap_ties()
     for a in ranked:
@@ -8407,7 +8416,7 @@ def autoplay_preview(req):
     if pending:
         ap_wanted.extend(pending)
         ap_wake.set()
-    ranked, picks = ap_choose(seeds, max(1, min(int(req.get("n") or 12), 40)), "", over=req.get("opts") if isinstance(req.get("opts"), dict) else None)
+    ranked, picks = ap_choose(seeds, max(1, min(int(req.get("n") or 12), 40)), "", over=req.get("opts") if isinstance(req.get("opts"), dict) else None, station=req.get("key") or None)
     return {"seeds": seeds, "pending": len(pending), "artists": [a for a in ranked if not a.get("left")][:60],
             "left": [{"name": a["name"], "heard": a.get("heard", 0), "why": a["left"]} for a in ranked if a.get("left") in ("passed", "avoided")][:12],
             "songs": [{k: x.get(k) for k in ("artist", "title", "album", "why", "outside", "cover", "track_id", "url")} for x in picks]}

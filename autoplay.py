@@ -138,10 +138,31 @@ WIDE, OUT_WINDOW = 0.5, 120  # from beyond, the ones only one seed names come to
 # a station's agreed few were used up in a few nights while 236 more stood unasked (a simulated Chill, 2026-12-15)
 
 
+SURPRISE, FURTHER_VIA, FURTHER = 0.1, 15, 40  # a slot in ten from further out: kin of the station's nearest fifteen kin (not
+# the seeds'), forty of them at most, so a station that only drifts toward its middle meets something two steps away
+DEEP_OUTSIDE, DEEP_SURPRISE, DEEP_KNOWN, DEEP_CAP = 70, 0.25, 20000, 2  # a deep squatch: most of it from beyond the shelves, a quarter
+# of that further out, and the well known last (not famous: ListenBrainz leans indie, so The Divine Comedy's 97k and
+# Cap'n Jazz's 32k are names a fan of the station already knows; a deep squatch is for the ones they don't); and two songs
+# an artist a night, so it spreads over the little known instead of playing its favourite few (a simulated Late Night)
+FURTHER_AGREE, FURTHER_PER_SEED = 2, 6  # one further out needs two of the station's kin naming them (two steps out of Karate
+# alone reached Refused and Kings of Convenience), and no seed leads to more than six (Karate's long lists led to most)
+
+
+def obscurity(users, heard=0):
+    """A deep dive's lean toward the least known, by ListenBrainz's listener count: a few dozen listeners count about
+    three times, a few thousand about once, the tens of thousands a third; not yet known, once. One you've heard counts
+    half: the dive is for what you haven't."""
+    f = 1.0 if users is None else min(3.0, max(0.35, (3000 / (users + 300)) ** 0.5))
+    if users and users > DEEP_KNOWN:
+        f *= 0.2 / 0.35  # the well known come last, a fifth, but come: left out, a station ran dry by night seven (their
+        # few songs rested, nothing behind them: a simulated Late Night, 2026-12-22)
+    return f * (0.5 if heard else 1.0)
+
+
 KEPT = 0.6  # an artist the house kept after this station brought them in: a light seed of the station's (their kin join it)
 
 
-def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=None, known=None, focus=(), wide=False, kept=()):
+def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=None, known=None, focus=(), wide=False, kept=(), further=False):
     """Artists for the seeds, best first: [{name, score, agree, why (seeds), sources, mine (on the shelves)}].
     seeds: names. lists_for(name) → {source: [names, most alike first]}. shelf: {folded name: name} of the shelves'
     artists. bans: folded names never played. leans: {folded name: factor} (less often, more often). plays: {folded
@@ -204,9 +225,47 @@ def rank(seeds, lists_for, shelf, opts, bans=(), leans=None, plays=None, hubs=No
             heard, users = known(k)
             kind = familiar(heard or 0, users)
             a.update(heard=heard or 0, users=users, left=kind if kind in ("passed", "avoided") else "")
+            if opts.get("obscure"):
+                a["score"] = round(a["score"] * obscurity(users, heard), 4)
         out.append(a)
     out.sort(key=lambda x: -x["score"])
     top = out[0]["score"] if out else 1.0
+    if further:  # two steps out: kin of the nearest kin, that neither the seeds nor the station's own kin reach
+        taken = set(found) | seed_keys | set(bans)
+        far = {}
+        for v in out[:FURTHER_VIA]:
+            for src, names in (lists_for(v["name"]) or {}).items():
+                if not opts.get(src, True) or src not in SOURCE_WEIGHT or src == "members":
+                    continue
+                names = [n for n in names if n][:LIST_DEPTH]
+                for i, n in enumerate(names):
+                    k = fold(n)
+                    if not k or k in taken:
+                        continue
+                    w = v["score"] * SOURCE_WEIGHT[src] * (1 - 0.7 * i / max(len(names), 1)) * leans.get(k, 1.0)
+                    f = far.setdefault(k, {"w": 0, "vias": {}})
+                    f["vias"][fold(v["name"])] = max(f["vias"].get(fold(v["name"]), 0), w)
+                    if w >= max(f["vias"].values()):
+                        f.update(n=n, v=v)
+        per_seed, kept_far = {}, []
+        for k, f in sorted(far.items(), key=lambda x: -sum(x[1]["vias"].values())):
+            if len(f["vias"]) < FURTHER_AGREE:
+                continue
+            seed = (f["v"]["why"] or [f["v"]["name"]])[0]
+            if per_seed.get(seed, 0) >= FURTHER_PER_SEED:
+                continue
+            per_seed[seed] = per_seed.get(seed, 0) + 1
+            kept_far.append((k, (sum(f["vias"].values()), f["n"], f["v"])))
+        for k, (w, n, v) in kept_far[:FURTHER]:
+            a = {"name": shelf.get(k, n), "score": round(w, 4), "agree": 1, "why": (v["why"] or [v["name"]])[:1], "via": v["name"], "sources": ["further"],
+                 "mine": k in shelf, "further": True}
+            if not a["mine"] and known:
+                heard, users = known(k)
+                kind = familiar(heard or 0, users)
+                a.update(heard=heard or 0, users=users, left=kind if kind in ("passed", "avoided") else "")
+                if opts.get("obscure"):
+                    a["score"] = round(a["score"] * obscurity(users, heard), 4)
+            out.append(a)
     focus_keys = {fold(x) for x in focus}
     for s in seeds:  # the seeds themselves play too: tonight's opening ones as much as the best of their kin, the rest of a
         k = fold(s)  # station's at half (SEED_REST), so a big station's seed list doesn't fill every night
@@ -301,14 +360,24 @@ def pick(ranked, n, opts, rules, shelf_songs, service_songs, song_weight=None, r
     more often). Fewer than n when the rules leave too little."""
     rng = rng or random.Random()
     song_weight = song_weight or (lambda s: 1.0)
-    mine = [a for a in ranked if a["mine"]]
-    beyond = [a for a in ranked if not a["mine"] and not a.get("left")]  # never the famous you passed on
+    mine = [a for a in ranked if a["mine"] and not a.get("further")]
+    beyond = [a for a in ranked if not a["mine"] and not a.get("left") and not a.get("further")]  # never the famous you passed on
+    further = [a for a in ranked if a.get("further") and not a.get("left")]  # (from beyond only when the house lets the station reach there: it drops the rest first)
     out, tried = [], set()
     share = max(0, min(100, opts.get("outside", 35))) / 100
     owe = False  # an outside slot whose artist had no song to give stays outside (it went back to the coin: 24% of 35%)
     for _ in range(n * 8):
         if len(out) >= n:
             break
+        far = [a for a in further if (a["name"], "far") not in tried and rules.artist_ok(a["name"])] if not owe and rng.random() < opts.get("surprise", SURPRISE) else []
+        if far:  # the surprise slot: from its own songs (the shelves or the service), said as further out
+            a = weighted(far[:OUT_WINDOW], rng, rules.artist_factor)
+            tried.add((a["name"], "far"))
+            got = song_for(a, not a["mine"], opts, rules, shelf_songs, service_songs, song_weight, rng)
+            if got:
+                out.append(dict(got, why=why(a, not a["mine"]), outside=not a["mine"], like=a["why"][:1], sources=["further"], fresh=not a["mine"] and not a.get("heard"), further=True))
+                tried.discard((a["name"], "far"))  # may come again later in a long fill (the rules space it)
+                continue
         go_out = bool(beyond) and (owe or not mine or rng.random() < share)
         pool = [a for a in (beyond if go_out else mine) if (a["name"], go_out) not in tried and rules.artist_ok(a["name"])]
         if not pool:
@@ -319,22 +388,29 @@ def pick(ranked, n, opts, rules, shelf_songs, service_songs, song_weight=None, r
         a = weighted(pool[:OUT_WINDOW if go_out else 40], rng, (lambda name, by={x["name"]: x for x in pool}: rules.artist_factor(name) * (FRESH if rules.fresh(by[name]) else 1.0)) if go_out else rules.artist_factor)
         tried.add((a["name"], go_out))
         owe = go_out
-        songs = (service_songs if go_out else shelf_songs)(a["name"]) or []
-        if go_out and opts.get("deep", True) and len(songs) > HITS_SKIPPED:
-            songs = songs[HITS_SKIPPED:]
-        songs = [dict(s, artist=s.get("artist") or a["name"]) for s in songs]
-        songs = [(i, s, song_weight(s) * rules.song_factor(s["artist"], s.get("title"))) for i, s in enumerate(songs) if rules.song_ok(s["artist"], s.get("title"), s.get("album"))]
-        songs = [(i, s, w) for i, s, w in songs if w > 0]
-        if not songs:
+        s = song_for(a, go_out, opts, rules, shelf_songs, service_songs, song_weight, rng)
+        if not s:
             continue
-        weights = [w / (1 + i * 0.3) for i, s, w in songs]
-        songs = [s for _, s, _ in songs]
-        s = rng.choices(songs, weights)[0]
-        rules.add(s.get("artist") or a["name"], s.get("title"))
         owe = False
         out.append(dict(s, why=why(a, go_out), outside=go_out, like=a.get("why", [])[:3], sources=a.get("sources", []), fresh=go_out and not a.get("heard")))
         tried.discard((a["name"], go_out))  # may come again later in a long fill (the rules space it)
     return out
+
+
+def song_for(a, go_out, opts, rules, shelf_songs, service_songs, song_weight, rng):
+    """One of an artist's songs the rules allow (from the shelves, or the service's deeper cuts), counted as heard; None
+    when none is."""
+    songs = (service_songs if go_out else shelf_songs)(a["name"]) or []
+    if go_out and opts.get("deep", True) and len(songs) > HITS_SKIPPED:
+        songs = songs[HITS_SKIPPED:]
+    songs = [dict(s, artist=s.get("artist") or a["name"]) for s in songs]
+    songs = [(i, s, song_weight(s) * rules.song_factor(s["artist"], s.get("title"))) for i, s in enumerate(songs) if rules.song_ok(s["artist"], s.get("title"), s.get("album"))]
+    songs = [(i, s, w) for i, s, w in songs if w > 0]
+    if not songs:
+        return None
+    s = rng.choices([s for _, s, _ in songs], [w / (1 + i * 0.3) for i, s, w in songs])[0]
+    rules.add(s.get("artist") or a["name"], s.get("title"))
+    return s
 
 
 def weighted(pool, rng, factor=lambda name: 1.0):
@@ -351,6 +427,8 @@ def why(a, outside):
     """The queue's line on why a song came: "New to you: like Mogwai and Caspian" and the like."""
     if a.get("seed"):
         return "A seed"
+    if a.get("further"):
+        return f"Further out: two big feet away from {a['why'][0]}" if a.get("why") else "Further out"
     like = a["why"][:2]
     words = " and ".join(like) if like else ""
     head = ("Heard before" if a.get("heard") else "New to you") if outside else "From your library"
