@@ -3291,12 +3291,13 @@ function applyHouse() {
 function drawTrailCams(el) {
   const box = $("#set-trailcams", el); if (!box) return;
   api("/api/trailcams").then(r => {
-    const list = (r.cams || []).sort((a, b) => (a.name || a.cam).localeCompare(b.name || b.cam)); if (!list.length || !box.isConnected) return;
+    const list = (r.cams || []).sort((a, b) => (a.name || a.cam).localeCompare(b.name || b.cam)); if (!box.isConnected) return;
+    const add = `<div class="set-row"><span><b>${T("Add a Trail Cam")}</b><em>${T("A small screen by a room's speaker. Works with one screen: the Guition ESP32-4848S040.")}</em></span><a class="btn" href="${TRAILCAM_SETUP}" target="_blank" rel="noopener">${T("Set up")}</a></div>`;
     const rooms = (A.rooms || []).filter(p => !isGroup(p));
     const pick = (cam, k, val, none) => `<select data-cam="${esc(cam)}" data-k="${k}"><option value="">${none}</option>${rooms.map(p => `<option value="${esc(p.playerid)}" ${p.playerid === val ? "selected" : ""}>${esc(roomName(p.playerid))}</option>`).join("")}</select>`;
-    box.innerHTML = section(T("For every device in the house"), "Trail Cams", list.map(c => {
+    box.innerHTML = section(T("For every device in the house"), "Trail Cams", add + list.map(c => {
       const then = c.then || [];
-      return `<div class="set-row tc-row"><span><b>${esc(c.name || c.cam)}</b><em>${c.live ? T("Online") : T("Last seen {date}", { date: new Date((c.seen || 0) * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }) })}${c.pick ? " &middot; " + T("Showing {room} (picked on the screen)", { room: esc(roomName(c.pick)) }) : ""}</em></span>
+      return `<div class="set-row tc-row"><span><b>${esc(c.name || c.cam)}</b><em>${c.live ? T("Online") : T("Last seen {date}", { date: new Date((c.seen || 0) * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }) })}${c.pick ? " &middot; " + T("Showing {room} (picked on the screen)", { room: esc(roomName(c.pick)) }) : ""}${c.updating ? " &middot; " + T("Updating…") : ""}</em>${c.can_update && !c.updating ? `<button class="btn" data-act="camUpdate" data-v="${esc(c.cam)}">${T("Update")}</button>` : ""}</span>
         <span class="tc-rooms">${pick(c.cam, "room", c.room, T("Choose a room"))}${c.room ? `<span class="dim">${T("When it's quiet, show")}</span>` + [0, 1, 2].map(i => i <= then.length ? pick(c.cam, "then" + i, then[i] || "", i ? T("None") : T("Any room playing")) : "").join("") : ""}</span></div>`;
     }).join(""));
     box.querySelectorAll("select[data-cam]").forEach(sel => sel.addEventListener("change", () => {
@@ -3306,6 +3307,8 @@ function drawTrailCams(el) {
     }));
   }).catch(() => {});
 }
+const TRAILCAM_SETUP = "https://cdybdahl.github.io/soundsquatch/";  // the installer page: it needs HTTPS for the browser to reach the USB cable
+ACT.camUpdate = v => api("/api/trailcam", { cam: v, update: true }).then(x => { if (x.error) return toast(x.error); toast(T("Updating… the screen restarts when it's done")); drawTrailCams(document); }).catch(() => toast(T("The server didn't save it")));
 // the phone's fourth tab, this device's choice (Stations unless chosen; Search if the one chosen isn't there): the rest are behind More
 const PHONE_TABS = ["stations", "search", "playlists", "history", "vinyl", "genres", "spoken", "radio"];
 function phoneTab() {

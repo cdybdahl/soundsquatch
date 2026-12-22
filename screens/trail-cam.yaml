@@ -19,7 +19,8 @@
 
 substitutions:
   rotation: "180"  # how the screen hangs (0, 90, 180, 270)
-  soundsquatch: "http://soundsquatch.local:8097"
+  soundsquatch: ""  # Soundsquatch's address; left empty, the screen finds it on the network (and keeps it)
+  version: "dev"  # the release it was built for: a release's build says, and Settings offers the update
   rooms: ""  # Lyrion player ids, its own room first, for a screen not yet set in Settings
   trail_cam: "."
   build: "trail-cam"
@@ -56,6 +57,7 @@ esphome:
     - priority: -100
       then:
         - lambda: |-
+            id(sq_base) = std::string("${soundsquatch}").empty() ? id(soundsquatch_url).state : std::string("${soundsquatch}");
             std::string m = get_mac_address();  // its id with Soundsquatch: the MAC, 12 hex digits
             id(cam) = m;
             std::string n = "${friendly_name}", q;
@@ -91,24 +93,40 @@ psram:
 logger:
   hardware_uart: UART0
 
-wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
+wifi:  # the network itself: the screen's own file (or, for a ready-built one, set from the browser when it's installed)
   use_psram: true
 
-api:
-  encryption:
-    key: ${api_key}
-  reboot_timeout: 0s
-  max_send_queue: 12
-
 ota:
-  - platform: esphome
-    on_end:
-      - lambda: 'global_preferences->sync();'
-      - lambda: |-
-          esp_sleep_enable_timer_wakeup(100000);
-          esp_deep_sleep_start();
+  - platform: http_request  # updates from Soundsquatch (Settings, Trail Cams, Update)
+    id: ota_sq
+
+udp:  # finding Soundsquatch: ask the network, Soundsquatch answers with its address
+  id: sq_find
+  port:
+    listen_port: 8096
+    broadcast_port: 8097
+  on_receive:
+    - lambda: |-
+        std::string m(data.begin(), data.end());
+        if (m.rfind("soundsquatch http", 0) != 0 || !std::string("${soundsquatch}").empty()) return;
+        std::string u = m.substr(13);
+        while (!u.empty() && (u.back() == '\n' || u.back() == '\r' || u.back() == '/')) u.pop_back();
+        if (u == id(sq_base)) { id(sq_fails) = 0; return; }
+        ESP_LOGI("trailcam", "Soundsquatch is at %s", u.c_str());
+        id(sq_base) = u;
+        id(sq_fails) = 0;
+        id(soundsquatch_url).make_call().set_value(u).perform();
+        id(fetch_now).execute();
+
+text:
+  - platform: template  # where Soundsquatch is, once found (kept through a restart)
+    id: soundsquatch_url
+    name: "Soundsquatch address"
+    entity_category: config
+    mode: text
+    max_length: 80
+    optimistic: true
+    restore_value: true
 
 safe_mode:
   id: screen_safe_mode
@@ -179,6 +197,14 @@ touchscreen:
 
 # ───────────────────────── what it knows ─────────────────────────
 globals:
+  - id: sq_base  # Soundsquatch's address: the screen's file's, else the one found
+    type: std::string
+  - id: sq_fails  # Soundsquatch not answering, in a row: after a while it's looked for again
+    type: int
+    initial_value: '0'
+  - id: updating
+    type: bool
+    initial_value: 'false'
   - id: cam  # its id with Soundsquatch (its MAC)
     type: std::string
   - id: cam_name  # its name, ready for an address
@@ -270,7 +296,7 @@ image:
 
 online_image:
   - id: cover
-    url: "${soundsquatch}/api/screen/art"
+    url: "http://soundsquatch.invalid/api/screen/art"  # set before each fetch
     format: JPEG
     type: RGB565
     resize: 480x480
@@ -287,6 +313,17 @@ interval:
   - interval: 2s
     then:
       - script.execute: fetch_now
+  - interval: 5s  # Soundsquatch not known, or gone quiet: ask the network where it is
+    then:
+      - if:
+          condition:
+            lambda: 'return std::string("${soundsquatch}").empty() && (id(sq_base).empty() || id(sq_fails) >= 15);'
+          then:
+            - udp.write:
+                id: sq_find
+                data: !lambda 'std::string m = "soundsquatch? " + id(cam); return std::vector<uint8_t>(m.begin(), m.end());'
+            - lambda: |-
+                if (id(sq_base).empty() && !id(on_music)) lv_label_set_text(id(idle_room_lbl), "Looking for Soundsquatch…");
   - interval: 1s
     then:
       - lambda: |-
@@ -304,68 +341,76 @@ script:
   - id: fetch_now  # what to show, from Soundsquatch
     mode: single
     then:
-      - http_request.get:
-          url: !lambda 'return std::string("${soundsquatch}/api/screen?cam=") + id(cam) + "&name=" + id(cam_name) + "&rooms=${rooms}";'
-          capture_response: true
-          max_response_buffer_size: 2048
-          on_response:
-            then:
-              - lambda: |-
-                  if (response->status_code != 200) return;
-                  json::parse_json(body, [](JsonObject r) -> bool {
-                    bool was = id(on_music);
-                    id(on_music) = r["on"] | false;
-                    id(player) = r["player"] | "";
-                    std::string room = r["room"] | "";
-                    lv_label_set_text(id(room_lbl), room.c_str());
-                    lv_label_set_text(id(idle_room_lbl), room.c_str());
-                    if (!id(on_music)) {
-                      id(art_url) = "";
-                      bool resume = r["resume"] | false;
-                      if (resume) lv_obj_clear_flag(id(resume_btn), LV_OBJ_FLAG_HIDDEN);
-                      else lv_obj_add_flag(id(resume_btn), LV_OBJ_FLAG_HIDDEN);
-                      lv_obj_t *btns[6] = {id(st0), id(st1), id(st2), id(st3), id(st4), id(st5)};
-                      lv_obj_t *lbls[6] = {id(st0_lbl), id(st1_lbl), id(st2_lbl), id(st3_lbl), id(st4_lbl), id(st5_lbl)};
-                      id(st_keys).clear();
-                      JsonArray sts = r["stations"].as<JsonArray>();
-                      int n = 0;
-                      for (JsonObject s : sts) {
-                        if (n >= 6) break;
-                        id(st_keys).push_back(s["k"] | "");
-                        lv_label_set_text(lbls[n], s["n"] | "");
-                        lv_obj_clear_flag(btns[n], LV_OBJ_FLAG_HIDDEN);
-                        n++;
-                      }
-                      for (int i = n; i < 6; i++) lv_obj_add_flag(btns[i], LV_OBJ_FLAG_HIDDEN);
-                      if (n) lv_obj_clear_flag(id(st_head), LV_OBJ_FLAG_HIDDEN);
-                      else lv_obj_add_flag(id(st_head), LV_OBJ_FLAG_HIDDEN);
-                    } else {
-                      id(playing) = r["playing"] | false;
-                      id(pos) = r["pos"] | 0;
-                      id(dur) = r["dur"] | 0;
-                      id(stars) = r["stars"] | 0;
-                      id(rated) = r["rated"] | false;
-                      id(mix) = r["mix"] | "";
-                      bool fresh = mq_set(id(title_lbl), r["title"] | "");
-                      fresh = mq_set(id(artist_lbl), r["artist"] | "") || fresh;
-                      if (fresh) id(marquee).execute();
-                      lv_label_set_text(id(next_lbl), r["next"] | "");
-                      lv_label_set_text(id(play_lbl), id(playing) ? "\U000F03E4" : "\U000F040A");
-                      std::string who = r["artist"] | "";
-                      lv_label_set_text(id(block_artist_lbl), ("Squatchblock\n" + who).c_str());
-                      id(paint_menu).execute();
-                      id(art_url) = r["art"] | "";
-                      bool idle = id(art_fetching).empty() || millis() - id(art_since) > 20000;
-                      if (!id(art_url).empty() && id(art_url) != id(art_got) && idle) {
-                        id(art_fetching) = id(art_url);
-                        id(art_since) = millis();
-                        id(cover).set_url("${soundsquatch}" + id(art_url));
-                        id(cover).update();
-                      }
-                    }
-                    if (was != id(on_music)) id(show_now).execute();
-                    return true;
-                  });
+      - if:
+          condition:
+            lambda: 'return !id(sq_base).empty() && !id(updating);'
+          then:
+          - http_request.get:
+              url: !lambda 'return id(sq_base) + "/api/screen?cam=" + id(cam) + "&name=" + id(cam_name) + "&rooms=${rooms}&v=${version}";'
+              capture_response: true
+              max_response_buffer_size: 2048
+              on_error:
+                - lambda: 'id(sq_fails)++;'
+              on_response:
+                then:
+                  - lambda: |-
+                      if (response->status_code != 200) { id(sq_fails)++; return; }
+                      id(sq_fails) = 0;
+                      json::parse_json(body, [](JsonObject r) -> bool {
+                        if ((r["update"] | false) && !id(updating)) id(fw_update).execute();
+                        bool was = id(on_music);
+                        id(on_music) = r["on"] | false;
+                        id(player) = r["player"] | "";
+                        std::string room = r["room"] | "";
+                        lv_label_set_text(id(room_lbl), room.c_str());
+                        lv_label_set_text(id(idle_room_lbl), room.c_str());
+                        if (!id(on_music)) {
+                          id(art_url) = "";
+                          bool resume = r["resume"] | false;
+                          if (resume) lv_obj_clear_flag(id(resume_btn), LV_OBJ_FLAG_HIDDEN);
+                          else lv_obj_add_flag(id(resume_btn), LV_OBJ_FLAG_HIDDEN);
+                          lv_obj_t *btns[6] = {id(st0), id(st1), id(st2), id(st3), id(st4), id(st5)};
+                          lv_obj_t *lbls[6] = {id(st0_lbl), id(st1_lbl), id(st2_lbl), id(st3_lbl), id(st4_lbl), id(st5_lbl)};
+                          id(st_keys).clear();
+                          JsonArray sts = r["stations"].as<JsonArray>();
+                          int n = 0;
+                          for (JsonObject s : sts) {
+                            if (n >= 6) break;
+                            id(st_keys).push_back(s["k"] | "");
+                            lv_label_set_text(lbls[n], s["n"] | "");
+                            lv_obj_clear_flag(btns[n], LV_OBJ_FLAG_HIDDEN);
+                            n++;
+                          }
+                          for (int i = n; i < 6; i++) lv_obj_add_flag(btns[i], LV_OBJ_FLAG_HIDDEN);
+                          if (n) lv_obj_clear_flag(id(st_head), LV_OBJ_FLAG_HIDDEN);
+                          else lv_obj_add_flag(id(st_head), LV_OBJ_FLAG_HIDDEN);
+                        } else {
+                          id(playing) = r["playing"] | false;
+                          id(pos) = r["pos"] | 0;
+                          id(dur) = r["dur"] | 0;
+                          id(stars) = r["stars"] | 0;
+                          id(rated) = r["rated"] | false;
+                          id(mix) = r["mix"] | "";
+                          bool fresh = mq_set(id(title_lbl), r["title"] | "");
+                          fresh = mq_set(id(artist_lbl), r["artist"] | "") || fresh;
+                          if (fresh) id(marquee).execute();
+                          lv_label_set_text(id(next_lbl), r["next"] | "");
+                          lv_label_set_text(id(play_lbl), id(playing) ? "\U000F03E4" : "\U000F040A");
+                          std::string who = r["artist"] | "";
+                          lv_label_set_text(id(block_artist_lbl), ("Squatchblock\n" + who).c_str());
+                          id(paint_menu).execute();
+                          id(art_url) = r["art"] | "";
+                          bool idle = id(art_fetching).empty() || millis() - id(art_since) > 20000;
+                          if (!id(art_url).empty() && id(art_url) != id(art_got) && idle) {
+                            id(art_fetching) = id(art_url);
+                            id(art_since) = millis();
+                            id(cover).set_url(id(sq_base) + id(art_url));
+                            id(cover).update();
+                          }
+                        }
+                        if (was != id(on_music)) id(show_now).execute();
+                        return true;
+                      });
   - id: paint_menu  # the buttons page as the song stands: its squatches, and the room's Squatchmix
     then:
       - lambda: |-
@@ -413,7 +458,7 @@ script:
             lambda: 'return !id(player).empty() || what == "room";'
           then:
             - http_request.post:
-                url: "${soundsquatch}/api/screen"
+                url: !lambda 'return id(sq_base) + "/api/screen";'
                 request_headers:
                   Content-Type: application/json
                 json:
@@ -425,6 +470,18 @@ script:
                   room: !lambda 'return arg;'
             - delay: 400ms
             - script.execute: fetch_now
+  - id: fw_update  # Update, from Settings: the new firmware from Soundsquatch, then a restart
+    mode: single
+    then:
+      - lambda: |-
+          id(updating) = true;
+          lv_label_set_text(id(idle_room_lbl), "Updating…");
+      - lvgl.page.show: idle
+      - ota.http_request.flash:
+          id: ota_sq
+          url: !lambda 'return id(sq_base) + "/api/trailcam/firmware.bin";'
+          md5_url: !lambda 'return id(sq_base) + "/api/trailcam/firmware.md5";'
+      - lambda: 'id(updating) = false;'  # only reached if it failed: back to the music
   - id: rate  # a squatch tapped: that many; the same again, none
     parameters:
       n: int
@@ -437,7 +494,7 @@ script:
     then:
       - lvgl.page.show: rooms
       - http_request.get:
-          url: !lambda 'return std::string("${soundsquatch}/api/screen/rooms?cam=") + id(cam) + "&rooms=${rooms}";'
+          url: !lambda 'return id(sq_base) + "/api/screen/rooms?cam=" + id(cam) + "&rooms=${rooms}";'
           capture_response: true
           max_response_buffer_size: 2048
           on_response:

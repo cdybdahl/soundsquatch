@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trail Cam setup</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
+<style>
+  :root { --bg: #14110f; --card: #1f1b18; --ink: #f2ece2; --dim: rgba(242,236,226,.62); --line: rgba(242,236,226,.14); --accent: #e8b04b; }
+  @media (prefers-color-scheme: light) { :root { --bg: #f6f2ea; --card: #fffdf8; --ink: #1d1a17; --dim: rgba(29,26,23,.62); --line: rgba(29,26,23,.14); --accent: #a86d00; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  main { max-width: 620px; margin: 0 auto; padding: 40px 16px 64px; }
+  h1 { font-size: 34px; line-height: 1.15; margin: 0 0 6px; }
+  .lede { color: var(--dim); margin: 0 0 28px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin: 0 0 16px; }
+  .card h2 { font-size: 15px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin: 0 0 8px; }
+  .card p { margin: 0 0 8px; } .card p:last-child { margin: 0; }
+  ol { margin: 0; padding-left: 22px; } li { margin: 0 0 8px; } li:last-child { margin: 0; }
+  b { font-weight: 650; }
+  .hw { border-color: var(--accent); }
+  .hw b { color: var(--accent); }
+  esp-web-install-button button[slot="activate"] { font: 600 17px/1 inherit; font-family: inherit; background: var(--accent); color: #14110f; border: 0; border-radius: 999px; padding: 14px 26px; cursor: pointer; }
+  .go { text-align: center; margin: 24px 0 28px; }
+  .nope { color: var(--dim); }
+  .small { color: var(--dim); font-size: 15px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Set up a Trail Cam</h1>
+  <p class="lede">A small screen by a room's speaker that shows what's playing in Soundsquatch and lets you control it.</p>
+
+  <div class="card hw">
+    <h2>Works with one screen only</h2>
+    <p>The <b>Guition ESP32-4848S040</b>: a 4-inch square touch screen, 480 × 480. Some shops list it as the ESP32-S3-4848S040. Versions with or without relays both work.</p>
+    <p>Other screens, including other Guition sizes, won't work.</p>
+  </div>
+
+  <div class="card">
+    <h2>You'll need</h2>
+    <ol>
+      <li>The screen and a USB-C cable that carries data, not just power</li>
+      <li>Chrome or Edge on a computer (Safari and Firefox can't do this)</li>
+      <li>Your Wi-Fi name and password. The screen needs 2.4 GHz Wi-Fi.</li>
+      <li>Soundsquatch running on the same network</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>Steps</h2>
+    <ol>
+      <li>Plug the screen into this computer.</li>
+      <li>Press <b>Install</b> below and pick the screen from the list.</li>
+      <li>When it's done, choose your Wi-Fi and type the password.</li>
+      <li>The screen finds Soundsquatch on its own. Then open Soundsquatch, go to <b>Settings → Trail Cams</b>, and choose its room.</li>
+    </ol>
+  </div>
+
+  <div class="go">
+    <esp-web-install-button manifest="manifest.json">
+      <button slot="activate">Install</button>
+      <span slot="unsupported" class="nope">This browser can't reach the USB cable. Open this page in Chrome or Edge on a computer.</span>
+      <span slot="not-allowed" class="nope">This page has to be opened over https.</span>
+    </esp-web-install-button>
+  </div>
+
+  <p class="small">You only need the cable once. Later updates come over Wi-Fi from Soundsquatch's Settings.</p>
+  <p class="small">The screen isn't in the list? Try another cable. Some only carry power.</p>
+  <p class="small">Stuck on “Looking for Soundsquatch”? The screen and Soundsquatch must be on the same network, and Soundsquatch must use its standard port, 8097.</p>
+</main>
+</body>
+</html>

@@ -31,9 +31,14 @@ You don't need Home Assistant.
 
 ## Setting it up
 
-Coming soon: a ready-built firmware you install from Soundsquatch's Settings, in Chrome or Edge, with no tools to install.
+1. Plug the screen into a computer with a USB-C cable that carries data.
+2. In Chrome or Edge, open **[the Trail Cam setup page](https://cdybdahl.github.io/soundsquatch/)** and press **Install**. Soundsquatch's **Settings → Trail Cams → Set up** links there too.
+3. When it's done, choose your Wi-Fi and type the password.
+4. The screen finds Soundsquatch on its own. Soundsquatch has to use its standard port, 8097.
 
-Until then, Trail Cam is for people who already use [ESPHome](https://esphome.io). `trail-cam.yaml` describes what a screen's own file needs to set.
+Updates come over Wi-Fi: when Soundsquatch updates, **Settings → Trail Cams** shows **Update** next to each screen.
+
+Already using [ESPHome](https://esphome.io)? You can build it yourself and add your own pages. Include `trail-cam.yaml` as a package from your screen's file, which sets Wi-Fi, `name`, `friendly_name` and, if you like, `soundsquatch` (its address). `trail-cam-ready.yaml` is the ready-built version's file.
 
 ## Choosing the room
 

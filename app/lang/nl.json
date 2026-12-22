@@ -1431,5 +1431,11 @@
  "Choose a room": "Kies een kamer",
  "When it's quiet, show": "Als het stil is, toon",
  "None": "Geen",
- "Any room playing": "Elke kamer die speelt"
+ "Any room playing": "Elke kamer die speelt",
+ "Add a Trail Cam": "Een Trail Cam toevoegen",
+ "A small screen by a room's speaker. Works with one screen: the Guition ESP32-4848S040.": "Een klein scherm bij de speaker van een kamer. Werkt met één scherm: de Guition ESP32-4848S040.",
+ "Set up": "Instellen",
+ "Updating…": "Bijwerken…",
+ "Update": "Bijwerken",
+ "Updating… the screen restarts when it's done": "Bijwerken… het scherm herstart als het klaar is"
 }

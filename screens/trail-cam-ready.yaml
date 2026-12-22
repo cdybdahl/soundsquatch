@@ -1,0 +1,23 @@
+# Trail Cam, ready-built: the firmware each release builds and the installer page flashes (screens/install). Nothing to set:
+# Wi-Fi comes from the browser at install (Improv), and the screen finds Soundsquatch on the network by itself.
+# Only for the Guition ESP32-4848S040 (README.md).
+substitutions:
+  name: "trail-cam"
+  friendly_name: "Trail Cam"
+  build: "trail-cam-ready"
+
+esphome:
+  project:
+    name: "soundsquatch.trail-cam"
+    version: "${version}"
+
+packages:
+  trail_cam: !include trail-cam.yaml
+
+wifi:
+  ap:
+    ssid: "Trail Cam setup"  # no Wi-Fi yet, or it's gone: join this from a phone to set it
+
+captive_portal:
+
+improv_serial:  # Wi-Fi from the installer page, over the USB cable

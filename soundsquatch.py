@@ -10345,14 +10345,92 @@ def cams():
     return kv_get(TRAILCAMS, {}) or {}
 
 
-def cam_seen(cam, name):
+def cam_seen(cam, name, v=""):
     now = time.time()
     CAM_SEEN[cam] = now
     all_ = cams()
     c = all_.get(cam)
-    if c is None or now - c.get("seen", 0) > 300 or (name and c.get("name") != name):
-        all_.setdefault(cam, {}).update(seen=int(now), **({"name": name[:60]} if name else {}))
+    v = v if re.match(r"^[0-9A-Za-z.\-]{1,20}$", v or "") else ""
+    if c is None or now - c.get("seen", 0) > 300 or (name and c.get("name") != name) or (v and c.get("v") != v):
+        c = all_.setdefault(cam, {})
+        if v and c.get("v") and c["v"] != v:  # new firmware on it: any update asked for is done
+            c.pop("update", None)
+            c.pop("updating", None)
+        c.update(seen=int(now), **({"name": name[:60]} if name else {}), **({"v": v} if v else {}))
         kv_set(TRAILCAMS, all_)
+
+
+# ─── the Trail Cam firmware for this release, from its GitHub release (built there with it): for Settings' Update ───
+CAM_FW = {}  # {"v", "bin", "md5"} once fetched; "tried": when last asked, so a release without one isn't asked every time
+CAM_FW_LOCK = threading.Lock()
+
+
+def fw_version():
+    return VERSION.split()[0]
+
+
+def cam_firmware(fetch=True):
+    """This release's Trail Cam firmware ({"bin", "md5"}), kept beside the data once fetched; None if there isn't one
+    (a build from source, a release before Trail Cams, offline)."""
+    v = fw_version()
+    if CAM_FW.get("v") == v:
+        return CAM_FW
+    if not fetch or time.time() - CAM_FW.get("tried", 0) < 3600:
+        return None
+    with CAM_FW_LOCK:
+        if CAM_FW.get("v") == v:
+            return CAM_FW
+        CAM_FW["tried"] = time.time()
+        path = os.path.join(DATA, f"trail-cam-{v}.ota.bin")
+        try:
+            if not os.path.exists(path):
+                url = f"https://github.com/cdybdahl/soundsquatch/releases/download/v{v}/trail-cam-{v}.ota.bin"
+                with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=60) as r:
+                    data = r.read(8 << 20)
+                if len(data) < 100000:
+                    return None
+                with open(path + ".part", "wb") as f:
+                    f.write(data)
+                os.replace(path + ".part", path)
+                for old in os.listdir(DATA):  # an older release's
+                    if old.startswith("trail-cam-") and old.endswith(".ota.bin") and old != os.path.basename(path):
+                        os.remove(os.path.join(DATA, old))
+            with open(path, "rb") as f:
+                data = f.read()
+            CAM_FW.update(v=v, bin=data, md5=hashlib.md5(data).hexdigest())
+            return CAM_FW
+        except Exception:
+            return None
+
+
+def cam_can_update(c):
+    """A screen running an older release's firmware, when this release has one (a screen built from source says "dev")."""
+    return bool(re.match(r"^\d+\.\d+\.\d+$", c.get("v") or "")) and c["v"] != fw_version() and cam_firmware(fetch=False) is not None
+
+
+def trailcam_beacon():
+    """A Trail Cam looking for Soundsquatch: it broadcasts "soundsquatch? <its id>" to this port (UDP), and is answered
+    with this server's address, at its own port 8096."""
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("", PORT))
+    except OSError:
+        return  # the port taken (another Soundsquatch on this machine answers)
+    while True:
+        try:
+            data, (ip, _) = sock.recvfrom(256)
+            if not data.startswith(b"soundsquatch? "):
+                continue
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                probe.connect((ip, 9))  # nothing sent: just which of this machine's addresses reaches the screen
+                me = probe.getsockname()[0]
+            finally:
+                probe.close()
+            sock.sendto(f"soundsquatch http://{me}:{PORT}".encode(), (ip, 8096))
+        except Exception:
+            time.sleep(1)
 
 
 def room_label(pid, fallback=""):
@@ -10388,14 +10466,26 @@ def next_line(loop):
     return "Next: " + screen_text(a.get("title") or "") + " · " + screen_text((split_artists(a.get("artist") or "") or [""])[0])
 
 
-def screen(rooms, cam="", name=""):
+def screen(rooms, cam="", name="", v=""):
     """What a room's screen shows: the first of its rooms (its own first, then the nearest) that's playing, or paused
     for less than SCREEN_PAUSE_HOLD; {"on": False} when none is, with what it can start in its room. Flat, for a screen
     that parses it in a few lines. cam: a Trail Cam's id, whose rooms Settings (or its own choice on the screen) gives."""
     if cam and CAM_ID.match(cam):
-        cam_seen(cam, name)
+        cam_seen(cam, name, v)
     else:
         cam = ""
+    out = screen_for(cam, rooms)
+    c = cams().get(cam) if cam else None
+    if c and c.get("update") and time.time() - c["update"] < 600 and cam_firmware(fetch=False):  # Update, from Settings: once
+        all_ = cams()
+        all_[cam].pop("update", None)
+        all_[cam]["updating"] = int(time.time())
+        kv_set(TRAILCAMS, all_)
+        out["update"] = True
+    return out
+
+
+def screen_for(cam, rooms):
     order, follow, fill = cam_rooms(cam, rooms)
     if fill:  # its own rooms first, then whichever other room's song began most recently
         try:
@@ -10469,6 +10559,10 @@ def trailcam_set(req):
         return {"error": "no such Trail Cam"}
     if req.get("forget"):
         all_.pop(cam, None)
+    elif req.get("update"):
+        if not cam_can_update(all_[cam]):
+            return {"error": "No update for this screen"}
+        all_[cam]["update"] = int(time.time())
     else:
         room = req.get("room") or ""
         then = [p for p in req.get("then") or [] if lms_qobuz.PLAYER.match(str(p)) and p != room][:4]
@@ -10619,7 +10713,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        zipped = len(body) > 1024 and "gzip" in (self.headers.get("Accept-Encoding") or "") and not kind.startswith("image/")
+        zipped = len(body) > 1024 and "gzip" in (self.headers.get("Accept-Encoding") or "") and not kind.startswith(("image/", "application/octet-stream"))
         if zipped:
             body = gzip.compress(body, 5)
         self.send_response(status)
@@ -10713,11 +10807,20 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/turntable":
                 return self.reply(turntable_state())
             if url.path == "/api/screen":
-                return self.reply(screen(qs.get("rooms", ""), qs.get("cam", "").lower()[:12], qs.get("name", "")[:60]))
+                return self.reply(screen(qs.get("rooms", ""), qs.get("cam", "").lower()[:12], qs.get("name", "")[:60], qs.get("v", "")[:20]))
             if url.path == "/api/screen/rooms":
                 return self.reply(screen_rooms(qs.get("cam", "").lower()[:12], qs.get("rooms", "")))
             if url.path == "/api/trailcams":
-                return self.reply({"cams": [dict(v, cam=k, live=time.time() - CAM_SEEN.get(k, v.get("seen", 0)) < 120) for k, v in cams().items()]})
+                if cams() and cam_firmware(fetch=False) is None:
+                    threading.Thread(target=cam_firmware, name="trailcam-firmware", daemon=True).start()
+                now = time.time()
+                return self.reply({"cams": [dict(v, cam=k, live=now - CAM_SEEN.get(k, v.get("seen", 0)) < 120, can_update=cam_can_update(v),
+                                                 updating=now - v.get("updating", 0) < 300 and v.get("v") != fw_version()) for k, v in cams().items()]})
+            if url.path in ("/api/trailcam/firmware.bin", "/api/trailcam/firmware.md5"):
+                fw = cam_firmware(fetch=False)
+                if not fw:
+                    return self.reply(b"", "text/plain", "no-store", 404)
+                return self.reply(fw["bin"], "application/octet-stream", "no-store") if url.path.endswith(".bin") else self.reply(fw["md5"].encode(), "text/plain", "no-store")
             if url.path == "/api/screen/art":
                 art = screen_art(qs.get("k", ""))
                 return self.reply(art, "image/jpeg", "max-age=86400") if art else self.reply(b"", "text/plain", "no-store", 404)
@@ -11151,6 +11254,7 @@ if __name__ == "__main__":
     for job in (lambda: (replaygain_captures(), mark_captures()), lambda: MB_EXTRAS and threading.Thread(target=vet_kept_similar, name="vetting", daemon=True).start(), lambda: threading.Thread(target=recheck_namesakes, name="namesakes", daemon=True).start(), lambda: (carry_ratings(), retire_hearts()), stall_watch, lyrion_pictures_loop, kexp_loop, home_loop, library_loop, crawler, watcher, warmer, trim_pictures, sweeper, shelf_keeper, autoplay_keeper, autoplay_fetcher, sound_loop, refresh_rgs_loop, backups_loop, radio_events, update_loop, discogs_loop, morning_loop, scrobble_loop, vinyl_qobuz_loop):
         threading.Thread(target=job, name=job.__name__, daemon=True).start()
     threading.Thread(target=credits_loop, name="credits", daemon=True).start()
+    threading.Thread(target=trailcam_beacon, name="trailcam-beacon", daemon=True).start()
     threading.Thread(target=lifedates_loop, name="credits", daemon=True).start()  # stands aside at MusicBrainz as the credits pass does
     threading.Thread(target=genres_loop, name="credits", daemon=True).start()  # stands aside at MusicBrainz as the credits pass does  # the name mb_get knows: it stands aside for someone waiting
     ThreadingHTTPServer((BIND, PORT), Handler).serve_forever()

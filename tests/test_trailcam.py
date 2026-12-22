@@ -63,3 +63,38 @@ class Rooms(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Updates(unittest.TestCase):
+    """Settings' Update: offered only to a screen on an older release's firmware, when this release has one (never to a
+    screen built from source, "dev": the ready-built firmware would replace a house's own extras); asked once."""
+    def setUp(self):
+        ss.kv_set(ss.TRAILCAMS, {CAM: {"name": "Trail Cam", "seen": 1}})
+        ss.CAM_FW.clear()
+        ss.CAM_FW.update(v=ss.fw_version(), bin=b"x" * 200000, md5="abc")
+
+    def tearDown(self):
+        ss.CAM_FW.clear()
+
+    def test_older_release_gets_it_dev_never(self):
+        self.assertTrue(ss.cam_can_update({"v": "0.0.1"}))
+        self.assertFalse(ss.cam_can_update({"v": ss.fw_version()}))
+        self.assertFalse(ss.cam_can_update({"v": "dev"}))
+        self.assertFalse(ss.cam_can_update({}))
+
+    def test_no_firmware_no_update(self):
+        ss.CAM_FW.clear()
+        ss.CAM_FW["tried"] = 9e12  # asked, none there
+        self.assertFalse(ss.cam_can_update({"v": "0.0.1"}))
+
+    def test_asked_once_then_done_when_the_firmware_changes(self):
+        ss.cam_seen(CAM, "Trail Cam", "0.0.1")
+        self.assertEqual(ss.trailcam_set({"cam": CAM, "update": True}), {"ok": True})
+        real, ss.screen_for = ss.screen_for, lambda cam, rooms: {"on": False}
+        try:
+            self.assertTrue(ss.screen("", CAM, "Trail Cam", "0.0.1").get("update"))
+            self.assertFalse(ss.screen("", CAM, "Trail Cam", "0.0.1").get("update"))  # once
+            ss.cam_seen(CAM, "Trail Cam", ss.fw_version())
+            self.assertNotIn("updating", ss.cams()[CAM])
+        finally:
+            ss.screen_for = real

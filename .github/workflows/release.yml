@@ -55,3 +55,44 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: | # one written by hand (its notes) first is left as it is
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Soundsquatch ${GITHUB_REF_NAME#v}" --generate-notes --prerelease=false
+  # Trail Cam: the ready-built firmware for this release. The OTA file goes on the release (Soundsquatch fetches it for
+  # Settings' Update), and the installer page goes to GitHub Pages with the full file (screens/install: the browser
+  # flashes it over USB, which needs HTTPS)
+  trail-cam:
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ESPHome (the version the house's screens are built with)
+        run: pip install esphome==2026.10.2
+      - name: Build
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          cd screens
+          esphome -s version "$V" compile trail-cam-ready.yaml
+          B=$(dirname "$(find .esphome -path '*trail-cam-ready*' -name firmware.factory.bin | head -1)")
+          mkdir -p ../site
+          cp install/index.html ../site/
+          cp "$B/firmware.factory.bin" "../site/trail-cam-$V.bin"
+          cp "$B/firmware.ota.bin" "../trail-cam-$V.ota.bin"
+          printf '{"name":"Trail Cam","version":"%s","new_install_prompt_erase":true,"builds":[{"chipFamily":"ESP32-S3","parts":[{"path":"trail-cam-%s.bin","offset":0}]}]}\n' "$V" "$V" > ../site/manifest.json
+      - name: The update file, on the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" "trail-cam-${GITHUB_REF_NAME#v}.ota.bin" --clobber
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
