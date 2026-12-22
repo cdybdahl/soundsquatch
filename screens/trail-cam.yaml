@@ -547,8 +547,10 @@ lvgl:
       border_width: 0
       shadow_width: 0
       width: 448
-      height: 64
+      height: 78
       pad_left: 18
+      pad_top: 0
+      pad_bottom: 0
   pages:
     # ───── nothing on: the clock, and the ways to start ─────
     - id: idle
@@ -924,16 +926,16 @@ lvgl:
             on_click:
               - script.execute: { id: room_pick, p: "" }
             widgets:
-              - label: { id: follow_lbl, align: TOP_LEFT, y: 10, width: 410, long_mode: DOT, text: "" }
-              - label: { id: follow_sub, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small }
-        - button: { id: rm0, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 0 ? id(room_ids)[0] : std::string("");' } } ], widgets: [ { label: { id: rm0_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm0_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
-        - button: { id: rm1, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 1 ? id(room_ids)[1] : std::string("");' } } ], widgets: [ { label: { id: rm1_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm1_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
-        - button: { id: rm2, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 2 ? id(room_ids)[2] : std::string("");' } } ], widgets: [ { label: { id: rm2_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm2_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
-        - button: { id: rm3, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 3 ? id(room_ids)[3] : std::string("");' } } ], widgets: [ { label: { id: rm3_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm3_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
-        - button: { id: rm4, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 4 ? id(room_ids)[4] : std::string("");' } } ], widgets: [ { label: { id: rm4_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm4_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
-        - button: { id: rm5, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 5 ? id(room_ids)[5] : std::string("");' } } ], widgets: [ { label: { id: rm5_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm5_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
-        - button: { id: rm6, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 6 ? id(room_ids)[6] : std::string("");' } } ], widgets: [ { label: { id: rm6_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm6_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
-        - button: { id: rm7, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 7 ? id(room_ids)[7] : std::string("");' } } ], widgets: [ { label: { id: rm7_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm7_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+              - label: { id: follow_lbl, align: TOP_LEFT, y: 12, text_font: f_button, width: 410, long_mode: DOT, text: "" }
+              - label: { id: follow_sub, align: BOTTOM_LEFT, y: -13, width: 410, long_mode: DOT, text: "", text_font: f_small }
+        - button: { id: rm0, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 0 ? id(room_ids)[0] : std::string("");' } } ], widgets: [ { label: { id: rm0_n, align: TOP_LEFT, y: 12, width: 410, long_mode: DOT, text_font: f_button, text: "" } }, { label: { id: rm0_l, align: BOTTOM_LEFT, y: -13, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm1, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 1 ? id(room_ids)[1] : std::string("");' } } ], widgets: [ { label: { id: rm1_n, align: TOP_LEFT, y: 12, width: 410, long_mode: DOT, text_font: f_button, text: "" } }, { label: { id: rm1_l, align: BOTTOM_LEFT, y: -13, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm2, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 2 ? id(room_ids)[2] : std::string("");' } } ], widgets: [ { label: { id: rm2_n, align: TOP_LEFT, y: 12, width: 410, long_mode: DOT, text_font: f_button, text: "" } }, { label: { id: rm2_l, align: BOTTOM_LEFT, y: -13, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm3, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 3 ? id(room_ids)[3] : std::string("");' } } ], widgets: [ { label: { id: rm3_n, align: TOP_LEFT, y: 12, width: 410, long_mode: DOT, text_font: f_button, text: "" } }, { label: { id: rm3_l, align: BOTTOM_LEFT, y: -13, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm4, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 4 ? id(room_ids)[4] : std::string("");' } } ], widgets: [ { label: { id: rm4_n, align: TOP_LEFT, y: 12, width: 410, long_mode: DOT, text_font: f_button, text: "" } }, { label: { id: rm4_l, align: BOTTOM_LEFT, y: -13, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm5, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 5 ? id(room_ids)[5] : std::string("");' } } ], widgets: [ { label: { id: rm5_n, align: TOP_LEFT, y: 12, width: 410, long_mode: DOT, text_font: f_button, text: "" } }, { label: { id: rm5_l, align: BOTTOM_LEFT, y: -13, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm6, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 6 ? id(room_ids)[6] : std::string("");' } } ], widgets: [ { label: { id: rm6_n, align: TOP_LEFT, y: 12, width: 410, long_mode: DOT, text_font: f_button, text: "" } }, { label: { id: rm6_l, align: BOTTOM_LEFT, y: -13, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
+        - button: { id: rm7, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 7 ? id(room_ids)[7] : std::string("");' } } ], widgets: [ { label: { id: rm7_n, align: TOP_LEFT, y: 12, width: 410, long_mode: DOT, text_font: f_button, text: "" } }, { label: { id: rm7_l, align: BOTTOM_LEFT, y: -13, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
         - button:
             styles: room_btn
             bg_opa: 0%
