@@ -9898,6 +9898,9 @@ def side_plan(s0, s1, gaps, marks):
     """Where a side's songs begin and end: [(start, end, mark or None, known length)], by the stream's clock, from the
     namings (marks) and the quiet moments (gaps). Only plans: tt_side cuts and files by it, and a kept side
     (keep_side) can be planned again to try a change."""
+    here = Counter(m["rec"][0] for m in marks if m.get("rec") and m["start"] >= s0 - 30).most_common(1)
+    if here:  # namings from another record (the one before, still in the look-back) aren't this side's: Rex's songs once
+        marks = [m for m in marks if not m.get("rec") or m["rec"][0] == here[0][0]]  # split Tortoise's Djed with Rex's tracklist
     by = {}
     for m in marks:
         by.setdefault(lms_qobuz.plain(m["title"]), []).append(m)

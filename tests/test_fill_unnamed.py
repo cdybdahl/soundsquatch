@@ -50,3 +50,27 @@ class Fill(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Plan(unittest.TestCase):
+    """side_plan keeps to the record on the side: Tortoise's side A (Djed, one 21-minute song) after Rex's side D, whose
+    namings were still in the 15-minute look-back, was planned with Rex's tracklist and split into Djed and "Ride Home"
+    (2026-12-22)."""
+    def setUp(self):
+        self.saved = ss.discogs_release, ss.tt_lengths, ss.physical_now
+        rex = {"tracks": [{"pos": p, "title": t, "type": "track"} for p, t in [("A1", "Morning"), ("A2", "Ride Home"), ("D3", "New Dirge"), ("D4", "Farther Along")]]}
+        tortoise = {"tracks": [{"pos": "A1", "title": "Djed", "type": "track"}, {"pos": "B1", "title": "Glass Museum", "type": "track"}]}
+        ss.discogs_release = lambda rid: rex if rid == 25616887 else tortoise
+        ss.tt_lengths = lambda rec: {"A1": 420, "A2": 297, "D3": 496, "D4": 61} if rec[0] == 25616887 else {"A1": 1257, "B1": 328}
+        ss.physical_now = lambda: (None, [])
+
+    def tearDown(self):
+        ss.discogs_release, ss.tt_lengths, ss.physical_now = self.saved
+
+    def test_the_record_before_doesn_t_plan_this_side(self):
+        REX, TORT = [25616887, "C", "Rex"], [8092429, "Millions Now Living Will Never Die", "Tortoise"]
+        marks = [{"start": -871.3, "title": "New Dirge", "pos": "D3", "rec": REX}, {"start": -373.4, "title": "Farther Along", "pos": "D4", "rec": REX},
+                 {"start": 2.7, "title": "Djed", "pos": "A1", "rec": TORT}]
+        plan = ss.side_plan(0, 1269, [], marks)
+        self.assertEqual([(m or {}).get("title") for _, _, m, _ in plan], ["Djed"])
+        self.assertGreater(plan[0][1] - plan[0][0], 1200)  # one song, the whole side
