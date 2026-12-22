@@ -2090,7 +2090,7 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 h3 .q-link { text-decoration: none; }
 .q-top { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 16px; }
 .q-top .btn { flex-direction: column; height: 62px; gap: 4px; padding: 0 6px; font-size: 13px; justify-content: center; text-align: center; }
-.q-top .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.q-top .btn span { max-width: 100%; line-height: 1.15; overflow-wrap: anywhere; } /* "End of the queue" on two lines on an iPhone, not cut off */
 .q-top + .acts { margin-top: 10px; }
 .q-k { font: 600 11px var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin: 16px 0 6px; }
 .q-taste { display: grid; gap: 6px; align-items: center; margin: 2px 0; }
