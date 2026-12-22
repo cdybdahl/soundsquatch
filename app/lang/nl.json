@@ -1444,5 +1444,10 @@
  "1 record to capture again": "1 plaat om opnieuw op te nemen",
  "{n} records to capture again": "{n} platen om opnieuw op te nemen",
  "Show all": "Alles tonen",
- "Show": "Tonen"
+ "Show": "Tonen",
+ "{song} cut short": "{song} afgekapt",
+ "{n} songs cut short": "{n} nummers afgekapt",
+ "{song} missed": "{song} gemist",
+ "{n} songs missed": "{n} nummers gemist",
+ "{sides} not captured yet": "{sides} nog niet opgenomen"
 }

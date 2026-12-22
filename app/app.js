@@ -2022,8 +2022,16 @@ function digitalOf(r) {
   return src.indexOf("vinyl") >= 0 ? "vinyl" : src.some(x => x !== "qobuz" && x !== "vinyl") ? "files" : "qobuz";
 }
 // records with a spoiled capture (a channel dropped out): the server's list, matched by artist and title
-const recaptureOf = r => (A.recapture || []).find(x => norm(x.album) === norm(r[1]) && norm(x.artist) === norm(r[2]));
-const recaptureWords = x => (x.sides.length ? (x.sides.length > 1 ? T("Sides {s}", { s: x.sides.join(", ") }) : T("Side {s}", { s: x.sides[0] })) + " &middot; " : "") + nn(x.songs, "song");
+const recaptureOf = r => (A.recapture || []).find(x => x.id ? x.id === r[0] : norm(x.album) === norm(r[1]) && norm(x.artist) === norm(r[2]));
+// why a record needs another play, said plainly on its card: "Right channel dropped out · Sides A, B", "D4 missed"
+const sidesWord = ss => ss.length > 1 ? T("Sides {s}", { s: ss.join(", ") }) : T("Side {s}", { s: ss[0] });
+const recaptureWords = x => (x.reasons || []).map(w => {
+  const one = (w.songs || []).length === 1, pos = one ? "“" + esc((w.names || [])[0] || w.songs[0]) + "”" : "", n = (w.songs || []).length, on = " &middot; " + sidesWord(w.sides);
+  if (w.kind === "spoiled") return esc(w.why.charAt(0).toUpperCase() + w.why.slice(1)) + on;
+  if (w.kind === "short") return one ? T("{song} cut short", { song: pos }) : T("{n} songs cut short", { n: n }) + on;
+  if (w.kind === "missed") return one ? T("{song} missed", { song: pos }) : T("{n} songs missed", { n: n }) + on;
+  return T("{sides} not captured yet", { sides: sidesWord(w.sides) });
+}).join("<br>");
 // To capture: first those Qobuz doesn't have, then the rest with nothing digital, then those only on Qobuz
 const captureRank = r => { const d = digitalOf(r); return d === "qobuz" ? 2 : A.vinylQobuz && A.vinylQobuz[r[0]] === false ? 0 : 1; };
 const captureWords = r => { const d = digitalOf(r); return d === "qobuz" ? `Only on ${SVC()}` : A.vinylQobuz && A.vinylQobuz[r[0]] === false ? `Not on ${SVC()}` : T("Nothing digital"); };

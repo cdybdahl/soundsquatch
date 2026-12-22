@@ -9757,30 +9757,66 @@ RECAPTURE = {}  # the records with a spoiled take, looked up a few minutes apart
 
 
 def recapture_list():
-    """Records whose captured songs are marked as spoiled (a channel dropped out): the Vinyl page's To capture again.
-    Each with its sides and how many songs; a record leaves the list once a clean take replaces them."""
+    """Records whose capture needs another play, each with why: a song spoiled (a channel dropped out: its mark says
+    which), cut short (under 85% of its length on Discogs, as partial_take judges), or not captured (on a side that was,
+    or a whole side). Looked up a few minutes apart; a record leaves once the next play puts it right."""
     if time.time() - RECAPTURE.get("at", 0) < 300:
         return RECAPTURE["records"]
     from mutagen.flac import FLAC
-    got = {}
-    root = capture_dir()
+    root, out = capture_dir(), []
+    recs = {(key(r[2]), lms_qobuz.plain(r[1].strip())): r for r in (kv_get("discogs", {}) or {}).get("records", [])}
+    secs = lambda d: (lambda m: int(m[1]) * 60 + int(m[2]) if m else 0)(re.match(r"^(\d+):(\d\d)$", d or ""))
     for d, _, files in os.walk(root) if os.path.isdir(root) else []:
+        songs, heard = {}, set()  # its position → (spoiled why, seconds); the titles captured
+        artist = album = ""
         for name in files:
-            if not name.endswith(".flac"):
+            m = re.match(r"^([A-Z]{1,2}\d*) ", name)
+            if not name.endswith(".flac") or not m:
                 continue
             try:
                 f = FLAC(os.path.join(d, name))
-                if not f.get(TAKE_MARK):
-                    continue
-                artist, album = (f.get("albumartist") or f.get("artist") or [""])[0], (f.get("album") or [""])[0]
             except Exception:
                 continue
-            r = got.setdefault((artist, album), {"artist": artist, "album": album, "songs": 0, "sides": set()})
-            r["songs"] += 1
-            m = re.match(r"^([A-Z])\d", name)
-            if m:
-                r["sides"].add(m.group(1))
-    out = [dict(r, sides=sorted(r["sides"])) for r in got.values()]
+            artist, album = artist or (f.get("albumartist") or f.get("artist") or [""])[0], album or (f.get("album") or [""])[0]
+            why, got = (f.get(TAKE_MARK) or [""])[0], float(f.info.length)
+            if m.group(1) not in songs or (songs[m.group(1)][0] and not why):  # a clean take beats a spoiled one
+                songs[m.group(1)] = (why, got)
+            heard.add(track_word(re.sub(r" \(take \d+\)$", "", name[len(m.group(0)):-5])))
+        if not songs:
+            continue
+        r = recs.get((key(artist), lms_qobuz.plain(album.strip())))
+        tracks = [t for t in ((kv_get(f"dr:{r[0]}") or {}).get("tracks") or [] if r else []) if t.get("type") == "track" and re.match(r"^[A-Z]{1,2}\d*$", t.get("pos") or "")]
+        side = lambda pos: re.match(r"^[A-Z]+", pos).group(0)
+        if any(p not in {t["pos"] for t in tracks} for p in songs):
+            tracks = []  # the files' sides aren't this release's (another pressing's tracklist): only what's marked can be said
+        tracks = [t for t in tracks if t["pos"] in songs or track_word(t.get("title") or "") not in heard]  # a song on two sides, captured once, is captured
+        once = set()
+        tracks = [t for t in tracks if t["pos"] in songs or not (track_word(t.get("title") or "") in once or once.add(track_word(t.get("title") or "")))]  # nor asked for twice
+        spoiled, short, missed, unsides = {}, [], [], []
+        for pos, (why, got) in songs.items():
+            if why:
+                spoiled.setdefault(why, []).append(pos)
+        for t in tracks:
+            pos, want = t["pos"], secs(t.get("dur"))
+            if pos in songs:
+                if not songs[pos][0] and want and partial_take(songs[pos][1], want, want + 10):
+                    short.append(pos)
+            elif any(side(p) == side(pos) for p in songs):
+                missed.append(pos)
+            elif side(pos) not in unsides:
+                unsides.append(side(pos))
+        reasons = []
+        for why, ps in spoiled.items():
+            reasons.append({"kind": "spoiled", "why": why, "songs": sorted(ps), "sides": sorted({side(p) for p in ps})})
+        name = {t["pos"]: (t.get("title") or "").strip() for t in tracks}
+        if short:
+            reasons.append({"kind": "short", "songs": sorted(short), "names": [name[p] for p in sorted(short)], "sides": sorted({side(p) for p in short})})
+        if missed:
+            reasons.append({"kind": "missed", "songs": sorted(missed), "names": [name[p] for p in sorted(missed)], "sides": sorted({side(p) for p in missed})})
+        if unsides:
+            reasons.append({"kind": "side", "sides": unsides})
+        if reasons:
+            out.append({"artist": artist, "album": album, "id": r[0] if r else 0, "reasons": reasons})
     RECAPTURE.update(at=time.time(), records=out)
     return out
 
