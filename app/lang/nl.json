@@ -1298,11 +1298,6 @@
  "Everything here can be put back from Earlier queues, at the foot of the page.": "Alles hier kun je terugzetten via Eerdere wachtrijen, onderaan de pagina.",
  "Gather and order the albums": "Albums bij elkaar zetten en op volgorde",
  "In a new random order": "In een nieuwe willekeurige volgorde",
- "Kept": "Bewaard",
- "Kept: the radio, sort and duplicates leave it alone": "Bewaard: de radio, sorteren en dubbele nummers laten het met rust",
- "Kept: the radio, sort and duplicates leave them alone": "Bewaard: de radio, sorteren en dubbele nummers laten ze met rust",
- "Let go": "Losgelaten",
- "Let it go": "Loslaten",
  "Moved {what}": "{what} verplaatst",
  "No duplicates": "Geen dubbele nummers",
  "Nothing in the queue matches.": "Niets in de wachtrij komt overeen.",
@@ -1417,5 +1412,12 @@
  "on, the least-known artists like its seeds, mostly ones you've never heard": "aan, de minst bekende artiesten die op de basisartiesten lijken, vooral die je nog nooit hebt gehoord",
  "Less": "Minder",
  "How often": "Hoe vaak",
- "Squatchblocked music leaves the queue, and nothing plays it again. Undo in Settings.": "Gesquatchblockte muziek gaat uit de wachtrij en wordt nooit meer gespeeld. Ongedaan maken kan in Instellingen."
+ "Squatchblocked music leaves the queue, and nothing plays it again. Undo in Settings.": "Gesquatchblockte muziek gaat uit de wachtrij en wordt nooit meer gespeeld. Ongedaan maken kan in Instellingen.",
+ "Read more…": "Lees meer…",
+ "Pinned": "Vastgezet",
+ "Pin": "Vastzetten",
+ "Unpin": "Losmaken",
+ "Unpinned": "Losgemaakt",
+ "Pinned: the queue's tools leave them where they are": "Vastgezet: de wachtrijhulpmiddelen laten ze staan waar ze staan",
+ "Pinned: the queue's tools leave it where it is": "Vastgezet: de wachtrijhulpmiddelen laten het staan waar het staat"
 }
