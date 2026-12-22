@@ -7248,6 +7248,17 @@ def ban_key(kind, artist, title=""):
     return key(artist) if kind == "artist" else key(title) + "|" + key(artist)
 
 
+def taste(artist, title="", album=""):
+    """What's set for a song, its album and its artist, for the queue's How often grid: each kind's key, whether it is
+    Squatchblocked, and its lean ("less", "more" or "")."""
+    first = (split_artists(artist) or [artist])[0] if artist else ""  # an artist's own marks by the first name; a song's and an album's by the whole credit, as they're made
+    want = {kd: ban_key(kd, first if kd == "artist" else artist, t) for kd, t in (("track", title), ("album", album), ("artist", "")) if artist and (t or kd == "artist")}
+    with db() as c:
+        bs = {(kd, kk) for kd, kk in c.execute("select kind, k from bans")}
+        ls = {(kd, kk): w for kd, kk, w in c.execute("select kind, k, way from leans")}
+    return {kd: {"key": k, "ban": (kd, k) in bs, "lean": ("more" if ls[(kd, k)] > 0 else "less") if (kd, k) in ls else ""} for kd, k in want.items()}
+
+
 def bans():
     with db() as c:
         return [{"kind": k, "key": kk, "label": l, "at": round(a)} for k, kk, l, a in c.execute("select * from bans order by at desc")]
@@ -10699,6 +10710,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(backend_ma.podcast(qs.get("id", ""), qs.get("provider") or "library"))
             if url.path == "/api/bans":
                 return self.reply({"bans": bans()})
+            if url.path == "/api/taste":
+                return self.reply(taste(qs.get("artist", "")[:200], qs.get("title", "")[:300], qs.get("album", "")[:300]))
             if url.path == "/api/settings":
                 return self.reply(settings_for_app())
             if url.path == "/api/stations":

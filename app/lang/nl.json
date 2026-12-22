@@ -1330,7 +1330,6 @@
  "Swapped {what} to the better copy": "{what} geruild voor de betere kopie",
  "Take the rest out": "De rest eruit halen",
  "That earlier queue has gone": "Die eerdere wachtrij is weg",
- "The album's page": "De pagina van het album",
  "The radio added nothing here": "De radio heeft hier niets toegevoegd",
  "To another room": "Naar een andere kamer",
  "Tools": "Hulpmiddelen",
@@ -1351,7 +1350,6 @@
  "{Mix} and stations skip these; music you play yourself still plays in full. Squatchblock from Now Playing or a track's menu; unblock here.": "{Mix} en zenders slaan deze over; muziek die je zelf opzet speelt gewoon helemaal. Squatchblock via Nu speelt of het menu van een nummer; hier maak je het ongedaan.",
  "{Mix} and stations will skip it in every room. Music you play yourself still plays in full. Unblock it in Settings, Squatchblock.": "{Mix} en zenders slaan het in elke kamer over. Muziek die je zelf opzet speelt gewoon helemaal. Maak het ongedaan bij Instellingen, Squatchblock.",
  "They're on Squatchblock: {mix} and the stations skip them.": "Ze staan op Squatchblock: {mix} en de zenders slaan ze over.",
- "Squatchblock takes it out of the queue too, and {mix} and stations skip it in every room. Unblock it in Settings, Squatchblock.": "Squatchblock haalt het ook uit de wachtrij, en {mix} en zenders slaan het in elke kamer over. Maak het ongedaan bij Instellingen, Squatchblock.",
  "Fewer": "Minder",
  "Show all {n}": "Alle {n} tonen",
  "“{first}” and {n} more": "“{first}” en nog {n}",
@@ -1416,5 +1414,8 @@
  "Right out": "Rechts weg",
  "Left out": "Links weg",
  "Deep squatch": "Diepe squatch",
- "on, the least-known artists like its seeds, mostly ones you've never heard": "aan, de minst bekende artiesten die op de basisartiesten lijken, vooral die je nog nooit hebt gehoord"
+ "on, the least-known artists like its seeds, mostly ones you've never heard": "aan, de minst bekende artiesten die op de basisartiesten lijken, vooral die je nog nooit hebt gehoord",
+ "Less": "Minder",
+ "How often": "Hoe vaak",
+ "Squatchblocked music leaves the queue, and nothing plays it again. Undo in Settings.": "Gesquatchblockte muziek gaat uit de wachtrij en wordt nooit meer gespeeld. Ongedaan maken kan in Instellingen."
 }
