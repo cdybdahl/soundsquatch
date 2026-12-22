@@ -2282,6 +2282,7 @@ function apSettings(c) {
   return section(T("For every device in the house"), "Squatchmix", `<p class="plan-note">${T("What plays when a station reaches beyond your library, or a room's queue runs out with its radio on: artists like the seeds, from your library and beyond it. Music on Squatchblock never plays.")}</p>
     ${sw}
     <div class="kicker ban-h">${T("Rooms")}</div><div id="set-aprooms"><p class="dim">${T("Asking the rooms&hellip;")}</p></div>
+    <div class="set-row"><span><b>${T("New rooms")}</b><em>${T("how a room plays Squatchmix until it's set on its own: song by song, or whole albums")}</em></span><span class="seg">${[["songs", T("Songs")], ["albums", T("Albums")]].map(x => `<button class="${(c.radio_default || "songs") === x[0] ? "on" : ""}" data-act="setRadioDefault" data-v="${x[0]}">${x[1]}</button>`).join("")}</span></div>
     <div class="kicker ban-h">${T("How it picks")}</div>
     ${apRow(T("Beyond your library"), T("how many songs come from music you don't own"), apSeg("outside", a.outside, AP_OUTSIDE))}
     ${apRow(T("How close to the seeds"), T("how many seeds must agree on an artist from beyond your library"), apSeg("agree", a.agree, AP_AGREE))}
@@ -4532,6 +4533,7 @@ const ACT = {
   },
   banLift: (v, t) => { api("/api/ban", { kind: t.dataset.kind, lift: v }).then(() => { loadBans(); t.closest(".ban").remove(); toast(T("Unblocked")); }); },
   setQHist: v => saveSettings({ queue_history: +v }),
+  setRadioDefault: v => saveSettings({ radio_default: v }),
   setFeat: v => { const f = {}; f[v] = !A.cfg.features[v];
     if (v === "write_files" && f[v] && !A.askedFiles) return ask({ kicker: T("Settings"), title: T("Let Soundsquatch change your music files?"), note: T("Genres, titles and covers are written into them (what they had before is kept, to put back), and Remove from the library moves an album's files to music-removed. Nothing is ever deleted."), ok: T("Let it") })
       .then(ok => { if (ok) { A.askedFiles = true; ACT.setFeat(v); A.askedFiles = false; } });

@@ -748,7 +748,7 @@ def vinyl_qobuz_loop():
 def settings_for_app():
     checks, guess = check_settings(), ma_guess()
     conn = dict(settings["connections"], lms_password="")  # the password is never sent back
-    return {"connections": conn, "lms_password_set": bool(settings["connections"]["lms_password"]), "features": settings["features"], "discover": settings["discover"], "discover_order": settings["house"]["discover_order"], "queue_history": int(settings["house"].get("queue_history") or 0), "radio_asked": bool(settings.get("radio_asked")),
+    return {"connections": conn, "lms_password_set": bool(settings["connections"]["lms_password"]), "features": settings["features"], "discover": settings["discover"], "discover_order": settings["house"]["discover_order"], "queue_history": int(settings["house"].get("queue_history") or 0), "radio_asked": bool(settings.get("radio_asked")), "radio_default": settings.get("radio_default") or "songs",
             "rooms": settings["house"]["rooms"], "pin": bool(settings["house"]["pin"]), "home_room": home_room(), "version": VERSION, "update": UPDATE or None, "mb_extras": MB_EXTRAS,
             "autoplay": dict(settings["autoplay"], on=ap_enabled() and not backend_ma.ON),
             "turntable": turntable_for_settings(), "scrobble": scrobble_for_settings(), "discogs": dict({k: v for k, v in (kv_get("discogs", {}) or {}).items() if k != "records"}, set=bool(discogs_token()), records=len((kv_get("discogs", {}) or {}).get("records", []))),
@@ -822,6 +822,8 @@ def save_settings(req):
         settings["house"]["discover_order"] = list(dict.fromkeys(order))
     if req.get("radio_answer") in ("songs", "albums", "off"):  # the first visit's question (radio_answer)
         radio_answer(req["radio_answer"])
+    if req.get("radio_default") in ("songs", "albums"):  # how a room not yet set plays Squatchmix (Settings, Squatchmix: New rooms)
+        settings["radio_default"] = req["radio_default"]
     if isinstance(req.get("queue_history"), int) and 0 <= req["queue_history"] <= 1000:  # played songs a queue keeps (0: all)
         settings["house"]["queue_history"] = req["queue_history"]
     if isinstance(req.get("new_pin"), str):
