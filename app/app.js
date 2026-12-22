@@ -2021,11 +2021,14 @@ function digitalOf(r) {
   const src = [main[9]].concat((main[10] || []).map(v => v[5]));
   return src.indexOf("vinyl") >= 0 ? "vinyl" : src.some(x => x !== "qobuz" && x !== "vinyl") ? "files" : "qobuz";
 }
+// records with a spoiled capture (a channel dropped out): the server's list, matched by artist and title
+const recaptureOf = r => (A.recapture || []).find(x => norm(x.album) === norm(r[1]) && norm(x.artist) === norm(r[2]));
+const recaptureWords = x => (x.sides.length ? (x.sides.length > 1 ? T("Sides {s}", { s: x.sides.join(", ") }) : T("Side {s}", { s: x.sides[0] })) + " &middot; " : "") + nn(x.songs, "song");
 // To capture: first those Qobuz doesn't have, then the rest with nothing digital, then those only on Qobuz
 const captureRank = r => { const d = digitalOf(r); return d === "qobuz" ? 2 : A.vinylQobuz && A.vinylQobuz[r[0]] === false ? 0 : 1; };
 const captureWords = r => { const d = digitalOf(r); return d === "qobuz" ? `Only on ${SVC()}` : A.vinylQobuz && A.vinylQobuz[r[0]] === false ? `Not on ${SVC()}` : T("Nothing digital"); };
 const VINYL_FACETS = [
-  ["digital", T("Digital copy"), () => [["capture", T("To capture")], ["captured", T("Captured")]], (r, v) => { const d = digitalOf(r); return v === "capture" ? d === "none" || d === "qobuz" : d === "vinyl"; }],
+  ["digital", T("Digital copy"), () => [["capture", T("To capture")], ["captured", T("Captured")], ["again", T("To capture again")]], (r, v) => { if (v === "again") return !!recaptureOf(r); const d = digitalOf(r); return v === "capture" ? d === "none" || d === "qobuz" : d === "vinyl"; }],
   ["have", T("Library"), () => [["both", T("Also digital")], ["only", A.physWord === "vinyl" ? T("Only on vinyl") : T("Only physical")]], (r, v) => v === "both" ? !!r[8] : !r[8]],
   ["format", T("Format"), () => [["lp", "LP"], ["dlp", T("Double LP and more")], ["ep", '12" and EPs'], ["small", '7" and 10"'], ["box", T("Box sets")], ["cd", "CDs"], ["tape", T("Cassettes")]], (r, v) => {
     const f = r[5] || "", d = pressDetails(r);
@@ -2054,14 +2057,16 @@ VIEWS.vinyl = function (el) {
   }
   const sort = store.get("sq-vsort", "artist"), st = digState("vinyl"); // a record shop's bins to begin with
   const capture = (st.digital || []).indexOf("capture") >= 0;
+  const again = (st.digital || []).indexOf("again") >= 0;
   const rows = A.physical.filter(r => digMatch("vinyl", r)).map(vinylRow).sort(SORTS[sort][1]);
   if (capture) rows.sort((x, y) => captureRank(x.vinyl) - captureRank(y.vinyl)); // stable: the chosen order within each
+  if (!A.recapture) { A.recapture = []; api("/api/turntable/recapture").then(q => { A.recapture = q.records || []; if (A.recapture.length && el.isConnected && current && current.el === el) VIEWS.vinyl(el); }).catch(() => {}); }
   if (!A.vinylQobuz && streams()) api("/api/vinyl-qobuz").then(q => { A.vinylQobuz = q; if (capture && el.isConnected && current && current.el === el) VIEWS.vinyl(el); }).catch(() => {});
   const both = A.physical.filter(r => r[8]).length, picked = digCount("vinyl");
   A.vinylShown = rows.map(x => x.vinyl);
   el.innerHTML = `${pageBar(T("Let's get physical"), [T("The collection"), picked ? T("{n} of {all}", { n: rows.length.toLocaleString(LOCALE), all: nn(A.physical.length, "record") }) : `${nn(A.physical.length, "record")} &middot; ${both.toLocaleString(LOCALE)} ${T("also digital")}`])}
     ${digBar("vinyl", sort, "vinylSort", [rows.length, "record"])}
-    ${ttOn() ? ttPanel() : ""}${rows.length ? `${ttOn() ? "" : vinylPull()}${(card => sort === "artist" && !capture ? azShelves(rows, card) : `<div class="grid">${rows.map(card).join("")}</div>`)(x => capture ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-${captureRank(x.vinyl)}">${captureWords(x.vinyl)}</div><div class="t">`) : vinylCard(x.vinyl))}` : `<p class="dim center">${T("None of the records are all of those.")}</p>`}
+    ${ttOn() ? ttPanel() : ""}${rows.length ? `${ttOn() ? "" : vinylPull()}${(card => sort === "artist" && !capture ? azShelves(rows, card) : `<div class="grid">${rows.map(card).join("")}</div>`)(x => capture ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-${captureRank(x.vinyl)}">${captureWords(x.vinyl)}</div><div class="t">`) : again && recaptureOf(x.vinyl) ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-0">${recaptureWords(recaptureOf(x.vinyl))}</div><div class="t">`) : vinylCard(x.vinyl))}` : `<p class="dim center">${T("None of the records are all of those.")}</p>`}
     <section class="sec tt-signal" id="tt-signal"></section>`;
   signalCheck(el);
   setTimeout(ttAlertSheet, 400);

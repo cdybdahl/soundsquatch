@@ -9753,6 +9753,38 @@ def take_marked(path):
         return False
 
 
+RECAPTURE = {}  # the records with a spoiled take, looked up a few minutes apart: {"at", "records"}
+
+
+def recapture_list():
+    """Records whose captured songs are marked as spoiled (a channel dropped out): the Vinyl page's To capture again.
+    Each with its sides and how many songs; a record leaves the list once a clean take replaces them."""
+    if time.time() - RECAPTURE.get("at", 0) < 300:
+        return RECAPTURE["records"]
+    from mutagen.flac import FLAC
+    got = {}
+    root = capture_dir()
+    for d, _, files in os.walk(root) if os.path.isdir(root) else []:
+        for name in files:
+            if not name.endswith(".flac"):
+                continue
+            try:
+                f = FLAC(os.path.join(d, name))
+                if not f.get(TAKE_MARK):
+                    continue
+                artist, album = (f.get("albumartist") or f.get("artist") or [""])[0], (f.get("album") or [""])[0]
+            except Exception:
+                continue
+            r = got.setdefault((artist, album), {"artist": artist, "album": album, "songs": 0, "sides": set()})
+            r["songs"] += 1
+            m = re.match(r"^([A-Z])\d", name)
+            if m:
+                r["sides"].add(m.group(1))
+    out = [dict(r, sides=sorted(r["sides"])) for r in got.values()]
+    RECAPTURE.update(at=time.time(), records=out)
+    return out
+
+
 def set_aside(path):
     """A file moved out of the library into music-removed (never deleted), beside where it was: a capture replaced."""
     rel = os.path.relpath(path, capture_dir())
@@ -10834,6 +10866,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/screen/art":
                 art = screen_art(qs.get("k", ""))
                 return self.reply(art, "image/jpeg", "max-age=86400") if art else self.reply(b"", "text/plain", "no-store", 404)
+            if url.path == "/api/turntable/recapture":
+                return self.reply({"records": recapture_list()})
             if url.path == "/api/turntable/find":
                 return self.reply(turntable_find(qs.get("q", "")[:120]))
             if url.path == "/api/turntable/pressings":
