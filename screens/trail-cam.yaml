@@ -375,8 +375,8 @@ script:
             if (i < id(stars)) { lv_obj_clear_flag(on[i], LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(off[i], LV_OBJ_FLAG_HIDDEN); }
             else { lv_obj_add_flag(on[i], LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(off[i], LV_OBJ_FLAG_HIDDEN); }
           }
-          if (id(rated)) { lv_obj_clear_flag(id(rate_row), LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(id(rate_lbl), LV_OBJ_FLAG_HIDDEN); }
-          else { lv_obj_add_flag(id(rate_row), LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(id(rate_lbl), LV_OBJ_FLAG_HIDDEN); }
+          if (id(rated)) { lv_obj_clear_flag(id(rate_row), LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(id(rate_lbl), LV_OBJ_FLAG_HIDDEN); lv_obj_set_y(id(menu_grid), 110); lv_obj_set_height(id(menu_grid), 354); }
+          else { lv_obj_add_flag(id(rate_row), LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(id(rate_lbl), LV_OBJ_FLAG_HIDDEN); lv_obj_set_y(id(menu_grid), 16); lv_obj_set_height(id(menu_grid), 448); }
           const char *m = id(mix) == "songs" ? "Songs" : id(mix) == "albums" ? "Albums" : "Off";
           lv_label_set_text(id(mix_lbl), m);
           if (id(mix).empty()) lv_obj_add_flag(id(mix_btn), LV_OBJ_FLAG_HIDDEN);
@@ -826,6 +826,7 @@ lvgl:
             text_font: f_small
             text_color: 0x9A9A9A
         - obj:
+            id: menu_grid
             x: 16
             y: 110
             width: 448
