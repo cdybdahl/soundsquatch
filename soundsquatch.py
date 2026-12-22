@@ -9829,12 +9829,113 @@ def set_aside(path):
     shutil.move(path, dest)
 
 
+def side_of(pos):
+    return re.sub(r"\d.*", "", pos or "")
+
+
+def fill_unnamed(songs, s0, s1, gaps, tracks, lengths):
+    """Songs the naming missed, given their place on the side from the tracklist: after each named song, the songs the
+    tracklist puts between it and the next one named (or the side's end) share what's left. A cut goes at a song's known
+    length, moved to a quiet moment within 12 s when there is one; with no lengths, at the clearest quiet moments (the
+    longest). Without this a missed last song was cut off at its neighbour's length and lost (Rex, Farther Along), or,
+    with no lengths, ran into its neighbour (Shift, Current). songs: [(start, mark)] sorted, each mark with "pos";
+    tracks: [(pos, title)] in order; lengths: {pos: seconds}; gaps: [(quiet began, quiet ended)]. Returns the songs."""
+    order = [p for p, _ in tracks]
+    title = dict(tracks)
+    named = {(m or {}).get("pos") for _, m in songs}
+    out = []
+    for n, (start, m) in enumerate(songs):
+        out.append((start, m))
+        pos = (m or {}).get("pos")
+        if not pos or pos not in order:
+            continue
+        end = songs[n + 1][0] if n + 1 < len(songs) else s1
+        nxt = (songs[n + 1][1] or {}).get("pos") if n + 1 < len(songs) else None
+        missing = []
+        for p in order[order.index(pos) + 1:]:
+            if side_of(p) != side_of(pos) or p == nxt or p in named:
+                break
+            missing.append(p)
+        if not missing or (nxt and nxt not in order[order.index(pos) + 1:]):
+            continue  # nothing missed, or the next one named isn't after this one on the tracklist (another side, a repeat)
+        run = [pos] + missing
+        cuts = []
+        if all(lengths.get(p) for p in run[:-1]):
+            t = start
+            for p in run[:-1]:
+                t += lengths[p]
+                near = [g[1] for g in gaps if abs(g[1] - t) < 12 and start + 10 < g[1] < end - 10]
+                t = min(near, key=lambda g: abs(g - t)) if near else t
+                cuts.append(t)
+        else:
+            quiet = sorted((g for g in gaps if start + 30 < g[1] < end - 20), key=lambda g: g[1] - g[0], reverse=True)[:len(missing)]
+            cuts = sorted(g[1] for g in quiet)
+        for p, t in zip(missing, cuts):
+            if end - t < 10 or (out and t - out[-1][0] < 10):
+                break  # no room left for it: the side ended (or the arm lifted) before it
+            out.append((t - 0.3, dict(m, title=title.get(p) or p, pos=p)))
+    return out
+
+
+def side_plan(s0, s1, gaps, marks):
+    """Where a side's songs begin and end: [(start, end, mark or None, known length)], by the stream's clock, from the
+    namings (marks) and the quiet moments (gaps). Only plans: tt_side cuts and files by it, and a kept side
+    (keep_side) can be planned again to try a change."""
+    by = {}
+    for m in marks:
+        by.setdefault(lms_qobuz.plain(m["title"]), []).append(m)
+    songs = []
+    for ms in by.values():
+        starts = sorted(m["start"] for m in ms)
+        start = starts[len(starts) // 2]
+        near = [g[1] for g in gaps if abs(g[1] - start) < 4]  # a quiet moment just before: the song starts as it ends
+        start = min(near, key=lambda g: abs(g - start)) - 0.3 if near else start - 0.5
+        songs.append((max(s0, start), ms[-1]))
+    songs.sort(key=lambda x: x[0])
+    first = songs[0][1] if songs else None
+    if first and first.get("rec") and first.get("pos") and songs[0][0] - s0 > 8:
+        try:  # a short song before the first one named (too short for Shazam): the tracklist says what it is
+            prev = tt_song_before(first["rec"], first["pos"])
+        except Exception:
+            prev = None
+        if prev and abs(songs[0][0] - s0 - prev[2]) < max(8, prev[2] * 0.25):
+            songs.insert(0, (s0, dict(first, title=prev[1], pos=prev[0])))
+    named = next((m for _, m in songs if m and m.get("rec") and m.get("pos")), None)
+    if named:  # songs the naming missed, from the record's tracklist
+        try:
+            tracks = [(t["pos"], (t.get("title") or "").strip()) for t in discogs_release(named["rec"][0]).get("tracks") or [] if t["type"] == "track" and t.get("pos")]
+            lens = tt_lengths(next((r for r in physical_now()[1] if r[0] == named["rec"][0]), None) or list(named["rec"])) or {}
+            songs = fill_unnamed(songs, s0, s1, gaps, tracks, lens)
+        except Exception as e:
+            note_error(f"turntable missed songs: {type(e).__name__}: {e}"[:200])
+    if songs and songs[0][0] - s0 > 30:  # a stretch nothing named, long enough to be a song
+        songs.insert(0, (s0, None))
+    out, lengths = [], {}
+    for n, (start, m) in enumerate(songs):
+        end = songs[n + 1][0] if n + 1 < len(songs) else s1
+        rec0 = (m or {}).get("rec")
+        if rec0 and m.get("pos"):  # never past the song's own length: a locked run-out groove plays on until the arm lifts
+            if rec0[0] not in lengths:
+                try:
+                    lengths[rec0[0]] = tt_lengths(next((r for r in physical_now()[1] if r[0] == rec0[0]), None) or [rec0[0], rec0[1], rec0[2]])
+                except Exception:
+                    lengths[rec0[0]] = {}
+        known = lengths.get(rec0[0], {}).get(m["pos"]) if rec0 and m.get("pos") else 0
+        if known:
+            end = min(end, start + known + 6)
+        if end - start < (min(20, max(5, known - 4)) if known else 20):  # a fragment; a song known to be short is kept
+            continue
+        out.append((start, end, m, known))
+    return out
+
+
 def tt_side(path, s0, s1, gaps):
     """A side the Ear wrote whole (by the stream's clock, s0 to s1, with its quiet moments), cut into its songs: each
     song from where the naming says it began (the median of its matches, moved to the end of a quiet moment within a
     few seconds when there is one) to where the next began. Each is tagged and filed in its record's folder (CAPTURE_DIR,
     Artist - Record, "A2 Title.flac"). Sound before the first named song (the needle set down, a song nothing could
-    name) is kept only when it's long enough to be one, as "Unnamed". The whole side, once cut, is not kept."""
+    name) is kept only when it's long enough to be one, as "Unnamed". The plan is side_plan's; the whole side is kept a
+    while after (keep_side) so a change to the plan can be tried on it."""
     import shutil
     import subprocess
     try:
@@ -9846,49 +9947,16 @@ def tt_side(path, s0, s1, gaps):
             dropout = (tt_signal(path, [m for m in marks if m["start"] > s0 - 30]) or {}).get("dropout")
         except Exception as e:
             note_error(f"turntable signal: {type(e).__name__}: {e}"[:200])
-        by = {}
-        for m in marks:
-            by.setdefault(lms_qobuz.plain(m["title"]), []).append(m)
-        songs = []
-        for ms in by.values():
-            starts = sorted(m["start"] for m in ms)
-            start = starts[len(starts) // 2]
-            near = [g[1] for g in gaps if abs(g[1] - start) < 4]  # a quiet moment just before: the song starts as it ends
-            start = min(near, key=lambda g: abs(g - start)) - 0.3 if near else start - 0.5
-            songs.append((max(s0, start), ms[-1]))
-        songs.sort(key=lambda x: x[0])
-        first = songs[0][1] if songs else None
-        if first and first.get("rec") and first.get("pos") and songs[0][0] - s0 > 8:
-            try:  # a short song before the first one named (too short for Shazam): the tracklist says what it is
-                prev = tt_song_before(first["rec"], first["pos"])
-            except Exception:
-                prev = None
-            if prev and abs(songs[0][0] - s0 - prev[2]) < max(8, prev[2] * 0.25):
-                songs.insert(0, (s0, dict(first, title=prev[1], pos=prev[0])))
-        if songs and songs[0][0] - s0 > 30:  # a stretch nothing named, long enough to be a song
-            songs.insert(0, (s0, None))
+        cuts = side_plan(s0, s1, gaps, marks)
         safe = lambda t: re.sub(r'[\\/:*?"<>|\t\r\n]+', "-", t.strip()).strip(" .")[:120] or "-"
-        lengths = {}
         try:
             gain = tt_side_gain(path) if settings["features"].get("capture_level", True) else 0.0
         except Exception as e:
             gain = 0.0
             note_error(f"turntable level: {type(e).__name__}: {e}"[:200])
         folders = set()
-        for n, (start, m) in enumerate(songs):
-            end = songs[n + 1][0] if n + 1 < len(songs) else s1
-            rec0 = (m or {}).get("rec")
-            if rec0 and m.get("pos"):  # never past the song's own length: a locked run-out groove plays on until the arm lifts
-                if rec0[0] not in lengths:
-                    try:
-                        lengths[rec0[0]] = tt_lengths(next((r for r in physical_now()[1] if r[0] == rec0[0]), None) or [rec0[0], rec0[1], rec0[2]])
-                    except Exception:
-                        lengths[rec0[0]] = {}
-            known = lengths.get(rec0[0], {}).get(m["pos"]) if rec0 and m.get("pos") else 0
-            if known:
-                end = min(end, start + known + 6)
-            if end - start < (min(20, max(5, known - 4)) if known else 20):  # a fragment; a song known to be short is kept
-                continue
+        songs = [(c[0], c[2]) for c in cuts]
+        for n, (start, end, m, known) in enumerate(cuts):
             rec = (m or {}).get("rec") or (songs[-1][1] or {}).get("rec")
             artist = rec[2] if rec else (m or {}).get("artist") or "Unknown"
             album = rec[1] if rec else (m or {}).get("album") or time.strftime("Heard %Y-%m-%d")
@@ -9944,6 +10012,10 @@ def tt_side(path, s0, s1, gaps):
     except Exception as e:
         note_error(f"turntable side: {type(e).__name__}: {e}"[:200])
     finally:
+        try:
+            keep_side(path, s0, s1, gaps, marks if "marks" in locals() else [])
+        except Exception as e:
+            note_error(f"turntable keep side: {type(e).__name__}: {e}"[:200])
         if os.path.exists(path):
             os.remove(path)  # the side's own working copy: its songs are filed
     if TT.pop("captured", False):
@@ -9951,6 +10023,30 @@ def tt_side(path, s0, s1, gaps):
             rpc("", "rescan")  # the side's songs into the library now, not when the spin ends (a restart before then would lose it)
         except Exception:
             pass
+
+
+SIDES_KEPT = 8  # the last few whole sides, kept (FLAC, with their quiet moments and namings) so a change to the cutting can be tried on real sides
+
+
+def keep_side(path, s0, s1, gaps, marks):
+    """The whole side, as the Ear wrote it, kept beside the data with what cut it (its clock, quiet moments and the
+    namings), the newest SIDES_KEPT only: a fix to tt_side can then be re-run on real sides."""
+    import subprocess
+    if not os.path.exists(path) or s1 - s0 < 60:
+        return
+    d = os.path.join(DATA, "turntable", "sides")
+    os.makedirs(d, exist_ok=True)
+    name = time.strftime("%Y-%m-%d %H.%M.%S")
+    subprocess.run(["ffmpeg", "-v", "quiet", "-y", "-i", path, "-c:a", "flac", "-compression_level", "5", os.path.join(d, name + ".flac")], timeout=900)
+    with open(os.path.join(d, name + ".json"), "w") as f:
+        json.dump({"s0": s0, "s1": s1, "gaps": gaps, "marks": [{k: v for k, v in m.items() if k in ("start", "title", "pos", "rec", "artist", "album")} for m in marks]}, f)
+    kept = sorted(n[:-5] for n in os.listdir(d) if n.endswith(".json"))
+    for old in kept[:-SIDES_KEPT]:
+        for ext in (".flac", ".json"):
+            try:
+                os.remove(os.path.join(d, old + ext))
+            except OSError:
+                pass
 
 
 def tt_side_gain(path):
