@@ -3296,8 +3296,8 @@ function drawTrailCams(el) {
     const pick = (cam, k, val, none) => `<select data-cam="${esc(cam)}" data-k="${k}"><option value="">${none}</option>${rooms.map(p => `<option value="${esc(p.playerid)}" ${p.playerid === val ? "selected" : ""}>${esc(roomName(p.playerid))}</option>`).join("")}</select>`;
     box.innerHTML = section(T("For every device in the house"), "Trail Cams", list.map(c => {
       const then = c.then || [];
-      return `<div class="set-row tc-row"><span><b>${esc(c.name || c.cam)}</b><em>${c.live ? T("On now") : T("Last seen {date}", { date: new Date((c.seen || 0) * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }) })}${c.pick ? " &middot; " + T("showing {room}, chosen on the screen", { room: esc(roomName(c.pick)) }) : ""}</em></span>
-        <span class="tc-rooms">${pick(c.cam, "room", c.room, T("As its own file says"))}${c.room ? [0, 1, 2].map(i => i <= then.length ? `<span class="dim">${T("then")}</span>${pick(c.cam, "then" + i, then[i] || "", i ? T("nothing more") : T("any room playing"))}` : "").join("") : ""}</span></div>`;
+      return `<div class="set-row tc-row"><span><b>${esc(c.name || c.cam)}</b><em>${c.live ? T("Online") : T("Last seen {date}", { date: new Date((c.seen || 0) * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }) })}${c.pick ? " &middot; " + T("Showing {room} (picked on the screen)", { room: esc(roomName(c.pick)) }) : ""}</em></span>
+        <span class="tc-rooms">${pick(c.cam, "room", c.room, T("Choose a room"))}${c.room ? `<span class="dim">${T("When it's quiet, show")}</span>` + [0, 1, 2].map(i => i <= then.length ? pick(c.cam, "then" + i, then[i] || "", i ? T("None") : T("Any room playing")) : "").join("") : ""}</span></div>`;
     }).join(""));
     box.querySelectorAll("select[data-cam]").forEach(sel => sel.addEventListener("change", () => {
       const cam = sel.dataset.cam, get = k => (box.querySelector(`select[data-cam="${cam}"][data-k="${k}"]`) || {}).value || "";

@@ -9,7 +9,7 @@
 #   the buttons   your rating (squatches), less or more often, Squatchblock the song or the artist, the room's Squatchmix
 #                 (off, songs, albums, in turn), back.
 #   nothing on    the clock, Pick up where you left off, Spin a record at random, and the stations, in the room shown.
-#   the rooms     Follow the music (its rooms, in order), or one room to stay on.
+#   the rooms     its rooms in order ("Office first, then Living Room"), or one room to stay on.
 #
 # Another file can add pages of its own (a house's doorbell picture, say): it sets hold_music while its page is up and
 # calls show_now when it's done.
@@ -447,9 +447,11 @@ script:
                   json::parse_json(body, [](JsonObject r) -> bool {
                     bool follow = r["follow"] | true;
                     std::string pick = r["pick"] | "";
-                    lv_label_set_text(id(follow_lbl), r["line"] | "Follow the music");
+                    lv_label_set_text(id(follow_lbl), r["line"] | "");
+                    lv_label_set_text(id(follow_sub), r["sub"] | "");
                     lv_obj_set_style_bg_color(id(follow_btn), lv_color_hex(follow ? 0xE8E0D0 : 0x1E1E1E), 0);
                     lv_obj_set_style_text_color(id(follow_lbl), lv_color_hex(follow ? 0x111111 : 0xFFFFFF), 0);
+                    lv_obj_set_style_text_color(id(follow_sub), lv_color_hex(follow ? 0x555555 : 0x9A9A9A), 0);
                     lv_obj_t *btns[8] = {id(rm0), id(rm1), id(rm2), id(rm3), id(rm4), id(rm5), id(rm6), id(rm7)};
                     lv_obj_t *names[8] = {id(rm0_n), id(rm1_n), id(rm2_n), id(rm3_n), id(rm4_n), id(rm5_n), id(rm6_n), id(rm7_n)};
                     lv_obj_t *lines[8] = {id(rm0_l), id(rm1_l), id(rm2_l), id(rm3_l), id(rm4_l), id(rm5_l), id(rm6_l), id(rm7_l)};
@@ -915,14 +917,15 @@ lvgl:
       pad_all: 16
       layout: { type: FLEX, flex_flow: COLUMN, pad_row: 8 }
       widgets:
-        - label: { text: "SHOW THE MUSIC IN", text_font: f_small, text_color: 0x8A8A8A, pad_bottom: 2 }
+        - label: { text: "Which room?", text_font: f_button, text_color: 0xB8B8B8, pad_bottom: 2 }
         - button:
             id: follow_btn
             styles: room_btn
             on_click:
               - script.execute: { id: room_pick, p: "" }
             widgets:
-              - label: { id: follow_lbl, align: LEFT_MID, width: 410, long_mode: DOT, text: "Follow the music" }
+              - label: { id: follow_lbl, align: TOP_LEFT, y: 10, width: 410, long_mode: DOT, text: "" }
+              - label: { id: follow_sub, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small }
         - button: { id: rm0, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 0 ? id(room_ids)[0] : std::string("");' } } ], widgets: [ { label: { id: rm0_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm0_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
         - button: { id: rm1, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 1 ? id(room_ids)[1] : std::string("");' } } ], widgets: [ { label: { id: rm1_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm1_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }
         - button: { id: rm2, styles: room_btn, hidden: true, on_click: [ { script.execute: { id: room_pick, p: !lambda 'return id(room_ids).size() > 2 ? id(room_ids)[2] : std::string("");' } } ], widgets: [ { label: { id: rm2_n, align: TOP_LEFT, y: 10, text: "" } }, { label: { id: rm2_l, align: BOTTOM_LEFT, y: -10, width: 410, long_mode: DOT, text: "", text_font: f_small } } ] }

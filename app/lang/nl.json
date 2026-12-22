@@ -1425,11 +1425,11 @@
  "{tab} is the fourth tab": "{tab} is het vierde tabblad",
  "Squatchmix default": "Squatchmix-standaard",
  "How the squatch picks what's next in new rooms.": "Hoe de squatch kiest wat er hierna komt in nieuwe kamers.",
- "On now": "Nu aan",
  "Last seen {date}": "Laatst gezien {date}",
- "showing {room}, chosen on the screen": "toont {room}, gekozen op het scherm",
- "As its own file says": "Zoals het eigen bestand zegt",
- "then": "dan",
- "nothing more": "niets meer",
- "any room playing": "elke kamer die speelt"
+ "Online": "Online",
+ "Showing {room} (picked on the screen)": "Toont {room} (gekozen op het scherm)",
+ "Choose a room": "Kies een kamer",
+ "When it's quiet, show": "Als het stil is, toon",
+ "None": "Geen",
+ "Any room playing": "Elke kamer die speelt"
 }

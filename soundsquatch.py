@@ -10482,7 +10482,7 @@ def trailcam_set(req):
 
 
 def screen_rooms(cam, rooms):
-    """A Trail Cam's room chooser: Follow the music (its rooms in their order), then every room with what's on in it."""
+    """A Trail Cam's room chooser: its rooms in order ("Office first", "then Living Room"), then every room with what's on."""
     c = cams().get(cam) or {} if cam and CAM_ID.match(cam) else {}
     base = [c["room"]] + [p for p in c.get("then") or [] if p != c["room"]] if c.get("room") else [p for p in (rooms or "").split(",") if lms_qobuz.PLAYER.match(p)][:8]
     out = []
@@ -10498,8 +10498,8 @@ def screen_rooms(cam, rooms):
                 line = "Playing"
         out.append({"p": p["playerid"], "n": screen_text(room_label(p["playerid"], p.get("name") or ""))[:28], "l": line[:48]})
     names = [screen_text(room_label(p)) for p in base]
-    follow = ("Follow the music: " + ", then ".join(names[:3]) if names else "Follow the music: whichever room is playing")
-    return {"follow": not c.get("pick"), "line": follow[:60], "pick": c.get("pick") or "", "rooms": out[:8]}
+    line, sub = (names[0] + " first", ("then " + ", then ".join(names[1:3])) if names[1:] else "then any room playing") if names else ("Any room playing", "")
+    return {"follow": not c.get("pick"), "line": line[:40], "sub": sub[:60], "pick": c.get("pick") or "", "rooms": out[:8]}
 
 
 def screen_art(k):
