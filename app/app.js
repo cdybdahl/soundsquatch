@@ -2282,7 +2282,7 @@ function apSettings(c) {
   return section(T("For every device in the house"), "Squatchmix", `<p class="plan-note">${T("What plays when a station reaches beyond your library, or a room's queue runs out with its radio on: artists like the seeds, from your library and beyond it. Music on Squatchblock never plays.")}</p>
     ${sw}
     <div class="kicker ban-h">${T("Rooms")}</div><div id="set-aprooms"><p class="dim">${T("Asking the rooms&hellip;")}</p></div>
-    <div class="set-row"><span><b>${T("New rooms")}</b><em>${T("how a room plays Squatchmix until it's set on its own: song by song, or whole albums")}</em></span><span class="seg">${[["songs", T("Songs")], ["albums", T("Albums")]].map(x => `<button class="${(c.radio_default || "songs") === x[0] ? "on" : ""}" data-act="setRadioDefault" data-v="${x[0]}">${x[1]}</button>`).join("")}</span></div>
+    <div class="set-row"><span><b>${T("Squatchmix default")}</b><em>${T("How the squatch picks what's next in new rooms.")}</em></span><span class="seg">${[["songs", T("Songs")], ["albums", T("Albums")]].map(x => `<button class="${(c.radio_default || "songs") === x[0] ? "on" : ""}" data-act="setRadioDefault" data-v="${x[0]}">${x[1]}</button>`).join("")}</span></div>
     <div class="kicker ban-h">${T("How it picks")}</div>
     ${apRow(T("Beyond your library"), T("how many songs come from music you don't own"), apSeg("outside", a.outside, AP_OUTSIDE))}
     ${apRow(T("How close to the seeds"), T("how many seeds must agree on an artist from beyond your library"), apSeg("agree", a.agree, AP_AGREE))}
