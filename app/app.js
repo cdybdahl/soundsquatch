@@ -3308,7 +3308,6 @@ function drawTrailCams(el) {
   }).catch(() => {});
 }
 const TRAILCAM_SETUP = "https://cdybdahl.github.io/soundsquatch/";  // the installer page: it needs HTTPS for the browser to reach the USB cable
-ACT.camUpdate = v => api("/api/trailcam", { cam: v, update: true }).then(x => { if (x.error) return toast(x.error); toast(T("Updating… the screen restarts when it's done")); drawTrailCams(document); }).catch(() => toast(T("The server didn't save it")));
 // the phone's fourth tab, this device's choice (Stations unless chosen; Search if the one chosen isn't there): the rest are behind More
 const PHONE_TABS = ["stations", "search", "playlists", "history", "vinyl", "genres", "spoken", "radio"];
 function phoneTab() {
@@ -6545,6 +6544,7 @@ if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matche
   document.addEventListener("scroll", e => { const t = e.target; if (t && t.matches && t.matches(HS)) hsState(t); }, true);
   window.addEventListener("resize", () => { if (!A.hsT) A.hsT = requestAnimationFrame(hsSweep); });
 }
+ACT.camUpdate = v => api("/api/trailcam", { cam: v, update: true }).then(x => { if (x.error) return toast(x.error); toast(T("Updating… the screen restarts when it's done")); drawTrailCams(document); }).catch(() => toast(T("The server didn't save it")));
 ACT.hsGo = (v, t) => { const sc = t.closest(".hs-wrap").querySelector(HS); if (sc) sc.scrollBy({ left: +v * sc.clientWidth * 0.8, behavior: "smooth" }); };
 // a format in words: DSD by its rate (DSD64 is 64 × 44.1 kHz), lossless by bits and rate, the rest by bitrate
 const LOSSLESS_TYPES = ["flc", "wav", "aif", "alc", "wvp", "ape", "pcm"], DSD_TYPES = ["dsf", "dff", "dsd"];
