@@ -3461,7 +3461,7 @@ def diagnostics():
              f"Write-ups: {pieces}; Music & Artist Information asked in {', '.join(mai_langs())}{' (its own setting)' if HAVE.get('mai_lang') else ''}",
              "Features at work: " + ", ".join(k for k in settings["features"] if feature(k)),
              f"Listening log: {'its own' if RECORDER['built_in'] else 'the house recorder'}; PIN {'set' if settings['house']['pin'] else 'none'}; music folders {len(MUSIC_DIRS)}",
-             f"Crawl: {crawl_state.get('errors', 0)} errors since {time.strftime('%Y-%m-%d %H:%M', time.localtime(crawl_state['started']))}",
+             f"Crawl: {crawl_state.get('errors', 0)} errors since {time.strftime('%Y-%m-%d %H:%M', time.localtime(crawl_state['started']))}; {crawl_state.get('ahead', 0)} artists from beyond the library fetched ahead",
              "Last errors:"]
     return "\n".join(lines + (["  " + e for e in list(ERRORS)[-12:]] or ["  none"]))
 
@@ -3506,25 +3506,58 @@ def next_on_shelves():
     return min(todo)[2] if todo else None
 
 
+BEYOND_AHEAD, BEYOND_HOURLY = 8, 30  # songs ahead looked at for artists from beyond the shelves; at most this many new ones an hour
+
+
 def watcher():
     """Every 20 s, what each room is playing and the next few in its queue: their artists go to the front of the crawl,
-    if they are on the shelves. Anyone else (the radio's, a station's) is looked up only when their page is opened, so
-    a day of radio doesn't send the streaming service hundreds of searches."""
+    if they are on the shelves. Those from beyond the shelves in a playing room's queue (Squatchmix's finds, a streamed
+    album) are fetched ahead too, so their page and Now Playing's About open whole (Chad, 2026-12-22), but gently: only
+    queued songs with a length (an internet radio stream names a new artist every song), only ones never looked up, at
+    the back of the crawl (a page asked for comes first), and at most BEYOND_HOURLY an hour, so a day of radio doesn't
+    send the streaming service hundreds of searches."""
+    beyond_at = collections.deque()  # when each one from beyond was asked for, the last hour's
+    looked = {}  # streamed albums made ready (or found on the shelves), by away_album's key: when
+
+    def room_left():
+        while beyond_at and time.time() - beyond_at[0] > 3600:
+            beyond_at.popleft()
+        return len(beyond_at) < BEYOND_HOURLY
     while True:
+        album = None  # one streamed album's page made ready a round (the service answers in a few seconds)
         try:
             players = rpc("", "players", "0", "50").get("players_loop") or []
             for p in players:
                 if not p.get("connected"):
                     continue
-                st = rpc(p["playerid"], "status", "-", "4", "tags:a")
+                st = rpc(p["playerid"], "status", "-", str(BEYOND_AHEAD + 1), "tags:adlu")
+                playing = st.get("mode") == "play"
                 for t in st.get("playlist_loop") or []:
+                    who = (split_artists(t.get("artist") or "") or [""])[0]
+                    if playing and not album and float(t.get("duration") or 0) and t.get("album") and who and "://" in str(t.get("url") or "") and not str(t.get("url")).startswith("file:"):
+                        k = (key(who), lms_qobuz.plain(re.sub(r"\s*[(\[].*$", "", t["album"])) or lms_qobuz.plain(t["album"]), lms_qobuz.album_id(""))
+                        hit = AWAY.get(k)
+                        if not (hit and time.time() - hit[0] < 86400) and time.time() - looked.get(k, 0) > 86400:
+                            album = (k, who, t["album"], p["playerid"])
                     for a in split_artists(t.get("artist") or ""):
                         with lib_lock:
-                            if key(a) not in library["artists"]:
-                                continue
+                            mine = key(a) in library["artists"]
                         d, f, comp = get_profile(a)
-                        if d is None or (not comp and time.time() - f > RETRY) or time.time() - f > STALE:
-                            want(a, front=True)
+                        if mine:
+                            if d is None or (not comp and time.time() - f > RETRY) or time.time() - f > STALE:
+                                want(a, front=True)
+                            continue
+                        if d is not None or not playing or not float(t.get("duration") or 0) or key(a) in wanted_set or key(a) in building:
+                            continue
+                        if not room_left():
+                            continue
+                        beyond_at.append(time.time())
+                        crawl_state["ahead"] = crawl_state.get("ahead", 0) + 1
+                        want(a)
+            if album and room_left():  # in the library after all: away_album says so at once, and nothing is asked
+                beyond_at.append(time.time())
+                looked[album[0]] = time.time()  # once a day at most, found or not (one in the library has no page to keep)
+                away_album(*album[1:])
         except Exception:
             pass
         time.sleep(20)
