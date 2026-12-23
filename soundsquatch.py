@@ -10242,6 +10242,12 @@ def turntable_setup(req):
     return {"ok": True, "setup": kv_get("tt_setup", {}) or {}}
 
 
+def tt_setup_names():
+    """Every setup written so far, the newest first (the current one, the earlier ones, any a side was given by hand)."""
+    names = [x.get("text", "") for x in reversed(kv_get("tt_setups", []) or [])] + [h.get("setup") or "" for h in reversed(kv_get("tt_signal", []) or [])]
+    return [n for i, n in enumerate(names) if n and n not in names[:i]]
+
+
 def turntable_side_note(req):
     """A captured side's notes (listening notes; its setup, when it differs from what was written then)."""
     at = int(req.get("at") or 0)
@@ -10251,7 +10257,7 @@ def turntable_side_note(req):
         return {"error": "no such side"}
     if req.get("remove"):  # off the signal check, with its Squatchwave and its kept recording (not music: the songs stay)
         kv_set("tt_signal", [x for x in hist if x.get("at") != at])
-        name = h.get("kept")
+        name = side_kept_name(h)
         d = os.path.join(DATA, "turntable", "sides")
         for ext in (".wave.json", ".flac", ".json") if name else ():
             try:
@@ -10270,6 +10276,22 @@ def turntable_side_note(req):
 WAVE_LOCK = threading.Lock()
 
 
+def side_kept_name(h):
+    """A signal check row's kept recording (its name in turntable/sides): the one it was told, else (a side kept before
+    rows knew theirs) the recording written within minutes after it."""
+    if h.get("kept"):
+        return h["kept"]
+    d = os.path.join(DATA, "turntable", "sides")
+    for n in sorted(x[:-5] for x in os.listdir(d) if x.endswith(".json") and not x.endswith(".wave.json")) if os.path.isdir(d) else []:
+        try:
+            when = time.mktime(time.strptime(n, "%Y-%m-%d %H.%M.%S"))
+        except ValueError:
+            continue
+        if 0 <= when - h.get("at", 0) < 900:
+            return n
+    return None
+
+
 def squatchwave(at):
     """Squatchwave for a side of the signal check: its kept recording drawn (turntable.side_wave), set against the
     house's digital copy of one of its songs when there is one (a file in the library). Worked out once, kept beside
@@ -10281,20 +10303,14 @@ def squatchwave(at):
     base = {k: h.get(k) for k in ("at", "id", "title", "artist", "side", "setup", "notes", "dropout", "balance", "noise", "hum", "clicks", "speed", "peak")}
     base["clicks_rate"] = h.get("clicks")  # the signal check's own count, a minute (Squatchwave's ticks are only drawn)
     d = os.path.join(DATA, "turntable", "sides")
-    name = h.get("kept")
-    if not name and os.path.isdir(d):  # a side kept before its row knew it: the recording written within minutes after it
-        for n in sorted(x[:-5] for x in os.listdir(d) if x.endswith(".json") and not x.endswith(".wave.json")):
-            try:
-                when = time.mktime(time.strptime(n, "%Y-%m-%d %H.%M.%S"))
-            except ValueError:
-                continue
-            if 0 <= when - at < 900:
-                name = n
-                break
+    name = side_kept_name(h)
     cache = os.path.join(d, (name or "-") + ".wave.json")
     if name and os.path.exists(cache):  # worked out once (when the side was kept): stays after the recording goes
         with open(cache) as f:
-            return dict(base, kept=True, **json.load(f))
+            got = json.load(f)
+        if got.get("version", 1) >= turntable.WAVE_VERSION or not os.path.exists(os.path.join(d, name + ".flac")):
+            return dict(base, kept=True, **got)
+        os.remove(cache)  # older than what Squatchwave works out now, and the recording is still here: again
     if not name or not os.path.exists(os.path.join(d, name + ".flac")):
         return dict(base, kept=False)
     with WAVE_LOCK:
@@ -10329,6 +10345,14 @@ def squatchwave(at):
             note_error(f"Squatchwave copy: {type(e).__name__}: {e}"[:200])
         got = turntable.side_wave(os.path.join(d, name + ".flac"), [[g[0] - s0, g[1] - s0] for g in side.get("gaps") or []], ref, h.get("dropout"))
         got["songs"] = songs
+        got["version"] = turntable.WAVE_VERSION
+        meas = {k: got[k] for k in ("level", "width", "tone", "match") if got.get(k) is not None}
+        if meas:  # the comparison's figures on the side's own row, for the table and Compare
+            hist = kv_get("tt_signal", []) or []
+            for x in hist:
+                if x.get("at") == at:
+                    x["measures"] = meas
+            kv_set("tt_signal", hist)
         if ref and got.get("ref"):
             got["ref"]["title"] = ref["title"]
             got["ref"]["file"] = os.path.basename(ref["path"])
@@ -11153,7 +11177,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path in ("/turntable.flac", "/turntable.mp3"):
                 return self.turntable_stream(url.path.endswith(".mp3"))
             if url.path == "/api/turntable/signal":
-                return self.reply({"sides": (kv_get("tt_signal", []) or [])[-60:], "alerts": kv_get("tt_alerts", []) or [], "setup": kv_get("tt_setup", {}) or {}, "done": kv_get("tt_alerts_done", []) or []})
+                return self.reply({"sides": (kv_get("tt_signal", []) or [])[-60:], "alerts": kv_get("tt_alerts", []) or [], "setup": kv_get("tt_setup", {}) or {}, "done": kv_get("tt_alerts_done", []) or [], "setups": tt_setup_names()})
             if url.path == "/api/turntable/wave":
                 return self.reply(squatchwave(int(qs.get("at") or 0)))
             if url.path == "/api/record":

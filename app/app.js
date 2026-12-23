@@ -2091,15 +2091,24 @@ function signalCheck(el) {
     const fresh = (d.alerts || []).filter(a => Date.now() / 1000 - a.at < 30 * 86400 && !done.has(a.id) && !(/^dropout/.test(a.key || "") && a.at < clean)).reverse();
     const v = (x, unit, dp) => x == null ? "&mdash;" : (x > 0 && unit === " dB" && dp == null ? "+" : "") + (+x).toFixed(dp == null ? 1 : dp) + unit;
     const when = t => new Date(t * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" });
-    A.ttSetup = (d.setup || {}).text || "";
+    A.ttSetup = (d.setup || {}).text || ""; A.ttSetups = d.setups || []; A.ttSides = d.sides || [];
     box.innerHTML = `<div class="kicker">${icon("disc")} ${T("The signal check")}</div><h2>${T("How the turntable sounds")}</h2>
-      <div class="tt-setup" id="tt-setup">${ttSetupLine()}</div>
+      <div class="tt-setup" id="tt-setup">${ttSetupLine()}</div>${ttSetupsUsed().length > 1 ? `<button class="pill tt-compare" data-act="ttCompare">${icon("mixer")}<span>${T("Compare setups")}</span></button>` : ""}
       ${fresh.length ? fresh.map(a => `<div class="tt-alert"><button class="tt-alert-x" data-act="ttAlertDone" data-v="${esc(a.id)}" aria-label="${T("Dismiss")}">${icon("close")}</button><b>${esc(a.title)}</b><p>${esc(a.text)}</p><i>${when(a.at)}</i></div>`).join("") : `<p class="dim">${T("Nothing to look into: balance, hum, speed and levels are where they should be.")}</p>`}
-      <div class="tt-sides"><div class="tt-row h"><span>${T("Side")}</span><span>${T("Balance")}</span><span>${T("Surface")}</span><span>${T("Hum")}</span><span>${T("Clicks")}</span><span>${T("Speed")}</span><span>${T("Peak")}</span><span></span></div>${d.sides.slice().reverse().slice(0, 12).map(x =>
-        `<div class="tt-row tap${ttAmiss(x) ? " amiss" : ""}" data-act="wave" data-v="${x.at}"><span>${x.id ? `<a href="#/record/${esc(String(x.id))}"><b>${esc(x.title || T("A side"))}</b></a>` : `<b>${esc(x.title || T("A side"))}</b>`}${x.side ? " &middot; " + esc(x.side) : ""}<i>${when(x.at)}</i></span>${x.dropout ? `<span class="bad">${x.dropout.ch === "right" ? T("Right out") : T("Left out")}</span>` : `<span class="${Math.abs(x.balance || 0) > 3 ? "bad" : ""}">${v(x.balance, " dB")}</span>`}<span>${v(x.noise, " dB", 0)}</span><span class="${(x.hum || 0) > 18 ? "bad" : ""}">${v(x.hum, " dB", 0)}</span><span>${x.clicks == null ? "&mdash;" : Math.round(x.clicks) + "/min"}</span><span class="${x.speed && Math.abs(x.speed - 1) > 0.006 ? "bad" : ""}">${x.speed ? ((x.speed - 1) * 100 >= 0 ? "+" : "") + ((x.speed - 1) * 100).toFixed(2) + "%" : "&mdash;"}</span><span class="${x.clipped > 50 ? "bad" : ""}">${v(x.peak, " dB", 1)}</span><button class="tt-row-x" data-act="ttSideRemove" data-v="${x.at}" aria-label="${T("Remove")}">${icon("close")}</button></div>`).join("")}</div>
+      ${ttSideGroups(d.sides, v, when)}
       <p class="plan-note">${T("Balance is left over right (+ means the right is quieter); surface is the noise between songs; hum is 60 Hz above that noise; speed is against the house's own copies of the songs. One odd side is the pressing; the same thing side after side is the chain.")}</p>`;
   }).catch(() => {});
 }
+// the signal check's table: a record side to a group (its plays, newest first), each play its setup and notes
+function ttSideGroups(sides, v, when) {
+  const groups = new Map();
+  sides.slice().reverse().forEach(x => { const k = (x.id || x.title || "?") + "|" + (x.side || ""); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); });
+  const row = x => `<div class="tt-row tap${ttAmiss(x) ? " amiss" : ""}" data-act="wave" data-v="${x.at}"><span><b>${when(x.at)}</b><i>${x.setup ? esc(x.setup) : `<span class="faint">${T("No setup noted")}</span>`}</i>${x.notes ? `<i class="tt-note">${esc(x.notes.split("\n")[0])}</i>` : ""}</span>${x.dropout ? `<span class="bad">${x.dropout.ch === "right" ? T("Right out") : T("Left out")}</span>` : `<span class="${Math.abs(x.balance || 0) > 3 ? "bad" : ""}">${v(x.balance, " dB")}</span>`}<span>${v(x.noise, " dB", 0)}</span><span class="${(x.hum || 0) > 18 ? "bad" : ""}">${v(x.hum, " dB", 0)}</span><span>${x.clicks == null ? "&mdash;" : Math.round(x.clicks) + "/min"}</span><span class="${x.speed && Math.abs(x.speed - 1) > 0.006 ? "bad" : ""}">${x.speed ? ((x.speed - 1) * 100 >= 0 ? "+" : "") + ((x.speed - 1) * 100).toFixed(2) + "%" : "&mdash;"}</span><span class="${x.clipped > 50 ? "bad" : ""}">${v(x.peak, " dB", 1)}</span><button class="tt-row-x" data-act="ttSideRemove" data-v="${x.at}" aria-label="${T("Remove")}">${icon("close")}</button></div>`;
+  return `<div class="tt-sides"><div class="tt-row h"><span>${T("Played")}</span><span>${T("Balance")}</span><span>${T("Surface")}</span><span>${T("Hum")}</span><span>${T("Clicks")}</span><span>${T("Speed")}</span><span>${T("Peak")}</span><span></span></div>
+    ${Array.from(groups.values()).slice(0, 14).map(g => { const x = g[0]; return `<div class="tt-group"><div class="tt-group-h">${x.id ? `<a href="#/record/${esc(String(x.id))}" data-act="closeSheet">${esc(x.title || T("A side"))}</a>` : esc(x.title || T("A side"))}${x.side ? ` &middot; ${T("side {s}", { s: esc(x.side) })}` : ""}${x.artist ? `<span class="dim"> &middot; ${esc(x.artist)}</span>` : ""}${g.length > 1 ? `<span class="dim"> &middot; ${T("{n} plays", { n: g.length })}</span>` : ""}</div>${g.map(row).join("")}</div>`; }).join("")}</div>`;
+}
+// the setups the sides were played on, the newest first
+const ttSetupsUsed = () => { const seen = []; (A.ttSides || []).slice().reverse().forEach(x => { if (x.setup && seen.indexOf(x.setup) < 0) seen.push(x.setup); }); return seen; };
 // a side with something wrong in it: a channel out, clipping, one channel well down, strong hum, the speed off
 const ttAmiss = x => !!x.dropout || x.clipped > 50 || Math.abs(x.balance || 0) > 3 || (x.hum || 0) > 18 || (x.speed && Math.abs(x.speed - 1) > 0.006);
 // the turntable setup: one line, changed when the cartridge or headshell is; every side captured after carries it
@@ -2158,7 +2167,7 @@ function sqwSheet(w) {
   return `<div class="sqw" data-at="${w.at}"><button class="linkish sqw-back" data-act="signalOpen">${icon("back")} ${T("The signal check")}</button><div class="kicker">Squatchwave</div><h3>${esc(w.title || T("A side"))}${w.side ? " &middot; " + T("side {s}", { s: esc(w.side) }) : ""}</h3>
     <div class="dim">${esc(w.artist || "")}${w.artist ? " &middot; " : ""}${when}</div>
     <div class="sqw-tiles">${tiles}</div>${body}
-    <div class="sqw-notes"><label>${T("Turntable setup")}<input data-sqw="setup" value="${esc(w.setup || "")}" placeholder="${T("Cartridge, headshell, tracking force")}"></label>
+    <div class="sqw-notes"><label>${T("Turntable setup")}<input data-sqw="setup" list="tt-setups" value="${esc(w.setup || "")}" placeholder="${T("Cartridge, headshell, tracking force")}">${ttSetupList()}</label>
       <label>${T("Notes")}<textarea data-sqw="notes" rows="3" placeholder="${T("What you heard, what you changed")}">${esc(w.notes || "")}</textarea></label>
       <button class="btn" data-act="sqwSave">${T("Save")}</button></div></div>`;
 }
@@ -6641,6 +6650,59 @@ ACT.ttSideGone = (v, t) => {
   api("/api/turntable/side", { at: +v, remove: true }).then(x => { if (x.error) return toast(x.error); if (row) row.remove(); }).catch(() => toast(T("The server didn't save it")));
 };
 ACT.ttAlertDone = (v, t) => { const box = t.closest(".tt-alert"); if (box) box.remove(); api("/api/turntable/dismiss", { id: v }).catch(() => toast(T("The server didn't save it"))); };
+/* Compare setups: the sides played on both, measure by measure, and their tone against the copy drawn over each other */
+const TT_MEASURES = [ // [label, value of a play, unit, better: "low" | "abs" (nearer 0) | "" (just different)]
+  [T("Output against the copy"), x => (x.measures || {}).level, " dB", ""],
+  [T("Tone against the copy"), x => (x.measures || {}).tone, " dB", "low", "±"],
+  [T("Left and right alike"), x => (x.measures || {}).match, " dB", "low", "±"],
+  [T("Stereo width against the copy"), x => (x.measures || {}).width, " dB", "abs"],
+  [T("Balance"), x => x.dropout ? null : x.balance, " dB", "abs"],
+  [T("Surface noise"), x => x.noise, " dB", "low"],
+  [T("Clicks"), x => x.clicks, "/min", "low"],
+  [T("Hum"), x => x.hum, " dB", "low"],
+  [T("Speed"), x => x.speed ? (x.speed - 1) * 100 : null, "%", "abs"]];
+function ttCompareHtml(a, b) {
+  const used = ttSetupsUsed(), groups = new Map();
+  (A.ttSides || []).slice().reverse().forEach(x => { if (x.setup !== a && x.setup !== b) return; const k = (x.id || x.title) + "|" + (x.side || ""); if (!groups.has(k)) groups.set(k, { a: [], b: [] }); groups.get(k)[x.setup === a ? "a" : "b"].push(x); });
+  const pick = list => list.find(x => !x.dropout) || list[0]; // a setup's play of a side: its latest clean one
+  const shared = Array.from(groups.values()).filter(g => g.a.length && g.b.length).map(g => ({ a: pick(g.a), b: pick(g.b) }));
+  const sel = (k, val) => `<select data-cmp="${k}">${used.map(n => `<option ${n === val ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
+  const fmt = (m, val) => val == null ? "&mdash;" : (m[4] || (val > 0 && m[3] !== "low" ? "+" : "")) + (+val).toFixed(m[2] === "%" ? 2 : m[2] === "/min" ? 0 : 1) + m[2];
+  const won = (m, x, y) => x == null || y == null || !m[3] ? 0 : m[3] === "low" ? Math.sign(x - y) : Math.sign(Math.abs(x) - Math.abs(y)); // 1: b is better
+  const table = pairs => `<div class="cmp-t"><div class="cmp-r h"><span></span><span>${esc(a)}</span><span>${esc(b)}</span></div>${TT_MEASURES.map(m => {
+      const xs = pairs.map(p => m[1](p.a)).filter(v => v != null), ys = pairs.map(p => m[1](p.b)).filter(v => v != null);
+      if (!xs.length && !ys.length) return "";
+      const avg = l => l.length ? l.reduce((s, v) => s + v, 0) / l.length : null, x = avg(xs), y = avg(ys), w = won(m, x, y);
+      return `<div class="cmp-r"><span>${m[0]}</span><span class="${w < 0 ? "win" : ""}">${fmt(m, x)}</span><span class="${w > 0 ? "win" : ""}">${fmt(m, y)}</span></div>`; }).join("")}</div>`;
+  return `<div class="cmp"><div class="kicker">${T("The signal check")}</div><h3>${T("Compare setups")}</h3>
+    <div class="cmp-pick">${sel("a", a)}<span class="dim">${T("against")}</span>${sel("b", b)}</div>
+    ${shared.length ? `<div class="sqw-panel"><h4>${shared.length === 1 ? esc(shared[0].a.title || T("A side")) + (shared[0].a.side ? " &middot; " + T("side {s}", { s: esc(shared[0].a.side) }) : "") : T("Across {n} sides played on both", { n: shared.length })}</h4><p>${T("Each side's latest clean play on each setup. The better figure is lit; output is just different.")}</p>${table(shared)}</div>
+      ${shared.map(p => `<div class="sqw-panel cmp-side">${shared.length > 1 ? `<h4>${esc(p.a.title || T("A side"))}${p.a.side ? " &middot; " + T("side {s}", { s: esc(p.a.side) }) : ""}</h4>${table([p])}` : ""}<div class="cmp-tone" data-a="${p.a.at}" data-b="${p.b.at}"></div></div>`).join("")}`
+      : `<p class="dim">${T("No side has been played on both of these yet. Play the same side on each and it shows up here.")}</p>`}
+    <div class="sqw-key"><span><i style="background:${SQW.ink}"></i>${esc(a)}</span><span><i style="background:${SQW.acc}"></i>${esc(b)}</span></div></div>`;
+}
+function ttCompareTone(card) { // each shared side's tone against the copy, both setups on one chart
+  card.querySelectorAll(".cmp-tone").forEach(box => Promise.all([box.dataset.a, box.dataset.b].map(at => api("/api/turntable/wave?at=" + at).catch(() => ({})))).then(([wa, wb]) => {
+    if (!(wa.response && wb.response)) { box.innerHTML = `<p class="dim">${T("No digital copy to draw the tone against.")}</p>`; return; }
+    const mid = r => r.left.map((v, i) => v == null || r.right[i] == null ? null : (v + r.right[i]) / 2);
+    const both = { bands: wa.response.bands, left: mid(wa.response), right: mid(wb.response).slice(0, wa.response.bands.length) };
+    box.innerHTML = `<p>${T("Tone against the digital copy: flat is faithful, the band is ±3 dB.")}</p>${sqwResponse({ response: both })}`;
+  }));
+}
+ACT.ttCompare = () => {
+  const used = ttSetupsUsed(); if (used.length < 2) return;
+  openSheet(ttCompareHtml(used[1], used[0]), "sqw-card sqw");
+  const wire = card => {
+    ttCompareTone(card);
+    card.addEventListener("change", e => {
+      if (!e.target.matches("[data-cmp]")) return;
+      const sel = k => (card.querySelector(`[data-cmp="${k}"]`) || {}).value;
+      card.outerHTML = ttCompareHtml(sel("a"), sel("b"));
+      wire(document.querySelector("#sheet .cmp"));
+    });
+  };
+  wire(document.querySelector("#sheet .cmp"));
+};
 ACT.signalOpen = () => { openSheet(`<section class="tt-signal" id="tt-signal">${gathering()}</section>`, "sqw-card"); signalCheck(document); };
 ACT.wave = (v, t, e) => {
   if (e && e.target && e.target.closest("a")) return; // the record's own link
@@ -6652,11 +6714,14 @@ ACT.sqwSave = (v, t) => {
   const box = t.closest(".sqw"), get = k => (box.querySelector(`[data-sqw="${k}"]`) || {}).value || "";
   api("/api/turntable/side", { at: +box.dataset.at, notes: get("notes"), setup: get("setup") }).then(x => { if (x.error) return toast(x.error); toast(T("Saved")); }).catch(() => toast(T("The server didn't save it")));
 };
+const ttSetupList = () => `<datalist id="tt-setups">${(A.ttSetups || []).map(n => `<option value="${esc(n)}">`).join("")}</datalist>`;
 ACT.ttSetup = () => {
   const box = $("#tt-setup"); if (!box) return;
-  box.innerHTML = `<input data-tt-setup value="${esc(A.ttSetup || "")}" placeholder="${T("Cartridge, headshell, tracking force")}"><button class="btn" data-act="ttSetupSave">${T("Save")}</button>`;
+  const others = (A.ttSetups || []).filter(n => n !== A.ttSetup).slice(0, 6);
+  box.innerHTML = `${others.length ? `<span class="tt-setup-picks">${others.map(n => `<button class="gpick" data-act="ttSetupPick" data-v="${esc(n)}">${esc(n)}</button>`).join("")}</span>` : ""}<input data-tt-setup list="tt-setups" value="${esc(A.ttSetup || "")}" placeholder="${T("Cartridge, headshell, tracking force")}"><button class="btn" data-act="ttSetupSave">${T("Save")}</button>${ttSetupList()}`;
   $("input", box).focus();
 };
+ACT.ttSetupPick = v => { const i = document.querySelector("[data-tt-setup]"); if (i) { i.value = v; ACT.ttSetupSave(); } };
 ACT.ttSetupSave = () => {
   const i = document.querySelector("[data-tt-setup]"); if (!i) return;
   api("/api/turntable/setup", { text: i.value }).then(x => { if (x.error) return toast(x.error); A.ttSetup = (x.setup || {}).text || ""; const box = $("#tt-setup"); if (box) box.innerHTML = ttSetupLine(); toast(T("Saved")); }).catch(() => toast(T("The server didn't save it")));

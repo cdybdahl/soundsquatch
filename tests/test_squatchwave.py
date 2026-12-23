@@ -31,6 +31,17 @@ class Notes(unittest.TestCase):
         self.assertFalse(w["kept"])
         self.assertEqual(w["title"], "Millions Now Living Will Never Die")
 
+    def test_removing_an_older_row_takes_its_recording_too(self):  # rows made before they knew their recording (2026-12-23)
+        import time as _t
+        d = os.path.join(ss.DATA, "turntable", "sides"); os.makedirs(d, exist_ok=True)
+        at = int(_t.mktime(_t.strptime("2026-12-22 16.18.00", "%Y-%m-%d %H.%M.%S")))
+        for ext in (".flac", ".json", ".wave.json"):
+            open(os.path.join(d, "2026-12-22 16.18.56" + ext), "w").close()
+        ss.kv_set("tt_signal", [{"at": at, "title": "Millions Now Living Will Never Die", "side": "B"}])
+        self.assertEqual(ss.turntable_side_note({"at": at, "remove": True}), {"ok": True})
+        self.assertEqual(sorted(os.listdir(d)), [])
+        self.assertEqual(ss.kv_get("tt_signal"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

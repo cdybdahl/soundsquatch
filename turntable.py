@@ -558,6 +558,9 @@ def _psd(x, n=8192):
     return np.mean([np.abs(np.fft.rfft(s)) ** 2 for s in segs], axis=0) if segs else np.zeros(n // 2 + 1)
 
 
+WAVE_VERSION = 2  # what side_wave works out: a kept side's Squatchwave older than this is worked out again
+
+
 def side_wave(path, gaps=(), ref=None, dropout=None):
     """What Squatchwave draws of a kept side (path, FLAC): each channel's level second by second, the clicks (sharp
     spikes, as times), and the noise in the longest quiet moment (a spectrum, hum and all). With ref, a digital copy of
@@ -651,4 +654,29 @@ def side_wave(path, gaps=(), ref=None, dropout=None):
         k1 = min(range(len(bands)), key=lambda i: abs(bands[i] - 1000))
         resp[name] = [round(v - vals[k1], 2) if v is not None and vals[k1] is not None else None for v in vals]
     out["response"] = resp
+    out.update(copy_measures(A, B, resp))
+    return out
+
+
+
+def copy_measures(A, B, resp):
+    """What holds up between a capture and a digital copy that only line up roughly (a record and a file never match
+    sample for sample: the RIAA curve, the cartridge, a lossy copy turn the phase; a null test or a flutter figure from
+    them would measure that, not the cartridge, tried 2026-12-23): the capture's level against the copy's (the
+    cartridge's output, dB); its stereo width against the copy's (dB); how far its tone strays from the copy's (the
+    response's spread, 50 Hz to 12 kHz, ± dB); and how alike its two channels' tone is (± dB). A and B: the same stretch."""
+    out = {}
+    ra, rb = float(np.sqrt(np.mean(A ** 2))), float(np.sqrt(np.mean(B ** 2)))
+    if ra > 0 and rb > 0:
+        out["level"] = round(20 * np.log10(ra / rb), 1)
+    side = lambda x: float(np.sqrt(np.mean((x[:, 0] - x[:, 1]) ** 2)) / (np.sqrt(np.mean((x[:, 0] + x[:, 1]) ** 2)) + 1e-12))
+    wa, wb = side(A), side(B)
+    if wb > 0.02 and wa > 0:
+        out["width"] = round(20 * np.log10(wa / wb), 1)
+    band = [i for i, f in enumerate(resp["bands"]) if 50 <= f <= 12000 and resp["left"][i] is not None and resp["right"][i] is not None]
+    if len(band) >= 10:
+        mid = np.array([(resp["left"][i] + resp["right"][i]) / 2 for i in band])
+        out["tone"] = round(float(np.sqrt(np.mean((mid - mid.mean()) ** 2))), 2)
+        lr = np.array([resp["left"][i] - resp["right"][i] for i in band])
+        out["match"] = round(float(np.sqrt(np.mean((lr - lr.mean()) ** 2))), 2)
     return out
