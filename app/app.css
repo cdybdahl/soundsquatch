@@ -341,6 +341,9 @@ input[type=range].vol::-webkit-slider-thumb { -webkit-appearance: none; width: 2
   box-shadow: 0 30px 80px rgba(0, 0, 0, .6); transform: translateY(20px) scale(.98); opacity: 0; transition: transform .22s, opacity .22s; }
 #sheet.on .sheet-bg { opacity: 1; }
 #sheet.on .sheet-card { transform: none; opacity: 1; }
+.sheet-x { float: right; position: relative; z-index: 2; width: 36px; height: 36px; margin: -14px -14px 6px 10px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(242, 236, 226, .06); color: var(--dim); cursor: pointer; }
+.sheet-x:hover { background: rgba(242, 236, 226, .12); color: var(--ink); }
+.sheet-x .ic, .sheet-x svg { width: 18px; height: 18px; }
 .sheet-card h3 { font-size: 34px; line-height: 1.05; margin: 6px 0; }
 .qs { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; }
 .qs > img { width: 180px; height: 180px; border-radius: 6px; object-fit: cover; }
@@ -2408,7 +2411,7 @@ h3 .q-link { text-decoration: none; }
 .qm .qm-tools, .qm .qm-np-head { scroll-margin-top: 14px; } /* opened here, the tools whole, not shaved by the page's edge */
 /* the room a sheet's music goes to, top right: tap to change it */
 .sheet-card { position: relative; }
-.sheet-room { position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 17px; font: 600 12px var(--sans); letter-spacing: .06em; color: var(--accent); background: none; z-index: 1; max-width: 55%; }
+.sheet-room { position: absolute; top: 16px; right: 62px; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 17px; font: 600 12px var(--sans); letter-spacing: .06em; color: var(--accent); background: none; z-index: 1; max-width: 55%; }
 .sheet-room span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-room .ic { width: 14px; height: 14px; flex: none; }
 .sheet-room.fixed { color: var(--dim); border-color: transparent; }

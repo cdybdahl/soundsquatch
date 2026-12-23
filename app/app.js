@@ -2328,7 +2328,7 @@ function openStation(k) {
   const n = st.dig ? digAlbums(st.dig).length : 0, can = st.dig ? n > 0 : st.seeds.length > 0;
   // on the phone the whole screen (sheet "full"); first what it does (Spin), then how it reaches, then its seeds with the
   // field to add one above them, so a station with thirty seeds doesn't hide it
-  openSheet(`<div class="st-sheet" data-station="${esc(st.key)}"><div class="st-top"><div class="kicker">${T("Station")}</div><button class="pill" data-act="closeSheet">${T("Done")}</button></div>
+  openSheet(`<div class="st-sheet" data-station="${esc(st.key)}"><div class="st-top"><div class="kicker">${T("Station")}</div></div>
     <h3>${esc(st.name)}</h3>${st.blurb ? `<div class="dim">${esc(st.blurb)}</div>` : ""}
     <div class="acts col">${can ? `<button class="btn" data-act="stationGo" data-v="${esc(st.key)}">${icon("radio")} ${T("Spin it in {room}", { room: esc(roomName(A.room)) })}</button>` : st.dig ? `<p class="dim">${T("Nothing in your library fits its dig now.")}</p>` : `<p class="dim">${T("Add a seed artist or two to spin it.")}</p>`}
     ${apOn() && !st.dig && st.beyond && st.seeds.length ? `<button class="btn ghost" data-act="stationPreview" data-v="${esc(st.key)}">${icon("list")} ${T("What it would play")}</button>` : ""}</div>
@@ -4205,6 +4205,7 @@ const ACT = {
       setTimeout(poll, 400);
     }).catch(() => toast(`${SVC()} didn't answer`));
   },
+  sheetX: () => A.ask ? ACT.askCancel() : closeSheet(), // every sheet's ✕ (an ask's is its Cancel)
   closeSheet: (v, t) => { closeSheet(); const h = t && t.getAttribute("href"); if (h && h.charAt(0) === "#") location.hash = h; }, // a link in a sheet still goes where it says
   heart: (v, t) => { const m = markAt(t); setMark(m[0], m[1], { heart: !markOf(m[0], m[1])[0] }); },
   rate: (v, t) => { const m = markAt(t), was = markOf(m[0], m[1])[1]; const now = +v === was ? 0 : +v; setMark(m[0], m[1], { rating: now }); if (now) squatchHop(m[0] + "|" + m[1], now); }, // the same star again clears it
@@ -5460,7 +5461,7 @@ function sheetRoomsHtml() {
   const rooms = (A.rooms || []).filter(p => !isGroup(p)).concat((A.rooms || []).filter(isGroup));
   return `<div class="sheet-rooms">${rooms.map(p => `<button class="gpick ${p.playerid === A.room ? "on" : ""}" data-act="sheetRoomPick" data-v="${esc(p.playerid)}">${esc(roomName(p.playerid))}</button>`).join("")}</div>`;
 }
-function openSheet(html, cls) { const s = $("#sheet"); clearTimeout(s.closing); s.innerHTML = `<div class="sheet-bg" data-act="closeSheet"></div><div class="sheet-card${cls ? " " + cls : ""}">${html}</div>`; sheetRoom($(".sheet-card", s)); s.hidden = false; requestAnimationFrame(() => s.classList.add("on")); }
+function openSheet(html, cls) { const s = $("#sheet"); clearTimeout(s.closing); s.innerHTML = `<div class="sheet-bg" data-act="closeSheet"></div><div class="sheet-card${cls ? " " + cls : ""}"><button class="sheet-x" data-act="sheetX" aria-label="${T("Close")}">${icon("close")}</button>${html}</div>`; sheetRoom($(".sheet-card", s)); s.hidden = false; requestAnimationFrame(() => s.classList.add("on")); }
 // the page drawn afresh (after an edit to what it shows)
 function redraw() {
   const h = location.hash || "#/", view = A.views.get(h);
