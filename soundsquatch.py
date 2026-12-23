@@ -10049,7 +10049,7 @@ def tt_side(path, s0, s1, gaps):
             pass
 
 
-SIDES_KEPT = 8  # the last few whole sides, kept (FLAC, with their quiet moments and namings) so a change to the cutting can be tried on real sides
+SIDES_GB = 10  # whole sides' recordings kept up to this much (about 130 sides), the oldest let go first; their plans and Squatchwave stay
 
 
 def keep_side(path, s0, s1, gaps, marks, signal_at=None):
@@ -10070,13 +10070,18 @@ def keep_side(path, s0, s1, gaps, marks, signal_at=None):
             if h.get("at") == signal_at:
                 h["kept"] = name
         kv_set("tt_signal", hist)
-    kept = sorted(n[:-5] for n in os.listdir(d) if n.endswith(".json") and not n.endswith(".wave.json"))
-    for old in kept[:-SIDES_KEPT]:
-        for ext in (".flac", ".json", ".wave.json"):
-            try:
-                os.remove(os.path.join(d, old + ext))
-            except OSError:
-                pass
+    flacs = sorted(n for n in os.listdir(d) if n.endswith(".flac"))
+    size = sum(os.path.getsize(os.path.join(d, n)) for n in flacs)
+    for old in flacs[:-1]:  # the oldest recordings go past SIDES_GB (never the one just kept); the small files stay
+        if size <= SIDES_GB * (1 << 30):
+            break
+        size -= os.path.getsize(os.path.join(d, old))
+        try:
+            os.remove(os.path.join(d, old))
+        except OSError:
+            pass
+    if signal_at:  # Squatchwave worked out now, while the recording is here: it stays after the recording goes
+        threading.Thread(target=lambda: squatchwave(signal_at), name="squatchwave", daemon=True).start()
 
 
 def tt_side_gain(path):
@@ -10275,13 +10280,16 @@ def squatchwave(at):
             if 0 <= when - at < 900:
                 name = n
                 break
-    if not name or not os.path.exists(os.path.join(d, name + ".flac")):
-        return dict(base, kept=False)
-    cache = os.path.join(d, name + ".wave.json")
-    if os.path.exists(cache):
+    cache = os.path.join(d, (name or "-") + ".wave.json")
+    if name and os.path.exists(cache):  # worked out once (when the side was kept): stays after the recording goes
         with open(cache) as f:
             return dict(base, kept=True, **json.load(f))
+    if not name or not os.path.exists(os.path.join(d, name + ".flac")):
+        return dict(base, kept=False)
     with WAVE_LOCK:
+        if os.path.exists(cache):  # worked out by another request while this one waited
+            with open(cache) as f:
+                return dict(base, kept=True, **json.load(f))
         with open(os.path.join(d, name + ".json")) as f:
             side = json.load(f)
         s0 = side["s0"]
@@ -11134,7 +11142,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path in ("/turntable.flac", "/turntable.mp3"):
                 return self.turntable_stream(url.path.endswith(".mp3"))
             if url.path == "/api/turntable/signal":
-                return self.reply({"sides": (kv_get("tt_signal", []) or [])[-60:], "alerts": kv_get("tt_alerts", []) or [], "setup": kv_get("tt_setup", {}) or {}})
+                return self.reply({"sides": (kv_get("tt_signal", []) or [])[-60:], "alerts": kv_get("tt_alerts", []) or [], "setup": kv_get("tt_setup", {}) or {}, "done": kv_get("tt_alerts_done", []) or []})
             if url.path == "/api/turntable/wave":
                 return self.reply(squatchwave(int(qs.get("at") or 0)))
             if url.path == "/api/record":

@@ -544,7 +544,7 @@ WAVE_SR = 44100
 
 
 def _decode(path, start=None, dur=None, sr=WAVE_SR):
-    cmd = ["ffmpeg", "-v", "quiet"] + (["-ss", f"{start:.3f}"] if start is not None else []) + ["-i", path] + (["-t", f"{dur:.3f}"] if dur else []) + ["-ac", "2", "-ar", str(sr), "-f", "f32le", "-"]
+    cmd = ["nice", "-n", "15", "ffmpeg", "-v", "quiet"] + (["-ss", f"{start:.3f}"] if start is not None else []) + ["-i", path] + (["-t", f"{dur:.3f}"] if dur else []) + ["-ac", "2", "-ar", str(sr), "-f", "f32le", "-"]
     return np.frombuffer(subprocess.run(cmd, capture_output=True, timeout=600).stdout, np.float32).reshape(-1, 2)
 
 
@@ -565,7 +565,7 @@ def side_wave(path, gaps=(), ref=None, dropout=None):
     cross-correlation), 40 ms of both, the speed (from the offset at two points), and the capture's tone against the
     copy's (1/6 octave, 0 dB at 1 kHz, per channel), kept clear of a dropout. Seconds from the side's start."""
     out = {"levels": [], "clicks": []}
-    proc = subprocess.Popen(["ffmpeg", "-v", "quiet", "-i", path, "-ac", "2", "-ar", str(WAVE_SR), "-f", "f32le", "-"], stdout=subprocess.PIPE)
+    proc = subprocess.Popen(["nice", "-n", "15", "ffmpeg", "-v", "quiet", "-i", path, "-ac", "2", "-ar", str(WAVE_SR), "-f", "f32le", "-"], stdout=subprocess.PIPE)
     sec, prev = 0, None
     while True:  # a second at a time: a whole side at full rate would not fit comfortably in memory
         raw = proc.stdout.read(WAVE_SR * 8)

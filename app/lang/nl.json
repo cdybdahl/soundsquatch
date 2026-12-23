@@ -1461,7 +1461,7 @@
  "speed (fast)": "snelheid (te snel)",
  "surface noise": "oppervlakteruis",
  "clicks": "tikken",
- "Only the last few sides are kept whole, and this one isn't among them, so there's nothing to draw.": "Alleen de laatste paar kanten worden heel bewaard, en deze hoort er niet bij, dus er valt niets te tekenen.",
+ "This side was captured before Squatchwave, so there's nothing to draw.": "Deze kant is opgenomen vóór Squatchwave, dus er valt niets te tekenen.",
  "The side, second by second": "De kant, seconde voor seconde",
  "Each channel's level. Ticks along the bottom are clicks.": "Het niveau van elk kanaal. Streepjes onderaan zijn tikken.",
  "Left": "Links",

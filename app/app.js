@@ -2087,13 +2087,14 @@ function signalCheck(el) {
     const box = $("#tt-signal", el); if (!box) return;
     if (!(d.sides || []).length) { box.innerHTML = `<div class="kicker">${icon("disc")} ${T("The signal check")}</div><p class="dim">${T("No sides captured yet.")}</p>`; return; }
     const clean = Math.max(0, ...(d.sides || []).filter(x => !x.dropout && x.balance != null && Math.abs(x.balance) < 6).map(x => x.at)); // a dropout notice is done once a later side came through clean
-    const fresh = (d.alerts || []).filter(a => Date.now() / 1000 - a.at < 30 * 86400 && !(/^dropout/.test(a.key || "") && a.at < clean)).reverse();
+    const done = new Set(d.done || []);
+    const fresh = (d.alerts || []).filter(a => Date.now() / 1000 - a.at < 30 * 86400 && !done.has(a.id) && !(/^dropout/.test(a.key || "") && a.at < clean)).reverse();
     const v = (x, unit, dp) => x == null ? "&mdash;" : (x > 0 && unit === " dB" && dp == null ? "+" : "") + (+x).toFixed(dp == null ? 1 : dp) + unit;
     const when = t => new Date(t * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" });
     A.ttSetup = (d.setup || {}).text || "";
     box.innerHTML = `<div class="kicker">${icon("disc")} ${T("The signal check")}</div><h2>${T("How the turntable sounds")}</h2>
       <div class="tt-setup" id="tt-setup">${ttSetupLine()}</div>
-      ${fresh.length ? fresh.map(a => `<div class="tt-alert"><b>${esc(a.title)}</b><p>${esc(a.text)}</p><i>${when(a.at)}</i></div>`).join("") : `<p class="dim">${T("Nothing to look into: balance, hum, speed and levels are where they should be.")}</p>`}
+      ${fresh.length ? fresh.map(a => `<div class="tt-alert"><button class="tt-alert-x" data-act="ttAlertDone" data-v="${esc(a.id)}" aria-label="${T("Dismiss")}">${icon("close")}</button><b>${esc(a.title)}</b><p>${esc(a.text)}</p><i>${when(a.at)}</i></div>`).join("") : `<p class="dim">${T("Nothing to look into: balance, hum, speed and levels are where they should be.")}</p>`}
       <div class="tt-sides"><div class="tt-row h"><span>${T("Side")}</span><span>${T("Balance")}</span><span>${T("Surface")}</span><span>${T("Hum")}</span><span>${T("Clicks")}</span><span>${T("Speed")}</span><span>${T("Peak")}</span></div>${d.sides.slice().reverse().slice(0, 12).map(x =>
         `<div class="tt-row tap" data-act="wave" data-v="${x.at}"><span>${x.id ? `<a href="#/record/${esc(String(x.id))}"><b>${esc(x.title || T("A side"))}</b></a>` : `<b>${esc(x.title || T("A side"))}</b>`}${x.side ? " &middot; " + esc(x.side) : ""}<i>${when(x.at)}</i></span>${x.dropout ? `<span class="bad">${x.dropout.ch === "right" ? T("Right out") : T("Left out")}</span>` : `<span>${v(x.balance, " dB")}</span>`}<span>${v(x.noise, " dB", 0)}</span><span>${v(x.hum, " dB", 0)}</span><span>${x.clicks == null ? "&mdash;" : Math.round(x.clicks) + "/min"}</span><span>${x.speed ? ((x.speed - 1) * 100 >= 0 ? "+" : "") + ((x.speed - 1) * 100).toFixed(2) + "%" : "&mdash;"}</span><span class="${x.clipped > 50 ? "bad" : ""}">${v(x.peak, " dB", 1)}</span></div>`).join("")}</div>
       <p class="plan-note">${T("Balance is left over right (+ means the right is quieter); surface is the noise between songs; hum is 60 Hz above that noise; speed is against the house's own copies of the songs. One odd side is the pressing; the same thing side after side is the chain.")}</p>`;
@@ -2146,7 +2147,7 @@ function sqwSheet(w) {
     (w.noise && w.noise.db != null) || typeof w.noise === "number" ? tile((w.noise && w.noise.db != null ? w.noise.db : w.noise) + " dB", T("surface noise")) : "",
     perMin != null && typeof perMin === "number" ? tile(perMin + "/min", T("clicks")) : ""].join("");
   const chart = (title, note, svg, k) => `<div class="sqw-panel"><h4>${title}</h4><p>${note}</p>${svg}${k || ""}</div>`;
-  const body = !w.kept ? `<p class="dim">${T("Only the last few sides are kept whole, and this one isn't among them, so there's nothing to draw.")}</p>`
+  const body = !w.kept ? `<p class="dim">${T("This side was captured before Squatchwave, so there's nothing to draw.")}</p>`
     : `${chart(T("The side, second by second"), T("Each channel's level. Ticks along the bottom are clicks."), sqwTimeline(w), key(T("Left"), T("Right")))}
       ${w.wave && w.response ? `<div class="sqw-two">${chart(T("Capture against the digital copy"), T("40 ms of {song}, lined up to the sample.", { song: esc(w.ref.title) }), sqwWave(w), key(T("Digital copy"), T("Your capture")))}
         ${chart(T("What the turntable adds"), T("Your capture's tone against the digital copy. Flat is faithful; the band is ±3 dB."), sqwResponse(w), key(T("Left"), T("Right")))}</div>`
@@ -6625,6 +6626,7 @@ if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matche
   window.addEventListener("resize", () => { if (!A.hsT) A.hsT = requestAnimationFrame(hsSweep); });
 }
 // the signal check, in a sheet from the top of the Vinyl page (not at the foot of 300 records)
+ACT.ttAlertDone = (v, t) => { const box = t.closest(".tt-alert"); if (box) box.remove(); api("/api/turntable/dismiss", { id: v }).catch(() => toast(T("The server didn't save it"))); };
 ACT.signalOpen = () => { openSheet(`<section class="tt-signal" id="tt-signal">${gathering()}</section>`, "sqw-card"); signalCheck(document); };
 ACT.wave = (v, t, e) => {
   if (e && e.target && e.target.closest("a")) return; // the record's own link
