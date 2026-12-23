@@ -2249,12 +2249,26 @@ function vinylChip(a) {
 A.shows = {}; // every show a card has been drawn for, by its archive.org identifier: what its page starts from
 function archCard(x, cls) {
   const img = x.image ? `<img loading="lazy" decoding="async" src="${esc(R(x.image))}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`;
-  if (x.id) A.shows[x.id] = x;
+  if (x.id) { A.shows[x.id] = x; if (/^#\/?(discover)?$/.test(location.hash || "#/")) showWarm(x); } // offered on the front: its page fetched ahead
+
   const open = x.id ? `href="#/show/${encodeURIComponent(x.id)}"` : `data-act="archShow" data-v="${esc(JSON.stringify(x))}"`;
   return `<a class="card q ${cls || ""}" ${open}><div class="art">${img}<span class="badge">Archive</span></div>
     <div class="t">${esc(x.venue ? T("Live at {venue}", { venue: x.venue }) : x.title)}</div><div class="s">${esc(x.artist)}${x.date ? " &middot; " + esc(x.date) : ""}</div></a>`;
 }
 
+// a show offered on the front page: its details (archive.org) and setlist (the plugin) asked for ahead, one at a time
+// and once a session each, so its page opens at once (Chad, 2026-12-23); the server keeps both
+const SHOW_WARMED = new Set(), SHOW_WARM = [];
+function showWarm(x) {
+  if (!x.id || SHOW_WARMED.has(x.id) || SHOW_WARM.length > 12) return;
+  SHOW_WARMED.add(x.id); SHOW_WARM.push(x);
+  if (SHOW_WARM.length === 1) setTimeout(showWarmNext, 1500); // after the page itself has what it needs
+}
+function showWarmNext() {
+  const x = SHOW_WARM[0]; if (!x) return;
+  const done = () => { SHOW_WARM.shift(); if (SHOW_WARM.length) setTimeout(showWarmNext, 400); };
+  Promise.all([api("/api/archive/details?id=" + encodeURIComponent(x.id)).catch(() => {}), x.ctx ? api("/api/archive/show", { ctx: x.ctx, player: A.room || "" }).catch(() => {}) : null]).then(done, done);
+}
 /* a show's own page, laid out as an album's: the picture, what and where, the buttons, the setlist with its lengths, then
    archive.org's notes on it and on the recording, more of the artist's shows, and their albums on the shelves */
 VIEWS.show = function (el, id) {
@@ -5683,7 +5697,15 @@ function hereTrack() {
   A.hereCut = null; A.hereKey = k; A.herePrevDur = +st.duration || 0;
   hereMedia(t);
 }
-function hereElapsed() { const st = A.st || {}; return Math.max(0, Math.min(+st.duration || 1e9, A.hereAudio.currentTime - (A.hereAt || 0))); }
+// where the song is, heard here: Lyrion's own position (it counts what it has sent) less what this device holds but
+// hasn't played yet. Not from the device's clock: a stream that starts over resets that clock, and it stuck at 0:00
+// while the song played (Chad's iPhone, 2026-12-23)
+function hereElapsed() {
+  const st = A.st || {}, a = A.hereAudio;
+  const sent = (+st.time || 0) + (st.mode === "play" ? (Date.now() - (A.stAt || Date.now())) / 1000 : 0);
+  const ahead = a && !a.paused ? Math.max(0, hereEnd() - a.currentTime) : 0;
+  return Math.max(0, Math.min(+st.duration || 1e9, sent - ahead));
+}
 // the lock screen and the headphones' own buttons
 function hereMedia(t) {
   const ms = navigator.mediaSession; if (!ms || !window.MediaMetadata) return;

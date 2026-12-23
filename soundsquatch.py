@@ -8723,10 +8723,11 @@ def archive_search(term):
 
 
 def archive_show(ctx, player):
-    """A show's menu: its setlist and the plugin's own actions on it (kept ten minutes: archive.org is slow to answer)."""
+    """A show's menu: its setlist and the plugin's own actions on it (kept an hour: archive.org is slow to answer, and the
+    front page asks for its shows ahead)."""
     k = "show:" + json.dumps(ctx, sort_keys=True)
     hit = archive_cache.get(k)
-    if hit and time.time() - hit[0] < 600:
+    if hit and time.time() - hit[0] < 3600:
         return hit[1]
     if backend_ma.ON:  # its own files, in the order they'll play (so "play from here" counts the same way)
         ident = str(ctx.get("id") or "")
@@ -8818,6 +8819,8 @@ def archive_do(req):
     """A show played, queued, or made (or unmade) a favourite, by opening the plugin's own entry for it; a track from
     the setlist plays the whole show from there."""
     ctx, what, player = req.get("ctx") or {}, req.get("what"), req.get("player") or PLAYER
+    if what in ("fav", "unfav"):  # its kept menu says whether it's a favourite: asked again next time
+        archive_cache.pop("show:" + json.dumps(ctx, sort_keys=True), None)
     if backend_ma.ON:
         return lma_do(ctx, what, player, int(req.get("index") or 0))
     if not lms_qobuz.PLAYER.match(player) or not isinstance(ctx.get("item"), str):
