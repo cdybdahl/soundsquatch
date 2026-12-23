@@ -155,6 +155,7 @@ const ICONS = {
   grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
   tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8" r="1.3"/>',
+  ticket: '<path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h13A1.5 1.5 0 0 1 20 7.5V10a2 2 0 0 0 0 4v2.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 16.5V14a2 2 0 0 0 0-4z"/><path d="M14.5 6v2.2M14.5 10.9v2.2M14.5 15.8V18"/>',
   tower: '<path d="M12 11v10M8.5 21L12 11l3.5 10M9.7 17h4.6"/><circle cx="12" cy="8.5" r="1.6"/><path d="M8.9 5.4a4.4 4.4 0 0 0 0 6.2M15.1 5.4a4.4 4.4 0 0 1 0 6.2M6.2 2.8a8.2 8.2 0 0 0 0 11.4M17.8 2.8a8.2 8.2 0 0 1 0 11.4"/>',
   radio_plus: '<circle cx="10" cy="13" r="1.8"/><path d="M7 10a4.3 4.3 0 0 0 0 6M13 10a4.3 4.3 0 0 1 0 6M4.4 7.4a8 8 0 0 0 0 11.2M15.6 7.4a8 8 0 0 1 0 11.2M19.5 2.5v6M16.5 5.5h6"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
@@ -3187,7 +3188,7 @@ function regenreHtml(g) {
 const CONN = [["lms_url", T("Lyrion"), T("its address, as the server reaches it"), "lms_ok"],
   ["ma_url", T("Music Assistant"), T("to use it as the music server instead of Lyrion: its address and a long-lived token (its Settings, Profile). Empty: Lyrion"), "ma_ok"],
   ["listening_db", T("Listening log"), T("your own listening recorder, if you have one; otherwise Soundsquatch keeps the log"), "listening_ok"]];
-const FEATS = [["squatches", T("Rate in squatches"), T("a walking sasquatch for each star; off, plain stars")], ["stations", T("Stations"), T("radio seeded from artists you choose")], ["archive", T("Internet Archive"), T("shows from the ArchiveLMA plugin"), T("live shows from the Internet Archive's Live Music Archive: your favorites, each artist's shows, and On this night")],
+const FEATS = [["squatches", T("Rate in squatches"), T("a walking sasquatch for each star; off, plain stars")], ["stations", T("Stations"), T("radio seeded from artists you choose")], ["archive_tab", T("Live Archive tab"), T("Live Archive in the sidebar, while the Internet Archive is on")], ["archive", T("Internet Archive"), T("shows from the ArchiveLMA plugin"), T("live shows from the Internet Archive's Live Music Archive: your favorites, each artist's shows, and On this night")],
   ["history", T("History"), T("the History tab, from the listening log")], ["netradio", T("Internet radio"), T("a Radio tab: Lyrion's internet radio stations and your Lyrion favorites"), T("a Radio tab: the stations saved in Music Assistant, and its radio sources (TuneIn, Radio Browser…) to find more")], ["credits", T("Credits"), T("who made each album, from MusicBrainz")], ["lyrics", T("Lyrics"), T("synced lyrics in Now Playing (LRCLIB)")],
   ["write_files", T("Change music files"), T("genres, titles and covers written into the files; Remove from the library moves them to music-removed. Off, genres are Soundsquatch's own and the files are never touched")],
   ["turntable_capture", T("Keep the turntable's songs"), T("each song the record player plays written as a tagged FLAC into the music folder (From vinyl), so the library has it")],
@@ -3430,6 +3431,7 @@ function applyHouse() {
     lm.textContent = T("Radio"); fitTab(lm);
   }
   const hist = $('#rail a[data-tab="history"]'); if (hist) hist.hidden = !on("features", "history");
+  const arc = $("#rail a.rail-archive"); if (arc) { arc.hidden = !(on("features", "archive") && on("features", "archive_tab") && has("archive")); $("span", arc).textContent = T("Archive"); requestAnimationFrame(fitTabs); } // Live Archive: while the plugin is there, unless switched off
   const sta = $('#rail a[data-tab="stations"]'); if (sta) { sta.hidden = !on("features", "stations"); requestAnimationFrame(fitTabs); } // every tab measured again once it shows: the others make room
   const sp = $("#rail a.rail-spoken"), pods = spokenHas("podcasts"), books = spokenHas("audiobooks");
   if (sp) { // podcasts and audiobooks (Music Assistant's): one tab, named after what the house has, none when it has neither
@@ -4141,7 +4143,7 @@ function tasteFill() {
 // an empty queue: a sasquatch's footprints walking across, one after another, left and right (Chad, 2026-12-20)
 const FOOT = `<svg class="sq-foot" viewBox="0 0 24 44" aria-hidden="true"><path d="M12.5 15c5.6 0 7.8 7.4 7 15.2-.7 7.6-3.9 12.3-8.3 12.3-4.5 0-6.6-5-6.4-11.4.2-8.2 2.2-16.1 7.7-16.1z"/><circle cx="4.6" cy="11.6" r="2.1"/><circle cx="8.4" cy="7.9" r="2.4"/><circle cx="13" cy="6.6" r="2.7"/><circle cx="17.6" cy="8.2" r="2.3"/><circle cx="20.8" cy="11.8" r="1.9"/></svg>`;
 function squatchTrail() { return `<div class="sq-trail" aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(i => `<span class="sq-step ${i % 2 ? "r" : "l"}" style="animation-delay:${(i * 0.45).toFixed(2)}s">${FOOT}</span>`).join("")}</div>`; }
-const MORE_TABS = ["vinyl", "record", "genres", "genre", "playlists", "playlist", "stations", "spoken", "podcast", "history", "radio", "settings"]; // on a phone, behind More
+const MORE_TABS = ["vinyl", "record", "genres", "genre", "playlists", "playlist", "stations", "archive", "show", "spoken", "podcast", "history", "radio", "settings"]; // on a phone, behind More
 const ACT = {
   albumRgPick: v => {
     const a = A.byId.get(+v); if (!a) return;

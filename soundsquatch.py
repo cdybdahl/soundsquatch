@@ -199,7 +199,8 @@ DEFAULTS = {
                  "turntable_capture": False,  # each song the turntable plays kept as a file (in CAPTURE_DIR, outside the library)
                  "prefer_captured": True,  # an album with a take from the turntable shows and spins that take first
                  "capture_level": True,  # a quiet captured side raised to full level as it's filed (off: the recording as it came)
-                 "keep_repeats": True,  # a record captured before, played again: its new takes kept beside the library's, to choose between
+                 "keep_repeats": True,
+                 "archive_tab": True,  # a Live Archive tab in the rail, while the Archive is on and its plugin there  # a record captured before, played again: its new takes kept beside the library's, to choose between
                  "netradio": False},  # a Radio tab: Lyrion's internet radio and favourites (off: no tab)
     "discover": {k: k != "found" for k in DISCOVER_SECTIONS},  # the squatch's finds: badged in Recently added, their own shelf if asked for
     "autoplay": dict(autoplay.DEFAULTS),  # Soundsquatch's own radio (autoplay.py): how far beyond the shelves, its sources, its repeat rules
