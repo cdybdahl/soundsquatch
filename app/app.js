@@ -346,7 +346,7 @@ const albumHref = id => { const a = +id < 0 && A.byId && A.byId.get(+id); return
 const awayChip = (artist, album, cover) => { const v = esc(JSON.stringify([artist || "", album || "", cover || ""]));
   return `<button class="chip" data-act="awayChip" data-v="${v}" aria-label="${T("Spin it")}">${icon("play")}</button><button class="chip chip-add" data-act="awayAddTo" data-v="${v}" aria-label="${T("Add to…")}">${icon("queue")}</button>`; };
 const awayHref = (artist, album, cover) => "#/away/" + encodeURIComponent(JSON.stringify([artist || "", album || "", cover || ""]));
-const roomName = id => houseRoom(id).name || ((A.rooms.find(r => r.playerid === id) || {}).name) || T("a room");
+const roomName = id => houseRoom(id).name || ((A.rooms.find(r => r.playerid === id) || {}).name) || (id && id === device.get("here-id", "") ? hereName() : T("a room")); // this device as a room: its own name before the rooms' list has it
 const mmss = s => { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
 const paras = t => String(t || "").replace(/\r/g, "").replace(/&copy;?/g, "\u00a9").split(/\n\s*\n|\n/).map(p => p.trim()).filter(Boolean);
 // paragraphs as a story prints them: a heading (the server marks Wikipedia's with §) set as one, a drop cap on the first
@@ -5734,7 +5734,11 @@ function hereStart() {
   let n = 0;
   const look = () => lms("", ["players", 0, 50]).then(r => {
     if (!A.hereAudio) return;
-    if ((r.players_loop || []).some(p => p.playerid === id)) { lms(id, ["name", hereName()]).catch(() => {}); ACT.room(id); toast(T("Listening on this device")); return; }
+    if ((r.players_loop || []).some(p => p.playerid === id)) {
+      lms(id, ["name", hereName()]).catch(() => {});
+      A.rooms = (r.players_loop || []).filter(p => p.connected || p.playerid === id); // the room list has it now, not on the next refresh ("A room" on Now Playing)
+      ACT.room(id); toast(T("Listening on this device")); return;
+    }
     if (++n < 30) setTimeout(look, 500); else { hereStop(); toast(T("Lyrion didn't take this device as a player")); }
   }).catch(() => { if (++n < 30) setTimeout(look, 500); });
   setTimeout(look, 400);
