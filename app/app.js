@@ -6629,8 +6629,17 @@ if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matche
   window.addEventListener("resize", () => { if (!A.hsT) A.hsT = requestAnimationFrame(hsSweep); });
 }
 // the signal check, in a sheet from the top of the Vinyl page (not at the foot of 300 records)
-ACT.ttSideRemove = v => ask({ title: T("Remove this side?"), note: T("It leaves the signal check, with its Squatchwave and notes. The songs it captured stay."), ok: T("Remove"), danger: true, back: () => ACT.signalOpen() })
-  .then(ok => { if (!ok) return; api("/api/turntable/side", { at: +v, remove: true }).then(x => { if (x.error) return toast(x.error); ACT.signalOpen(); }).catch(() => toast(T("The server didn't save it"))); });
+ACT.ttSideRemove = (v, t) => { // asked right in its row: the signal check stays where it is
+  const row = t.closest(".tt-row"); if (!row) return;
+  row.removeAttribute("data-act"); row.classList.add("asking");
+  row.innerHTML = `<span class="tt-ask"><b>${T("Remove this side?")}</b> <span class="dim">${T("It leaves the signal check, with its Squatchwave and notes. The songs it captured stay.")}</span></span>
+    <span class="tt-ask-acts"><button class="btn ghost" data-act="ttSideKeep">${T("Cancel")}</button><button class="btn danger-solid" data-act="ttSideGone" data-v="${esc(v)}">${T("Remove")}</button></span>`;
+};
+ACT.ttSideKeep = () => signalCheck(document);
+ACT.ttSideGone = (v, t) => {
+  const row = t.closest(".tt-row");
+  api("/api/turntable/side", { at: +v, remove: true }).then(x => { if (x.error) return toast(x.error); if (row) row.remove(); }).catch(() => toast(T("The server didn't save it")));
+};
 ACT.ttAlertDone = (v, t) => { const box = t.closest(".tt-alert"); if (box) box.remove(); api("/api/turntable/dismiss", { id: v }).catch(() => toast(T("The server didn't save it"))); };
 ACT.signalOpen = () => { openSheet(`<section class="tt-signal" id="tt-signal">${gathering()}</section>`, "sqw-card"); signalCheck(document); };
 ACT.wave = (v, t, e) => {
