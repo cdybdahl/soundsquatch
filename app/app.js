@@ -6641,7 +6641,7 @@ if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matche
 ACT.ttSideRemove = (v, t) => { // asked right in its row: the signal check stays where it is
   const row = t.closest(".tt-row"); if (!row) return;
   row.removeAttribute("data-act"); row.classList.add("asking");
-  row.innerHTML = `<span class="tt-ask"><b>${T("Remove this side?")}</b> <span class="dim">${T("It leaves the signal check, with its Squatchwave and notes. The songs it captured stay.")}</span></span>
+  row.innerHTML = `<span class="tt-ask"><b>${T("Remove this side?")}</b> <span class="dim">${T("It leaves the signal check. The songs it captured and its recording are kept.")}</span></span>
     <span class="tt-ask-acts"><button class="btn ghost" data-act="ttSideKeep">${T("Cancel")}</button><button class="btn danger-solid" data-act="ttSideGone" data-v="${esc(v)}">${T("Remove")}</button></span>`;
 };
 ACT.ttSideKeep = () => signalCheck(document);

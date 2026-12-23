@@ -10255,15 +10255,8 @@ def turntable_side_note(req):
     h = next((x for x in hist if x.get("at") == at), None)
     if not h:
         return {"error": "no such side"}
-    if req.get("remove"):  # off the signal check, with its Squatchwave and its kept recording (not music: the songs stay)
+    if req.get("remove"):  # off the signal check; its recording and Squatchwave stay (Chad, 2026-12-23), let go only by SIDES_GB
         kv_set("tt_signal", [x for x in hist if x.get("at") != at])
-        name = side_kept_name(h)
-        d = os.path.join(DATA, "turntable", "sides")
-        for ext in (".wave.json", ".flac", ".json") if name else ():
-            try:
-                os.remove(os.path.join(d, name + ext))
-            except OSError:
-                pass
         return {"ok": True}
     if "notes" in req:
         h["notes"] = str(req.get("notes") or "").strip()[:4000]
