@@ -10263,9 +10263,14 @@ def tt_setup_names():
 
 
 def turntable_side_note(req):
-    """A captured side's notes (listening notes; its setup, when it differs from what was written then)."""
-    at = int(req.get("at") or 0)
+    """A captured side's notes (listening notes; its setup, when it differs from what was written then); or sides off
+    the signal check (remove, with at or ats: several at once)."""
     hist = kv_get("tt_signal", []) or []
+    if req.get("remove") and req.get("ats"):
+        gone = {int(x) for x in req["ats"] if str(x).isdigit()}
+        kv_set("tt_signal", [x for x in hist if x.get("at") not in gone])
+        return {"ok": True, "n": len(gone)}
+    at = int(req.get("at") or 0)
     h = next((x for x in hist if x.get("at") == at), None)
     if not h:
         return {"error": "no such side"}

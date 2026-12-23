@@ -1579,6 +1579,11 @@ html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
 .linkish { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
 /* the signal check grouped by side, and Compare setups */
 .tt-group { margin-top: 14px; }
+.tt-selbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin: 14px 0 -4px; min-height: 36px; }
+.tt-sides.picking .tt-row-x { display: none; }
+.tt-row i.tt-check, .tt-check { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 8px; vertical-align: -3px; border: 1.5px solid var(--dim); border-radius: 5px; font-style: normal; }
+.tt-check svg { width: 14px; height: 14px; }
+.tt-row.picked { background: rgba(217, 165, 91, .10); } .tt-row.picked .tt-check { border-color: var(--accent); background: var(--accent); color: #111; }
 .tt-group-h { font: 600 15px var(--sans); padding: 6px 0; border-bottom: 1px solid var(--rule); }
 .tt-group-h a { color: var(--ink); }
 .tt-row .tt-note { color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

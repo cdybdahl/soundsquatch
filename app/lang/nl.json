@@ -1502,5 +1502,8 @@
  "Edit": "Bewerken",
  "A new setup: cartridge, headshell, tracking force": "Een nieuwe opstelling: element, headshell, naaldkracht",
  "Changed everywhere it was used": "Overal aangepast waar hij gebruikt werd",
- "What's this side played with?": "Waarmee wordt deze kant gespeeld?"
+ "What's this side played with?": "Waarmee wordt deze kant gespeeld?",
+ "{n} chosen": "{n} gekozen",
+ "Remove these {n} sides?": "Deze {n} kanten verwijderen?",
+ "They leave the signal check. The songs they captured and their recordings are kept.": "Ze verdwijnen uit de signaalcontrole. De opgenomen nummers en hun opnames blijven."
 }

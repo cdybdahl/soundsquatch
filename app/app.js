@@ -2095,7 +2095,7 @@ function signalCheck(el) {
     box.innerHTML = `<div class="kicker">${icon("disc")} ${T("The signal check")}</div><h2>${T("How the turntable sounds")}</h2>
       <div class="tt-setup" id="tt-setup">${ttSetupLine()}</div>${ttSetupsUsed().length > 1 ? `<button class="pill tt-compare" data-act="ttCompare">${icon("mixer")}<span>${T("Compare setups")}</span></button>` : ""}
       ${fresh.length ? fresh.map(a => `<div class="tt-alert"><button class="tt-alert-x" data-act="ttAlertDone" data-v="${esc(a.id)}" aria-label="${T("Dismiss")}">${icon("close")}</button><b>${esc(a.title)}</b><p>${esc(a.text)}</p><i>${when(a.at)}</i></div>`).join("") : `<p class="dim">${T("Nothing to look into: balance, hum, speed and levels are where they should be.")}</p>`}
-      ${ttSideGroups(d.sides, v, when)}
+      <div class="tt-tablewrap">${ttSideGroups(d.sides, v, when)}</div>
       <p class="plan-note">${T("Balance is left over right (+ means the right is quieter); surface is the noise between songs; hum is 60 Hz above that noise; speed is against the house's own copies of the songs. One odd side is the pressing; the same thing side after side is the chain.")}</p>`;
   }).catch(() => {});
 }
@@ -2103,8 +2103,9 @@ function signalCheck(el) {
 function ttSideGroups(sides, v, when) {
   const groups = new Map();
   sides.slice().reverse().forEach(x => { const k = (x.id || x.title || "?") + "|" + (x.side || ""); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); });
-  const row = x => `<div class="tt-row tap${ttAmiss(x) ? " amiss" : ""}" data-act="wave" data-v="${x.at}"><span><b>${when(x.at)}</b><i>${x.setup ? esc(x.setup) : `<span class="faint">${T("No setup noted")}</span>`}</i>${x.notes ? `<i class="tt-note">${esc(x.notes.split("\n")[0])}</i>` : ""}</span>${x.dropout ? `<span class="bad">${x.dropout.ch === "right" ? T("Right out") : T("Left out")}</span>` : `<span class="${Math.abs(x.balance || 0) > 3 ? "bad" : ""}">${v(x.balance, " dB")}</span>`}<span>${v(x.noise, " dB", 0)}</span><span class="${(x.hum || 0) > 18 ? "bad" : ""}">${v(x.hum, " dB", 0)}</span><span>${x.clicks == null ? "&mdash;" : Math.round(x.clicks) + "/min"}</span><span class="${x.speed && Math.abs(x.speed - 1) > 0.006 ? "bad" : ""}">${x.speed ? ((x.speed - 1) * 100 >= 0 ? "+" : "") + ((x.speed - 1) * 100).toFixed(2) + "%" : "&mdash;"}</span><span class="${x.clipped > 50 ? "bad" : ""}">${v(x.peak, " dB", 1)}</span><button class="tt-row-x" data-act="ttSideRemove" data-v="${x.at}" aria-label="${T("Remove")}">${icon("close")}</button></div>`;
-  return `<div class="tt-sides"><div class="tt-row h"><span>${T("Played")}</span><span>${T("Balance")}</span><span>${T("Surface")}</span><span>${T("Hum")}</span><span>${T("Clicks")}</span><span>${T("Speed")}</span><span>${T("Peak")}</span><span></span></div>
+  const row = x => `<div class="tt-row tap${ttAmiss(x) ? " amiss" : ""}${A.ttPick && A.ttPick.has(x.at) ? " picked" : ""}" data-act="${A.ttPick ? "ttPick" : "wave"}" data-v="${x.at}"><span>${A.ttPick ? `<i class="tt-check">${A.ttPick.has(x.at) ? icon("check") : ""}</i>` : ""}<b>${when(x.at)}</b><i>${x.setup ? esc(x.setup) : `<span class="faint">${T("No setup noted")}</span>`}</i>${x.notes ? `<i class="tt-note">${esc(x.notes.split("\n")[0])}</i>` : ""}</span>${x.dropout ? `<span class="bad">${x.dropout.ch === "right" ? T("Right out") : T("Left out")}</span>` : `<span class="${Math.abs(x.balance || 0) > 3 ? "bad" : ""}">${v(x.balance, " dB")}</span>`}<span>${v(x.noise, " dB", 0)}</span><span class="${(x.hum || 0) > 18 ? "bad" : ""}">${v(x.hum, " dB", 0)}</span><span>${x.clicks == null ? "&mdash;" : Math.round(x.clicks) + "/min"}</span><span class="${x.speed && Math.abs(x.speed - 1) > 0.006 ? "bad" : ""}">${x.speed ? ((x.speed - 1) * 100 >= 0 ? "+" : "") + ((x.speed - 1) * 100).toFixed(2) + "%" : "&mdash;"}</span><span class="${x.clipped > 50 ? "bad" : ""}">${v(x.peak, " dB", 1)}</span><button class="tt-row-x" data-act="ttSideRemove" data-v="${x.at}" aria-label="${T("Remove")}">${icon("close")}</button></div>`;
+  return `<div class="tt-selbar">${A.ttPick ? `<span class="dim">${T("{n} chosen", { n: A.ttPick.size })}</span><button class="btn danger-solid" data-act="ttPickRemove" ${A.ttPick.size ? "" : "disabled"}>${T("Remove")}</button><button class="linkish" data-act="ttPickDone">${T("Done")}</button>` : `<button class="linkish" data-act="ttPickStart">${T("Select")}</button>`}</div>
+    <div class="tt-sides${A.ttPick ? " picking" : ""}"><div class="tt-row h"><span>${T("Played")}</span><span>${T("Balance")}</span><span>${T("Surface")}</span><span>${T("Hum")}</span><span>${T("Clicks")}</span><span>${T("Speed")}</span><span>${T("Peak")}</span><span></span></div>
     ${Array.from(groups.values()).slice(0, 14).map(g => { const x = g[0]; return `<div class="tt-group"><div class="tt-group-h">${x.id ? `<a href="#/record/${esc(String(x.id))}" data-act="closeSheet">${esc(x.title || T("A side"))}</a>` : esc(x.title || T("A side"))}${x.side ? ` &middot; ${T("side {s}", { s: esc(x.side) })}` : ""}${x.artist ? `<span class="dim"> &middot; ${esc(x.artist)}</span>` : ""}${g.length > 1 ? `<span class="dim"> &middot; ${T("{n} plays", { n: g.length })}</span>` : ""}</div>${g.map(row).join("")}</div>`; }).join("")}</div>`;
 }
 // the setups the sides were played on, the newest first
@@ -6638,6 +6639,21 @@ if (window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matche
   window.addEventListener("resize", () => { if (!A.hsT) A.hsT = requestAnimationFrame(hsSweep); });
 }
 // the signal check, in a sheet from the top of the Vinyl page (not at the foot of 300 records)
+// several sides off the signal check at once: Select, tap the rows, Remove
+ACT.ttPickStart = () => { A.ttPick = new Set(); ttRedraw(); };
+ACT.ttPickDone = () => { A.ttPick = null; ttRedraw(); };
+ACT.ttPick = v => { const at = +v; if (A.ttPick.has(at)) A.ttPick.delete(at); else A.ttPick.add(at); ttRedraw(); };
+ACT.ttPickRemove = (v, t) => {
+  const n = A.ttPick.size; if (!n) return;
+  const bar = t.closest(".tt-selbar");
+  bar.innerHTML = `<span class="tt-ask"><b>${n === 1 ? T("Remove this side?") : T("Remove these {n} sides?", { n: n })}</b> <span class="dim">${n === 1 ? T("It leaves the signal check. The songs it captured and its recording are kept.") : T("They leave the signal check. The songs they captured and their recordings are kept.")}</span></span><span class="tt-ask-acts"><button class="btn ghost" data-act="ttPickDone">${T("Cancel")}</button><button class="btn danger-solid" data-act="ttPickGone">${T("Remove")}</button></span>`;
+};
+ACT.ttPickGone = () => api("/api/turntable/side", { remove: true, ats: Array.from(A.ttPick) }).then(x => { if (x.error) return toast(x.error); A.ttPick = null; signalCheck(document); }).catch(() => toast(T("The server didn't save it")));
+function ttRedraw() { // the table again from what's loaded (picking is quick: no fetch)
+  const box = document.querySelector("#tt-signal .tt-tablewrap"); if (!box) return signalCheck(document);
+  const v = (x, unit, dp) => x == null ? "&mdash;" : (x > 0 && unit === " dB" && dp == null ? "+" : "") + (+x).toFixed(dp == null ? 1 : dp) + unit;
+  box.innerHTML = ttSideGroups(A.ttSides || [], v, t => new Date(t * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }));
+}
 ACT.ttSideRemove = (v, t) => { // asked right in its row: the signal check stays where it is
   const row = t.closest(".tt-row"); if (!row) return;
   row.removeAttribute("data-act"); row.classList.add("asking");

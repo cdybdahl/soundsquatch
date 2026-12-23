@@ -28,6 +28,11 @@ class Notes(unittest.TestCase):
         self.assertEqual(ss.kv_get("tt_signal")[0]["setup"], "Ortofon 2M Blue · new headshell · 1.8 g")
         self.assertEqual(r["setups"], ["Ortofon 2M Blue · new headshell · 1.8 g"])
 
+    def test_several_sides_removed_at_once(self):
+        ss.kv_set("tt_signal", [{"at": 100}, {"at": 200}, {"at": 300}])
+        self.assertEqual(ss.turntable_side_note({"remove": True, "ats": [100, 300]})["n"], 2)
+        self.assertEqual([x["at"] for x in ss.kv_get("tt_signal")], [200])
+
     def test_a_side_s_notes_and_setup(self):
         self.assertEqual(ss.turntable_side_note({"at": 100, "notes": "popping in A Survey", "setup": "2M Blue"}), {"ok": True})
         h = ss.kv_get("tt_signal")[0]
