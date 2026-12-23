@@ -1580,8 +1580,11 @@ html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
 /* the signal check grouped by side, and Compare setups */
 .tt-group { margin-top: 14px; }
 .tt-selbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin: 14px 0 -4px; min-height: 36px; }
-.tt-sides.picking .tt-row-x { display: none; }
-.tt-row i.tt-check, .tt-check { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 8px; vertical-align: -3px; border: 1.5px solid var(--dim); border-radius: 5px; font-style: normal; }
+.tt-pickwrap { position: sticky; bottom: -28px; margin: 0 -28px; z-index: 2; }
+.tt-pickbar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 14px 28px; background: var(--bg2); border-top: 1px solid var(--rule); font: 600 15px var(--sans); }
+.tt-pickbar .sp { flex: 1; }
+@media (max-width: 640px) { .tt-pickwrap { bottom: -22px; margin: 0 -16px; } .tt-pickbar { padding: 12px 16px; } }
+.tt-row .tt-check { display: inline-grid; padding: 0; background: none; cursor: pointer; color: inherit; place-items: center; width: 18px; height: 18px; margin-right: 8px; vertical-align: -3px; border: 1.5px solid var(--dim); border-radius: 5px; font-style: normal; }
 .tt-check svg { width: 14px; height: 14px; }
 .tt-row.picked { background: rgba(217, 165, 91, .10); } .tt-row.picked .tt-check { border-color: var(--accent); background: var(--accent); color: #111; }
 .tt-group-h { font: 600 15px var(--sans); padding: 6px 0; border-bottom: 1px solid var(--rule); }
