@@ -10235,11 +10235,25 @@ def turntable_setup(req):
     """The turntable setup (cartridge, headshell, tracking force: free text), written when it changes; every side after
     carries it. The old ones are kept, with when each began."""
     text = str(req.get("text") or "").strip()[:200]
+    old = str(req.get("rename") or "").strip()
+    if old:  # a setup edited (its tracking force added, say): the new words everywhere it was, sides played on it too
+        if not text:
+            return {"error": "a setup needs words"}
+        cur = kv_get("tt_setup", {}) or {}
+        if cur.get("text") == old:
+            kv_set("tt_setup", dict(cur, text=text))
+        kv_set("tt_setups", [dict(x, text=text) if x.get("text") == old else x for x in kv_get("tt_setups", []) or []])
+        hist = kv_get("tt_signal", []) or []
+        for h in hist:
+            if h.get("setup") == old:
+                h["setup"] = text
+        kv_set("tt_signal", hist)
+        return {"ok": True, "setup": kv_get("tt_setup", {}) or {}, "setups": tt_setup_names()}
     cur = kv_get("tt_setup", {}) or {}
     if text != cur.get("text", ""):
         kv_set("tt_setup", {"text": text, "since": int(time.time())})
         kv_set("tt_setups", ((kv_get("tt_setups", []) or []) + [{"text": text, "since": int(time.time())}])[-50:])
-    return {"ok": True, "setup": kv_get("tt_setup", {}) or {}}
+    return {"ok": True, "setup": kv_get("tt_setup", {}) or {}, "setups": tt_setup_names()}
 
 
 def tt_setup_names():

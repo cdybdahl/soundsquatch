@@ -1496,5 +1496,10 @@
  "Each side's latest clean play on each setup. The better figure is lit; output is just different.": "Per kant de laatste schone keer op elke opstelling. Het betere getal licht op; uitgang is alleen anders.",
  "No side has been played on both of these yet. Play the same side on each and it shows up here.": "Nog geen kant op allebei gespeeld. Speel dezelfde kant op elk en hij verschijnt hier.",
  "No digital copy to draw the tone against.": "Geen digitale kopie om de klank tegen af te zetten.",
- "Tone against the digital copy: flat is faithful, the band is ±3 dB.": "Klank t.o.v. de digitale kopie: vlak is getrouw, de band is ±3 dB."
+ "Tone against the digital copy: flat is faithful, the band is ±3 dB.": "Klank t.o.v. de digitale kopie: vlak is getrouw, de band is ±3 dB.",
+ "now": "nu",
+ "Use": "Gebruiken",
+ "Edit": "Bewerken",
+ "A new setup: cartridge, headshell, tracking force": "Een nieuwe opstelling: element, headshell, naaldkracht",
+ "Changed everywhere it was used": "Overal aangepast waar hij gebruikt werd"
 }

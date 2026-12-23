@@ -20,6 +20,14 @@ class Notes(unittest.TestCase):
         self.assertEqual(ss.kv_get("tt_setup")["text"], "Ortofon 2M Blue · new headshell")
         self.assertEqual([x["text"] for x in ss.kv_get("tt_setups")], ["Nagaoka MP-200", "Ortofon 2M Blue · new headshell"])
 
+    def test_editing_a_setup_changes_it_everywhere(self):  # Chad, 2026-12-23: add the tracking force afterwards
+        ss.turntable_setup({"text": "Ortofon 2M Blue · new headshell"})
+        ss.turntable_side_note({"at": 100, "setup": "Ortofon 2M Blue · new headshell"})
+        r = ss.turntable_setup({"rename": "Ortofon 2M Blue · new headshell", "text": "Ortofon 2M Blue · new headshell · 1.8 g"})
+        self.assertEqual(r["setup"]["text"], "Ortofon 2M Blue · new headshell · 1.8 g")
+        self.assertEqual(ss.kv_get("tt_signal")[0]["setup"], "Ortofon 2M Blue · new headshell · 1.8 g")
+        self.assertEqual(r["setups"], ["Ortofon 2M Blue · new headshell · 1.8 g"])
+
     def test_a_side_s_notes_and_setup(self):
         self.assertEqual(ss.turntable_side_note({"at": 100, "notes": "popping in A Survey", "setup": "2M Blue"}), {"ok": True})
         h = ss.kv_get("tt_signal")[0]

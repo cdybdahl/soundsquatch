@@ -1584,7 +1584,10 @@ html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
 .tt-row .tt-note { color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tt-row .faint { color: var(--faint); }
 .tt-compare { margin: 6px 0 10px; }
-.tt-setup-picks { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.tt-setups { display: grid; gap: 6px; width: 100%; max-width: 620px; }
+.tt-setup-r { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.tt-setup-r > span { flex: 1; min-width: 200px; }
+.tt-setup-r input, .tt-setup input { flex: 1; min-width: 220px; font: 15px/1.4 var(--sans); color: var(--ink); background: var(--bg3); border: 1px solid var(--rule); border-radius: 10px; padding: 9px 12px; }
 .cmp-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0 4px; }
 .cmp-pick select { max-width: 100%; }
 .cmp-t { display: grid; font: 14px var(--sans); font-variant-numeric: tabular-nums; }

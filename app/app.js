@@ -6715,17 +6715,30 @@ ACT.sqwSave = (v, t) => {
   api("/api/turntable/side", { at: +box.dataset.at, notes: get("notes"), setup: get("setup") }).then(x => { if (x.error) return toast(x.error); toast(T("Saved")); }).catch(() => toast(T("The server didn't save it")));
 };
 const ttSetupList = () => `<datalist id="tt-setups">${(A.ttSetups || []).map(n => `<option value="${esc(n)}">`).join("")}</datalist>`;
-ACT.ttSetup = () => {
+ACT.ttSetup = () => { // every setup: use one, edit one (the words change everywhere), or write a new one
   const box = $("#tt-setup"); if (!box) return;
-  const others = (A.ttSetups || []).filter(n => n !== A.ttSetup).slice(0, 6);
-  box.innerHTML = `${others.length ? `<span class="tt-setup-picks">${others.map(n => `<button class="gpick" data-act="ttSetupPick" data-v="${esc(n)}">${esc(n)}</button>`).join("")}</span>` : ""}<input data-tt-setup list="tt-setups" value="${esc(A.ttSetup || "")}" placeholder="${T("Cartridge, headshell, tracking force")}"><button class="btn" data-act="ttSetupSave">${T("Save")}</button>${ttSetupList()}`;
-  $("input", box).focus();
+  const all = A.ttSetups || [];
+  box.innerHTML = `<div class="tt-setups">${all.map(n => `<div class="tt-setup-r" data-name="${esc(n)}"><span>${esc(n)}${n === A.ttSetup ? ` <span class="dim">&middot; ${T("now")}</span>` : ""}</span>
+      ${n === A.ttSetup ? "" : `<button class="linkish" data-act="ttSetupUse" data-v="${esc(n)}">${T("Use")}</button>`}<button class="linkish" data-act="ttSetupEdit" data-v="${esc(n)}">${T("Edit")}</button></div>`).join("")}
+    <div class="tt-setup-r"><input data-tt-setup placeholder="${T("A new setup: cartridge, headshell, tracking force")}"><button class="btn" data-act="ttSetupSave">${T("Use")}</button><button class="linkish" data-act="ttSetupDone">${T("Done")}</button></div></div>`;
 };
-ACT.ttSetupPick = v => { const i = document.querySelector("[data-tt-setup]"); if (i) { i.value = v; ACT.ttSetupSave(); } };
-ACT.ttSetupSave = () => {
-  const i = document.querySelector("[data-tt-setup]"); if (!i) return;
-  api("/api/turntable/setup", { text: i.value }).then(x => { if (x.error) return toast(x.error); A.ttSetup = (x.setup || {}).text || ""; const box = $("#tt-setup"); if (box) box.innerHTML = ttSetupLine(); toast(T("Saved")); }).catch(() => toast(T("The server didn't save it")));
+ACT.ttSetupDone = () => { const box = $("#tt-setup"); if (box) box.innerHTML = ttSetupLine(); };
+ACT.ttSetupUse = v => ttSetupSend({ text: v });
+ACT.ttSetupEdit = (v, t) => {
+  const row = t.closest(".tt-setup-r"); if (!row) return;
+  row.innerHTML = `<input data-tt-rename value="${esc(v)}"><button class="btn" data-act="ttSetupRename" data-v="${esc(v)}">${T("Save")}</button><button class="linkish" data-act="ttSetup">${T("Cancel")}</button>`;
+  const i = $("input", row); i.focus(); i.setSelectionRange(i.value.length, i.value.length);
 };
+ACT.ttSetupRename = (v, t) => { const i = t.closest(".tt-setup-r").querySelector("[data-tt-rename]"); if (i && i.value.trim() && i.value.trim() !== v) ttSetupSend({ rename: v, text: i.value.trim() }, true); else ACT.ttSetup(); };
+ACT.ttSetupSave = () => { const i = document.querySelector("[data-tt-setup]"); if (i && i.value.trim()) ttSetupSend({ text: i.value.trim() }); };
+function ttSetupSend(body, edited) {
+  api("/api/turntable/setup", body).then(x => {
+    if (x.error) return toast(x.error);
+    A.ttSetup = (x.setup || {}).text || ""; A.ttSetups = x.setups || A.ttSetups;
+    toast(edited ? T("Changed everywhere it was used") : T("Saved"));
+    if (edited) signalCheck(document); else { const box = $("#tt-setup"); if (box) box.innerHTML = ttSetupLine(); }
+  }).catch(() => toast(T("The server didn't save it")));
+}
 ACT.camUpdate = v => api("/api/trailcam", { cam: v, update: true }).then(x => { if (x.error) return toast(x.error); toast(T("Updating… the screen restarts when it's done")); drawTrailCams(document); }).catch(() => toast(T("The server didn't save it")));
 ACT.hsGo = (v, t) => { const sc = t.closest(".hs-wrap").querySelector(HS); if (sc) sc.scrollBy({ left: +v * sc.clientWidth * 0.8, behavior: "smooth" }); };
 // a format in words: DSD by its rate (DSD64 is 64 × 44.1 kHz), lossless by bits and rate, the rest by bitrate
