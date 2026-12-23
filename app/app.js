@@ -1037,7 +1037,7 @@ function drawDiscover(el) {
   if (on("discover", "kexp") && (h.kexp || []).length) put("kexp", section(T("Live on KEXP"), T("Your artists in the studio"), shelf(h.kexp.map(kexpCard)), "", "kexp"));
   if (on("discover", "explored") && (A.explored || []).length) put("explored", section(T("Where you've been"), T("Recently explored"), shelf(A.explored.map(exploredCard))));
   if (on("discover", "beyond") && h.beyond.length) put("beyond", section(T("Not in your library yet"), T("Beyond your library"), shelf(h.beyond.filter(b => !isBanned(b.name)).map(beyondFace)), "", "beyond"));
-  if (on("discover", "archive") && A.archive.length) put("archive", section(T("From the Internet Archive"), T("Live in your library"), shelf(A.archive.map(x => archCard(x))), `<a class="more" href="#/albums" data-act="tagFilter" data-v="@archive">${T("All of them")}</a>`));
+  if (on("discover", "archive") && A.archive.length) put("archive", section(T("From the Internet Archive"), T("Live in your library"), shelf(A.archive.map(x => archCard(x))), `<a class="more" href="#/archive">${T("Browse the Live Archive")}</a> <a class="more" href="#/albums" data-act="tagFilter" data-v="@archive">${T("All of them")}</a>`));
   const loved = shuffled(A.albums.filter(a => albumRating(a) >= 5), seeded(h.date || ""));
   if (on("discover", "loved") && loved.length) put("loved", section(T("Rated the highest"), squatches() ? T("Five squatches") : T("Five stars"), shelf(loved.slice(0, 20).map(a => albumCard(a))), `<a class="more" href="#/albums" data-act="tagFilter" data-v="@top">${T("All of them")}</a>`));
   if (on("discover", "round") && (h.round || []).length) { // albums turning a round number this month, the oldest anniversaries first, each with its age
@@ -1742,7 +1742,7 @@ VIEWS.front = function (el) {
     if (D("round") && round.length) P.round = sec(T("Round numbers"), T("This month's anniversaries"), shelf(round.map(x => `<div class="rn"><span class="rn-age">${x[0]}</span>${albumCard(x[1])}</div>`)));
     if (D("because")) P.because = `<div id="fp-because"></div>`;
     if (D("heard")) P.heard = `<div id="fp-heard"></div>`;
-    if (D("archive") && A.archive.length && on("features", "archive")) P.archive = sec(T("From the Internet Archive"), T("Live in your library"), shelf(A.archive.map(x => archCard(x))));
+    if (D("archive") && on("features", "archive")) P.archive = sec(T("From the Internet Archive"), T("Live in your library"), (A.archive.length ? shelf(A.archive.map(x => archCard(x))) : "") + `<p><a class="more" href="#/archive">${T("Browse the Live Archive")}</a></p>`);
     if (D("rediscover") && (h.rediscover || []).length) P.rediscover = sec(T("Not heard lately"), T("Rediscover"), `<div class="mosaic">${cards(h.rediscover.slice(0, 5)).map((a, i) => albumCard(a, i === 0 ? "big" : "")).join("")}</div>`);
     if (D("beyond") && (h.beyond || []).length) P.beyond = sec(T("Not in your library yet"), T("Beyond your library"), shelf(h.beyond.filter(b => !isBanned(b.name)).map(beyondFace)));
     if (D("connections") && (h.connections || []).length) P.connections = sec(T("Who played with whom"), T("Connections"), `<div class="links">${h.connections.slice(0, 6).map(linkCard).join("")}</div>`);
@@ -2271,6 +2271,30 @@ function showWarmNext() {
 }
 /* a show's own page, laid out as an album's: the picture, what and where, the buttons, the setlist with its lengths, then
    archive.org's notes on it and on the recording, more of the artist's shows, and their albums on the shelves */
+/* Live Archive: the Live Music Archive's shows by anyone, shelf by shelf (on this day, close to home, this month, just
+   added, most loved, by decade); each card is a show's page as any other (Chad, 2026-12-23: "no way to browse it") */
+const ARCH_SHELVES = [["today", () => T("On this day"), () => T("Played on {date}, any year", { date: new Date().toLocaleDateString(LOCALE, { month: "long", day: "numeric" }) })],
+  ["near", () => T("Close to home"), () => T("Artists like the ones you love, never on your shelves")],
+  ["month", () => T("Most played this month"), () => ""], ["new", () => T("Just added"), () => T("Recordings put up this week")],
+  ["loved", () => T("Most loved of all time"), () => ""]];
+const ARCH_DECADES = ["1960", "1970", "1980", "1990", "2000", "2010", "2020"];
+VIEWS.archive = function (el) {
+  const dec = store.get("sq-arch-decade", "1990");
+  el.innerHTML = `${pageBar(T("Live Archive"), [T("The Internet Archive"), T("live recordings by anyone")])}
+    ${ARCH_SHELVES.map(([k, title, note]) => `<div class="arch-shelf" data-k="${k}">${section(note(), title(), `<div class="arch-body">${gathering("small", T("Asking the Archive"))}</div>`)}</div>`).join("")}
+    <div class="arch-shelf" data-k="decade" data-arg="${dec}">${section("", T("By decade"), `<div class="gpicks arch-decades">${ARCH_DECADES.map(d => `<button class="gpick ${d === dec ? "on" : ""}" data-act="archDecade" data-v="${d}">${d}s</button>`).join("")}</div><div class="arch-body">${gathering("small", T("Asking the Archive"))}</div>`)}</div>`;
+  el.querySelectorAll(".arch-shelf").forEach(archFill);
+};
+function archFill(box) {
+  const k = box.dataset.k, arg = box.dataset.arg || "";
+  api(`/api/archive/browse?kind=${k}${arg ? "&arg=" + arg : ""}`).then(r => {
+    const body = $(".arch-body", box); if (!body) return;
+    const shows = r.shows || [];
+    if (!shows.length && k !== "decade") { box.remove(); return; } // nothing there today: the shelf isn't shown
+    body.innerHTML = shows.length ? shelf(shows.map(x => archCard(x))) : `<p class="dim">${r.error ? esc(r.error) : T("Nothing from then on the Archive.")}</p>`;
+    shows.slice(0, 6).forEach(showWarm);
+  }).catch(() => { const body = $(".arch-body", box); if (body) body.innerHTML = `<p class="dim">${T("The Archive didn't answer. Try again in a bit.")}</p>`; });
+}
 VIEWS.show = function (el, id) {
   el.classList.add("v-album"); // an album's page in all but name: its bar, its layout
   let x = A.shows[id] || A.archive.filter(f => f.id === id)[0] || { id: id, artist: "", venue: "", date: "", title: "", image: "", ctx: null };
@@ -6750,6 +6774,7 @@ ACT.ttCompare = () => {
   };
   wire(document.querySelector("#sheet .cmp"));
 };
+ACT.archDecade = v => { store.set("sq-arch-decade", v); const box = document.querySelector('.arch-shelf[data-k="decade"]'); if (!box) return; box.dataset.arg = v; box.querySelectorAll(".arch-decades .gpick").forEach(b => b.classList.toggle("on", b.dataset.v === v)); $(".arch-body", box).innerHTML = gathering("small", T("Asking the Archive")); archFill(box); };
 ACT.takesOpen = () => { openSheet(takesSheet(), "sqw-card"); api("/api/turntable/takes").then(q => { A.takes = q.sides || []; const c = document.querySelector("#sheet .takes"); if (c) c.outerHTML = takesSheet(); }).catch(() => {}); };
 ACT.takesKeep = v => {
   const [rec, side, keep] = v.split("|");
