@@ -10249,6 +10249,16 @@ def turntable_side_note(req):
     h = next((x for x in hist if x.get("at") == at), None)
     if not h:
         return {"error": "no such side"}
+    if req.get("remove"):  # off the signal check, with its Squatchwave and its kept recording (not music: the songs stay)
+        kv_set("tt_signal", [x for x in hist if x.get("at") != at])
+        name = h.get("kept")
+        d = os.path.join(DATA, "turntable", "sides")
+        for ext in (".wave.json", ".flac", ".json") if name else ():
+            try:
+                os.remove(os.path.join(d, name + ext))
+            except OSError:
+                pass
+        return {"ok": True}
     if "notes" in req:
         h["notes"] = str(req.get("notes") or "").strip()[:4000]
     if "setup" in req:
@@ -10269,6 +10279,7 @@ def squatchwave(at):
     if not h:
         return {"error": "no such side"}
     base = {k: h.get(k) for k in ("at", "id", "title", "artist", "side", "setup", "notes", "dropout", "balance", "noise", "hum", "clicks", "speed", "peak")}
+    base["clicks_rate"] = h.get("clicks")  # the signal check's own count, a minute (Squatchwave's ticks are only drawn)
     d = os.path.join(DATA, "turntable", "sides")
     name = h.get("kept")
     if not name and os.path.isdir(d):  # a side kept before its row knew it: the recording written within minutes after it

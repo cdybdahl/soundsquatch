@@ -1480,5 +1480,7 @@
  "What you heard, what you changed": "Wat je hoorde, wat je veranderde",
  "on speed": "op snelheid",
  "Signal check": "Signaalcontrole",
- "No sides captured yet.": "Nog geen kanten opgenomen."
+ "No sides captured yet.": "Nog geen kanten opgenomen.",
+ "Remove this side?": "Deze kant verwijderen?",
+ "It leaves the signal check, with its Squatchwave and notes. The songs it captured stay.": "Hij verdwijnt uit de signaalcontrole, met zijn Squatchwave en notities. De opgenomen nummers blijven."
 }
