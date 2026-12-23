@@ -3431,7 +3431,7 @@ function applyHouse() {
     lm.textContent = T("Radio"); fitTab(lm);
   }
   const hist = $('#rail a[data-tab="history"]'); if (hist) hist.hidden = !on("features", "history");
-  const arc = $("#rail a.rail-archive"); if (arc) { arc.hidden = !(on("features", "archive") && on("features", "archive_tab") && has("archive")); $("span", arc).textContent = T("Archive"); requestAnimationFrame(fitTabs); } // Live Archive: while the plugin is there, unless switched off
+  const arc = $("#rail a.rail-archive"); if (arc) { arc.hidden = !(on("features", "archive") && on("features", "archive_tab") && has("archive")); const w = $("span", arc); w.textContent = T("Live Archive"); fitTab(w); requestAnimationFrame(fitTabs); } // Live Archive: while the plugin is there, unless switched off
   const sta = $('#rail a[data-tab="stations"]'); if (sta) { sta.hidden = !on("features", "stations"); requestAnimationFrame(fitTabs); } // every tab measured again once it shows: the others make room
   const sp = $("#rail a.rail-spoken"), pods = spokenHas("podcasts"), books = spokenHas("audiobooks");
   if (sp) { // podcasts and audiobooks (Music Assistant's): one tab, named after what the house has, none when it has neither
