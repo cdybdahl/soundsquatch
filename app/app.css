@@ -1610,6 +1610,11 @@ html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
 .take-fig { font-size: 13px; color: var(--dim); } .take-fig .bad { color: #f0a08a; }
 .take-card .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .tt-setup + .v-again, .tt-setup ~ .v-again { width: 100%; margin: 10px 0 4px; }
+.arch-browse .art { background: var(--bg3); }
+.arch-browse-art { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--accent); font: 600 italic 22px var(--display); }
+.arch-browse-art svg { width: 40px; height: 40px; }
+.arch-years { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; margin-bottom: 8px; scrollbar-width: none; }
+.arch-years .gpick { flex: none; }
 /* Squatchwave */
 .sheet-card.sqw-card { width: min(980px, 94vw); max-height: 88vh; }
 .sqw-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 10px; font-size: 14px; }
@@ -1924,9 +1929,9 @@ select.ma-in { appearance: none; -webkit-appearance: none; background: var(--bg2
 
 /* a taste of someone new: their best-known song, from their circle or their name */
 .face .ph { position: relative; }
-.face-play { position: absolute; right: 6px; bottom: 6px; width: 38px; height: 38px; border-radius: 19px; border: 0; background: rgba(236, 228, 214, .92); color: #14110f; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0, 0, 0, .45); cursor: pointer; }
+.face-play { position: absolute; right: 11%; bottom: 11%; width: 38px; height: 38px; border-radius: 19px; border: 0; background: rgba(236, 228, 214, .92); color: #14110f; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0, 0, 0, .45); cursor: pointer; }
 .face-play .ic { width: 17px; height: 17px; }
-.face-no { position: absolute; right: 2px; top: 2px; width: 32px; height: 32px; border-radius: 16px; border: 0; background: rgba(20, 17, 15, .72); color: var(--ink); display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: .8; }
+.face-no { position: absolute; right: 12%; top: 12%; width: 32px; height: 32px; border-radius: 16px; border: 0; background: rgba(20, 17, 15, .72); color: var(--ink); display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: .8; }
 .face-no .ic { width: 14px; height: 14px; }
 @media (hover: hover) { .face-no { opacity: 0; } .face:hover .face-no, .face-no:focus-visible { opacity: .9; } }
 .rel-play { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-right: 8px; vertical-align: -6px; border-radius: 13px; border: 1px solid var(--rule); background: none; color: var(--ink); cursor: pointer; }

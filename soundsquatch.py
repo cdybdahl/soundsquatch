@@ -6695,6 +6695,48 @@ def ha_call(path, data, timeout=30):
         return json.load(r)
 
 
+def ha_get(path, timeout=15):
+    """Home Assistant's REST API, read (GET), with Soundsquatch's own token; None when there is no token or no answer."""
+    try:
+        with open(HA_TOKEN) as f:
+            token = f.read().strip()
+        with urllib.request.urlopen(urllib.request.Request(HA_URL + path, headers={"Authorization": "Bearer " + token}), timeout=timeout) as r:
+            return json.load(r)
+    except Exception:
+        return None
+
+
+NEAR = {}  # the places near home, once found
+
+
+def near_places(km=40, most=10):
+    """The cities near the house, nearest first, for Live Archive's Close to home: Home Assistant's home location
+    against a list of the world's cities kept here (cities.tsv, GeoNames, 50,000 people or more), so where the house is
+    never leaves it. [] with no Home Assistant."""
+    if "names" in NEAR and time.time() - NEAR.get("at", 0) < 86400:
+        return NEAR["names"]
+    cfg = ha_get("/api/config") if HA_URL else None
+    names = []
+    if cfg and cfg.get("latitude") is not None:
+        lat, lon = float(cfg["latitude"]), float(cfg["longitude"])
+        near = []
+        try:
+            with open(os.path.join(HERE, "cities.tsv"), encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith("#"):
+                        continue
+                    name, _, _, a, b, _ = line.rstrip("\n").split("\t")
+                    a, b = float(a), float(b)
+                    d = 6371 * 2 * math.asin(math.sqrt(math.sin(math.radians(a - lat) / 2) ** 2 + math.cos(math.radians(lat)) * math.cos(math.radians(a)) * math.sin(math.radians(b - lon) / 2) ** 2))
+                    if d <= km:
+                        near.append((d, name))
+        except OSError:
+            pass
+        names = [n for _, n in sorted(near)][:most]
+    NEAR.update(names=names, at=time.time())
+    return names
+
+
 DSTM = "plugin.dontstopthemusic:provider"
 STATION_SEEDS, STATION_TRACKS = 3, 9
 
@@ -8634,7 +8676,7 @@ def lma_favorites():
 
 
 def archive_items(player, item, term=None, count=300):
-    cmd = ["archivelma", "items", "0", str(count), f"item_id:{item}"] + ([f"search:{term}"] if term else [])
+    cmd = ["archivelma", "items", "0", str(count)] + ([f"item_id:{item}"] if item != "" else []) + ([f"search:{term}"] if term else [])  # "": the top menu
     return rpc(player, *cmd, timeout=60).get("loop_loop") or []
 
 
@@ -8673,68 +8715,121 @@ def archive_favorites():
                 seen[r["id"]] = 0 if first_look else time.time()  # the first look finds the old ones: undated
                 c.execute("insert into archive_seen values (?,?)", (r["id"], seen[r["id"]]))
             r["added"] = seen[r["id"]]
-    have = {r["id"] for r in rows}
-    rows += [r for r in lma_favorites() if r["id"] not in have]  # shows found on archive.org itself (Live Archive), kept here
     out = {"shows": rows}
     archive_cache["fav"] = (time.time(), out)
     return out
 
 
-ARCHIVE_BROWSE = {  # Live Archive's shelves: what archive.org is asked, in what order, and how long the answer is kept
-    "today": (None, "downloads desc", 6 * 3600),
-    "loved": ("mediatype:etree", "downloads desc", 86400),
-    "month": ("mediatype:etree", "month desc", 6 * 3600),
-    "new": ("mediatype:etree", "addeddate desc", 3600),
-    "decade": (None, "downloads desc", 86400),
-    "near": (None, "downloads desc", 6 * 3600),
-}
+# Live Archive's shelves, as the plugin's own menus (v1.38 added On This Day, Most Popular and Popular This Month)
+ARCHIVE_MENUS = {"today": "On This Day", "loved": "Most Popular", "month": "Popular This Month", "new": "Recently Added",
+                 "later": "Listen Later", "years": "Browse by Year"}
+
+
+def archive_term(ctx):
+    """The search to send with a show's menu: none when its entry's id already carries it ("0_Low.3": Lyrion keeps the
+    search in the id; sent again, the plugin's menus under it were a different path, and Play Entire Show did nothing)."""
+    item = str((ctx or {}).get("item") or "")
+    return None if "_" in item.split(".")[0] else (ctx or {}).get("term")
+
+
+def archive_resolve(ctx):
+    """A show known only by its archive.org identifier, as the plugin's own entry for it (its id: search, v1.38), so
+    it plays and is made a favourite through the plugin, its gain and quality and all. Unchanged if it's an entry already."""
+    ident = str((ctx or {}).get("id") or "")
+    if (ctx or {}).get("item") or not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", ident):
+        return ctx or {}
+    term = "id:" + ident
+    hit = next((it for it in archive_items(PLAYER, "0", term=term, count=5) if it.get("type") == "link" and it.get("id")), None)
+    return {"item": hit["id"], "term": term} if hit else ctx
+
+
+def archive_top():
+    """The plugin's top menu, {name: item id}, kept an hour."""
+    hit = archive_cache.get("top")
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    got = {(it.get("name") or "").lstrip("★ ").strip(): it.get("id") for it in archive_items(PLAYER, "", count=40)}
+    archive_cache["top"] = (time.time(), got)
+    return got
 
 
 def archive_browse(kind, arg=""):
-    """Live Archive: the Live Music Archive's shows by any artist, a shelf at a time: played on this day in any year,
-    most loved, most played this month, just added, a decade's most loved, and close to home (artists like the
-    house's favourites, as Discover's Beyond your library finds them, never yet on the shelves). At most two shows an
-    artist a shelf (the Grateful Dead would fill every one), one recording a night."""
-    if not settings["features"].get("archive") or kind not in ARCHIVE_BROWSE:  # archive.org itself: no plugin needed
+    """Live Archive: a shelf at a time, from the plugin's own menus (so its collections, gain and favourites hold):
+    on this day, most played this month, just added, listen later, most loved, a year's shows (years: the list of them),
+    and close to home (artists like the house's, as Discover's Beyond your library finds them, through the plugin's
+    artists: search). At most two shows an artist a shelf, a night once (a year's list kept whole). Music Assistant's
+    edition has no plugin: archive.org's own search there."""
+    if not settings["features"].get("archive") or kind not in list(ARCHIVE_MENUS) + ["near", "home"]:
         return {"shows": []}
-    where, sort, keep = ARCHIVE_BROWSE[kind]
     k = f"browse:{kind}:{arg}:{time.strftime('%Y-%m-%d')}"
     hit = archive_cache.get(k)
-    if hit and time.time() - hit[0] < keep:
+    if hit and time.time() - hit[0] < (3600 if kind in ("new", "later") else 6 * 3600):
         return hit[1]
-    if kind == "today":
-        md = time.strftime("-%m-%d")
-        where = "date:(" + " OR ".join(f"[{y}{md} TO {y}{md}]" for y in range(1960, int(time.strftime("%Y")) + 1)) + ")"
-    elif kind == "decade":
-        if not re.fullmatch(r"(19[6-9]|20[0-2])0", arg or ""):
-            return {"shows": []}
-        where = f"mediatype:etree AND date:[{arg}-01-01 TO {int(arg) + 9}-12-31]"
-    elif kind == "near":
-        names = [b["name"] for b in ((HOME.get("body") or {}).get("beyond") or [])][:24]
-        if not names:
-            return {"shows": []}
-        where = "creator:(" + " OR ".join(lma_quote(n) for n in names) + ")"
+    names = [b["name"] for b in ((HOME.get("body") or {}).get("beyond") or [])][:40] if kind == "near" else near_places() if kind == "home" else []
+    if kind in ("near", "home") and not names:
+        return {"shows": []}
     try:
-        docs = lma_search(where, 300, sort)
+        if backend_ma.ON:
+            out = archive_browse_lma(kind, arg, names)
+        else:
+            if kind in ("near", "home"):  # kindred spirits: the artists:, close to home: the places: search (plugin 1.38)
+                term = ("artists:" if kind == "near" else "places:") + "|".join(names)
+                items, ctx = archive_items(PLAYER, "0", term=term, count=150), {"term": term}
+            else:
+                menu = archive_top().get(ARCHIVE_MENUS[kind])
+                if not menu:
+                    return {"shows": [], "missing": True}  # an older plugin without this menu
+                if kind == "years" and not arg:
+                    return {"years": [{"item": it["id"], "year": it.get("name")} for it in archive_items(PLAYER, menu, count=80) if it.get("id")]}
+                if kind == "years" and not str(arg).startswith(menu + "."):
+                    return {"shows": []}
+                items, ctx = archive_items(PLAYER, arg if kind == "years" else menu, count=150), {}
+            rows = [archive_show_row(it, dict(ctx, item=it["id"])) for it in items if it.get("type") == "link" and it.get("id")]
+            out = {"shows": rows if kind == "years" else archive_spread(rows, per=3 if kind == "home" else 2)}
     except Exception as e:
         note_error(f"Live Archive {kind}: {type(e).__name__}: {e}"[:200])
-        return {"shows": [], "error": "archive.org didn't answer"}
-    rows, nights, per = [], set(), Counter()
-    for r in map(lma_row, docs):  # archive.org's order kept (loved first, newest first), a night once, two an artist
-        if not r["id"] or not r["date"]:
-            continue
-        night, who = (key(r["artist"]), r["date"]), key(r["artist"])
-        if night in nights or per[who] >= 2:
-            continue
-        nights.add(night)
-        per[who] += 1
-        rows.append(r)
-        if len(rows) >= 40:
-            break
-    out = {"shows": rows}
+        return {"shows": [], "error": "The Archive didn't answer"}
     archive_cache[k] = (time.time(), out)
     return out
 
+
+def archive_spread(rows, per=2, most=40):
+    """A shelf's shows, their order kept: a night once, at most `per` an artist."""
+    out, nights, seen = [], set(), Counter()
+    for r in rows:
+        night, who = (key(r["artist"]), r["date"] or r["id"]), key(r["artist"])
+        if not r["id"] or night in nights or seen[who] >= per:
+            continue
+        nights.add(night)
+        seen[who] += 1
+        out.append(r)
+        if len(out) >= most:
+            break
+    return out
+
+
+def archive_browse_lma(kind, arg, names):
+    """Music Assistant's edition (no plugin): the same shelves from archive.org's own search of the Live Music Archive."""
+    sort = {"loved": "downloads desc", "month": "month desc", "new": "addeddate desc"}.get(kind, "downloads desc")
+    if kind == "today":
+        md = time.strftime("-%m-%d")
+        where = "date:(" + " OR ".join(f"{y}{md}" for y in range(1950, int(time.strftime("%Y")) + 1)) + ")"
+    elif kind == "near":
+        where = "creator:(" + " OR ".join(lma_quote(n) for n in names) + ")"
+    elif kind == "home":
+        where = "coverage:(" + " OR ".join(lma_quote(n) for n in names) + ")"
+    elif kind == "years":
+        if not arg:
+            return {"years": [{"item": str(y), "year": str(y)} for y in range(int(time.strftime("%Y")), 1959, -1)]}
+        if not re.fullmatch(r"(19|20)\d\d", arg):
+            return {"shows": []}
+        where = f"date:[{arg}-01-01 TO {arg}-12-31]"
+    elif kind == "later":
+        return {"shows": []}
+    else:
+        where = "mediatype:etree"
+    rows = list(map(lma_row, lma_search(where, 300, sort)))
+    return {"shows": rows[:150] if kind == "years" else archive_spread([r for r in rows if r["date"]])}
 
 def archive_artist(name):
     """An artist's shows in the plugin's collections, newest first (its search, the shows named for them)."""
@@ -8787,12 +8882,13 @@ def archive_show(ctx, player):
     hit = archive_cache.get(k)
     if hit and time.time() - hit[0] < 3600:
         return hit[1]
-    if backend_ma.ON or (ctx.get("id") and not ctx.get("item")):  # its own files, in the order they'll play (so "play from here" counts the same way); a Live Archive show on Lyrion too
+    ctx = ctx if backend_ma.ON else archive_resolve(ctx)
+    if backend_ma.ON:  # its own files, in the order they'll play (so "play from here" counts the same way)
         ident = str(ctx.get("id") or "")
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", ident):
             return {"title": "", "tracks": [], "favorite": False}
         return {"title": "", "tracks": [f["title"] for f in lma_files(ident)], "favorite": any(f["id"] == ident for f in lma_favorites())}
-    items = archive_items(player, ctx["item"], term=ctx.get("term"), count=200)
+    items = archive_items(player, ctx["item"], term=archive_term(ctx), count=200)
     tracks = [it.get("name") or "" for it in items if it.get("type") == "audio"]
     fav = any((it.get("name") or "").startswith("★ Remove") for it in items)
     title = next((it.get("name") for it in items if it.get("type") == "text"), "")
@@ -8879,16 +8975,17 @@ def archive_do(req):
     ctx, what, player = req.get("ctx") or {}, req.get("what"), req.get("player") or PLAYER
     if what in ("fav", "unfav"):  # its kept menu says whether it's a favourite: asked again next time
         archive_cache.pop("show:" + json.dumps(ctx, sort_keys=True), None)
-    if backend_ma.ON or (ctx.get("id") and not ctx.get("item")):  # Music Assistant's, or a show found on archive.org itself (Live Archive)
+    if backend_ma.ON:
         return lma_do(ctx, what, player, int(req.get("index") or 0))
+    ctx = archive_resolve(ctx)  # a show known only by its identifier: found through the plugin (its id: search)
     if not lms_qobuz.PLAYER.match(player) or not isinstance(ctx.get("item"), str):
         return {"error": "no such show"}
-    items = archive_items(player, ctx["item"], term=ctx.get("term"), count=200)
+    items = archive_items(player, ctx["item"], term=archive_term(ctx), count=200)
     want = {"play": "Play Entire Show", "queue": "Add Entire Show to Queue", "fav": "★ Add to Favorites", "unfav": "★ Remove", "track": "Play Entire Show"}.get(what)
     entry = next((it for it in items if (it.get("name") or "").startswith(want or "\0")), None)
     if not entry:
         return {"error": "the plugin offers no such thing for this show"}
-    archive_items(player, entry["id"], term=ctx.get("term"), count=5)  # opening it is what does it
+    archive_items(player, entry["id"], term=archive_term(ctx), count=5)  # opening it is what does it
     if what == "track":
         time.sleep(1.5)
         rpc(player, "playlist", "index", str(int(req.get("index") or 0)))
@@ -8920,15 +9017,6 @@ def lma_do(ctx, what, player, index=0):
     urls = [f["url"] for f in files]
     if not urls:
         return {"error": "archive.org has no playable files for this show"}
-    if not backend_ma.ON:  # Lyrion: the files by their addresses, as the plugin's own entries would, each with its title
-        if what != "queue":
-            rpc(player, "playlist", "clear")
-        for f in files:
-            rpc(player, "playlist", "add", f["url"], f["title"])
-        if what != "queue":
-            rpc(player, "playlist", "index", str(index if what == "track" else 0))
-            rpc(player, "play")
-        return {"ok": True}
     backend_ma.play_uri(player, urls, "add" if what == "queue" else "play")
     if what == "track" and index:
         time.sleep(1)

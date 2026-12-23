@@ -1037,7 +1037,7 @@ function drawDiscover(el) {
   if (on("discover", "kexp") && (h.kexp || []).length) put("kexp", section(T("Live on KEXP"), T("Your artists in the studio"), shelf(h.kexp.map(kexpCard)), "", "kexp"));
   if (on("discover", "explored") && (A.explored || []).length) put("explored", section(T("Where you've been"), T("Recently explored"), shelf(A.explored.map(exploredCard))));
   if (on("discover", "beyond") && h.beyond.length) put("beyond", section(T("Not in your library yet"), T("Beyond your library"), shelf(h.beyond.filter(b => !isBanned(b.name)).map(beyondFace)), "", "beyond"));
-  if (on("discover", "archive") && A.archive.length) put("archive", section(T("From the Internet Archive"), T("Live in your library"), shelf(A.archive.map(x => archCard(x))), `<a class="more" href="#/archive">${T("Browse the Live Archive")}</a> <a class="more" href="#/albums" data-act="tagFilter" data-v="@archive">${T("All of them")}</a>`));
+  if (on("discover", "archive") && A.archive.length) put("archive", section(T("From the Internet Archive"), T("Live in your library"), shelf(A.archive.map(x => archCard(x)).concat(archBrowseCard())), `<a class="more" href="#/albums" data-act="tagFilter" data-v="@archive">${T("All of them")}</a>`));
   const loved = shuffled(A.albums.filter(a => albumRating(a) >= 5), seeded(h.date || ""));
   if (on("discover", "loved") && loved.length) put("loved", section(T("Rated the highest"), squatches() ? T("Five squatches") : T("Five stars"), shelf(loved.slice(0, 20).map(a => albumCard(a))), `<a class="more" href="#/albums" data-act="tagFilter" data-v="@top">${T("All of them")}</a>`));
   if (on("discover", "round") && (h.round || []).length) { // albums turning a round number this month, the oldest anniversaries first, each with its age
@@ -1742,7 +1742,7 @@ VIEWS.front = function (el) {
     if (D("round") && round.length) P.round = sec(T("Round numbers"), T("This month's anniversaries"), shelf(round.map(x => `<div class="rn"><span class="rn-age">${x[0]}</span>${albumCard(x[1])}</div>`)));
     if (D("because")) P.because = `<div id="fp-because"></div>`;
     if (D("heard")) P.heard = `<div id="fp-heard"></div>`;
-    if (D("archive") && on("features", "archive")) P.archive = sec(T("From the Internet Archive"), T("Live in your library"), (A.archive.length ? shelf(A.archive.map(x => archCard(x))) : "") + `<p><a class="more" href="#/archive">${T("Browse the Live Archive")}</a></p>`);
+    if (D("archive") && on("features", "archive")) P.archive = sec(T("From the Internet Archive"), T("Live in your library"), shelf(A.archive.map(x => archCard(x)).concat(archBrowseCard())));
     if (D("rediscover") && (h.rediscover || []).length) P.rediscover = sec(T("Not heard lately"), T("Rediscover"), `<div class="mosaic">${cards(h.rediscover.slice(0, 5)).map((a, i) => albumCard(a, i === 0 ? "big" : "")).join("")}</div>`);
     if (D("beyond") && (h.beyond || []).length) P.beyond = sec(T("Not in your library yet"), T("Beyond your library"), shelf(h.beyond.filter(b => !isBanned(b.name)).map(beyondFace)));
     if (D("connections") && (h.connections || []).length) P.connections = sec(T("Who played with whom"), T("Connections"), `<div class="links">${h.connections.slice(0, 6).map(linkCard).join("")}</div>`);
@@ -2247,6 +2247,8 @@ function vinylChip(a) {
   return rs ? `<a class="vinyl-chip" href="#/record/${rs[0][0]}" title="${esc(rs.map(r => [r[5], r[6], r[3] || ""].filter(Boolean).join(", ")).join("; "))}">${icon("disc")} ${A.physWord === "vinyl" ? T("Your vinyl") : T("Your copy")}: ${esc(rs.map(r => shortFormat(r) + (r[3] ? ", " + r[3] : "")).join("; "))}</a>` : "";
 }
 A.shows = {}; // every show a card has been drawn for, by its archive.org identifier: what its page starts from
+// the Archive shelf's last card: on to Live Archive, where you'd look for more (not a link in the header)
+const archBrowseCard = () => `<a class="card arch-browse" href="#/archive"><div class="art"><div class="arch-browse-art">${icon("radio")}<span>Live Archive</span></div></div><div class="t">${T("Browse the Live Archive")}</div><div class="s">${T("Shows by anyone")}</div></a>`;
 function archCard(x, cls) {
   const img = x.image ? `<img loading="lazy" decoding="async" src="${esc(R(x.image))}" alt="">` : `<div class="noart sq" title="${T("No cover found yet")}">${icon("squatch")}</div>`;
   if (x.id) { A.shows[x.id] = x; if (/^#\/?(discover)?$/.test(location.hash || "#/")) showWarm(x); } // offered on the front: its page fetched ahead
@@ -2274,26 +2276,33 @@ function showWarmNext() {
 /* Live Archive: the Live Music Archive's shows by anyone, shelf by shelf (on this day, close to home, this month, just
    added, most loved, by decade); each card is a show's page as any other (Chad, 2026-12-23: "no way to browse it") */
 const ARCH_SHELVES = [["today", () => T("On this day"), () => T("Played on {date}, any year", { date: new Date().toLocaleDateString(LOCALE, { month: "long", day: "numeric" }) })],
-  ["near", () => T("Close to home"), () => T("Artists like the ones you love, never on your shelves")],
-  ["month", () => T("Most played this month"), () => ""], ["new", () => T("Just added"), () => T("Recordings put up this week")],
-  ["loved", () => T("Most loved of all time"), () => ""]];
-const ARCH_DECADES = ["1960", "1970", "1980", "1990", "2000", "2010", "2020"];
+  ["home", () => T("Close to home"), () => T("Played near you")],
+  ["near", () => T("Kindred spirits"), () => T("Artists like the ones you love, never on your shelves")],
+  ["month", () => T("Most played this month"), () => ""], ["new", () => T("Just added"), () => ""],
+  ["later", () => T("Listen later"), () => ""], ["loved", () => T("Most loved of all time"), () => ""]];
 VIEWS.archive = function (el) {
-  const dec = store.get("sq-arch-decade", "1990");
-  el.innerHTML = `${pageBar(T("Live Archive"), [T("The Internet Archive"), T("live recordings by anyone")])}
+  el.innerHTML = `${pageBar(T("Live Archive"), [T("The Internet Archive"), T("from your collections")])}
     ${ARCH_SHELVES.map(([k, title, note]) => `<div class="arch-shelf" data-k="${k}">${section(note(), title(), `<div class="arch-body">${gathering("small", T("Asking the Archive"))}</div>`)}</div>`).join("")}
-    <div class="arch-shelf" data-k="decade" data-arg="${dec}">${section("", T("By decade"), `<div class="gpicks arch-decades">${ARCH_DECADES.map(d => `<button class="gpick ${d === dec ? "on" : ""}" data-act="archDecade" data-v="${d}">${d}s</button>`).join("")}</div><div class="arch-body">${gathering("small", T("Asking the Archive"))}</div>`)}</div>`;
-  el.querySelectorAll(".arch-shelf").forEach(archFill);
+    <div class="arch-shelf" data-k="years">${section("", T("By year"), `<div class="gpicks arch-years"></div><div class="arch-body">${gathering("small", T("Asking the Archive"))}</div>`)}</div>`;
+  el.querySelectorAll(".arch-shelf").forEach(box => box.dataset.k === "years" ? archYears(box) : archFill(box));
 };
 function archFill(box) {
   const k = box.dataset.k, arg = box.dataset.arg || "";
-  api(`/api/archive/browse?kind=${k}${arg ? "&arg=" + arg : ""}`).then(r => {
+  api(`/api/archive/browse?kind=${k}${arg ? "&arg=" + encodeURIComponent(arg) : ""}`).then(r => {
     const body = $(".arch-body", box); if (!body) return;
     const shows = r.shows || [];
-    if (!shows.length && k !== "decade") { box.remove(); return; } // nothing there today: the shelf isn't shown
-    body.innerHTML = shows.length ? shelf(shows.map(x => archCard(x))) : `<p class="dim">${r.error ? esc(r.error) : T("Nothing from then on the Archive.")}</p>`;
+    if (!shows.length && k !== "years") { box.remove(); return; } // nothing there (or an older plugin): the shelf isn't shown
+    body.innerHTML = shows.length ? shelf(shows.map(x => archCard(x))) : `<p class="dim">${r.error ? esc(r.error) : T("Nothing from then in your collections.")}</p>`;
     shows.slice(0, 6).forEach(showWarm);
   }).catch(() => { const body = $(".arch-body", box); if (body) body.innerHTML = `<p class="dim">${T("The Archive didn't answer. Try again in a bit.")}</p>`; });
+}
+function archYears(box) { // the years the collections have shows from, newest first; the one picked last time, else the newest
+  api("/api/archive/browse?kind=years").then(r => {
+    const ys = r.years || []; if (!ys.length) { box.remove(); return; }
+    const want = store.get("sq-arch-year", ""), pick = ys.find(y => y.year === want) || ys[0];
+    $(".arch-years", box).innerHTML = ys.map(y => `<button class="gpick ${y === pick ? "on" : ""}" data-act="archYear" data-v="${esc(y.item)}" data-y="${esc(y.year)}">${esc(y.year)}</button>`).join("");
+    box.dataset.arg = pick.item; archFill(box);
+  }).catch(() => box.remove());
 }
 VIEWS.show = function (el, id) {
   el.classList.add("v-album"); // an album's page in all but name: its bar, its layout
@@ -6774,7 +6783,7 @@ ACT.ttCompare = () => {
   };
   wire(document.querySelector("#sheet .cmp"));
 };
-ACT.archDecade = v => { store.set("sq-arch-decade", v); const box = document.querySelector('.arch-shelf[data-k="decade"]'); if (!box) return; box.dataset.arg = v; box.querySelectorAll(".arch-decades .gpick").forEach(b => b.classList.toggle("on", b.dataset.v === v)); $(".arch-body", box).innerHTML = gathering("small", T("Asking the Archive")); archFill(box); };
+ACT.archYear = (v, t) => { store.set("sq-arch-year", t.dataset.y); const box = t.closest(".arch-shelf"); box.dataset.arg = v; box.querySelectorAll(".arch-years .gpick").forEach(b => b.classList.toggle("on", b === t)); $(".arch-body", box).innerHTML = gathering("small", T("Asking the Archive")); archFill(box); };
 ACT.takesOpen = () => { openSheet(takesSheet(), "sqw-card"); api("/api/turntable/takes").then(q => { A.takes = q.sides || []; const c = document.querySelector("#sheet .takes"); if (c) c.outerHTML = takesSheet(); }).catch(() => {}); };
 ACT.takesKeep = v => {
   const [rec, side, keep] = v.split("|");
