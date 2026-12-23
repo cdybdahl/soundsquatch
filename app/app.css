@@ -1601,6 +1601,12 @@ html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
 .cmp-r.h { font: 700 10px var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
 .cmp-r .win { color: var(--accent); font-weight: 600; }
 .cmp-side h4 { margin-top: 8px; }
+.take-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.take-card { background: var(--bg3); border-radius: 12px; padding: 14px 16px; display: grid; gap: 8px; align-content: start; font: 14px/1.45 var(--sans); }
+.take-songs { font-size: 13px; } .take-songs .faint { color: var(--faint); }
+.take-fig { font-size: 13px; color: var(--dim); } .take-fig .bad { color: #f0a08a; }
+.take-card .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.tt-setup + .v-again, .tt-setup ~ .v-again { width: 100%; margin: 10px 0 4px; }
 /* Squatchwave */
 .sheet-card.sqw-card { width: min(980px, 94vw); max-height: 88vh; }
 .sqw-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 10px; font-size: 14px; }

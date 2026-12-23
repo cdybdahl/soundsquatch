@@ -2068,6 +2068,8 @@ VIEWS.vinyl = function (el) {
   const again = A.vAgain && (A.recapture || []).length > 0; // the records to capture again, alone (the line at the top)
   const rows = A.physical.filter(r => again ? recaptureOf(r) : digMatch("vinyl", r)).map(vinylRow).sort(SORTS[sort][1]);
   const nAgain = A.physical.filter(r => recaptureOf(r)).length;
+  if (!A.takes) { A.takes = []; api("/api/turntable/takes").then(q => { A.takes = q.sides || []; if (A.takes.length && el.isConnected && current && current.el === el) VIEWS.vinyl(el); }).catch(() => {}); }
+  const takesLine = takesNote();
   const againLine = nAgain ? `<button class="v-again${again ? " on" : ""}" data-act="vinylAgain">${icon("disc")} <span>${again ? T("Showing the records to capture again") : nAgain === 1 ? T("1 record to capture again") : T("{n} records to capture again", { n: nAgain })}</span><b>${again ? T("Show all") : T("Show")}</b></button>` : "";
   if (capture) rows.sort((x, y) => captureRank(x.vinyl) - captureRank(y.vinyl)); // stable: the chosen order within each
   if (!A.recapture) { A.recapture = []; api("/api/turntable/recapture").then(q => { A.recapture = q.records || []; if (A.recapture.length && el.isConnected && current && current.el === el) VIEWS.vinyl(el); }).catch(() => {}); }
@@ -2075,7 +2077,7 @@ VIEWS.vinyl = function (el) {
   const both = A.physical.filter(r => r[8]).length, picked = digCount("vinyl");
   A.vinylShown = rows.map(x => x.vinyl);
   el.innerHTML = `${pageBar(T("Let's get physical"), [T("The collection"), picked ? T("{n} of {all}", { n: rows.length.toLocaleString(LOCALE), all: nn(A.physical.length, "record") }) : `${nn(A.physical.length, "record")} &middot; ${both.toLocaleString(LOCALE)} ${T("also digital")}`])}
-    ${digBar("vinyl", sort, "vinylSort", [rows.length, "record"], A.cfg && A.cfg.features && A.cfg.features.turntable_capture || ttOn() ? `<button class="pill" data-act="signalOpen">${icon("disc")}<span>${T("Signal check")}</span></button>` : "")}${againLine}
+    ${takesLine}${digBar("vinyl", sort, "vinylSort", [rows.length, "record"], A.cfg && A.cfg.features && A.cfg.features.turntable_capture || ttOn() ? `<button class="pill" data-act="signalOpen">${icon("disc")}<span>${T("Signal check")}</span></button>` : "")}${againLine}
     ${ttOn() ? ttPanel() : ""}${rows.length ? `${ttOn() || again ? "" : vinylPull()}${(card => sort === "artist" && !capture && !again ? azShelves(rows, card) : `<div class="grid">${rows.map(card).join("")}</div>`)(x => capture ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-${captureRank(x.vinyl)}">${captureWords(x.vinyl)}</div><div class="t">`) : again && recaptureOf(x.vinyl) ? vinylCard(x.vinyl).replace('<div class="t">', `<div class="cap-w cap-0">${recaptureWords(recaptureOf(x.vinyl))}</div><div class="t">`) : vinylCard(x.vinyl))}` : `<p class="dim center">${T("None of the records are all of those.")}</p>`}`;
   setTimeout(ttAlertSheet, 400);
 };
@@ -2083,6 +2085,7 @@ A.vinylShown = [];
 /* the signal check: what each side recorded says of the chain (the cartridge and stylus, the tonearm, the amplifier, the
    interface), with anything worth looking into said plainly first */
 function signalCheck(el) {
+  if (!A.takes) { A.takes = []; api("/api/turntable/takes").then(q => { A.takes = q.sides || []; if (A.takes.length && $("#tt-signal")) signalCheck(document); }).catch(() => {}); }
   api("/api/turntable/signal").then(d => {
     const box = $("#tt-signal", el); if (!box) return;
     if (!(d.sides || []).length) { box.innerHTML = `<div class="kicker">${icon("disc")} ${T("The signal check")}</div><p class="dim">${T("No sides captured yet.")}</p>`; return; }
@@ -2093,7 +2096,7 @@ function signalCheck(el) {
     const when = t => new Date(t * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" });
     A.ttSetup = (d.setup || {}).text || ""; A.ttSetups = d.setups || []; A.ttSides = d.sides || [];
     box.innerHTML = `<div class="kicker">${icon("disc")} ${T("The signal check")}</div><h2>${T("How the turntable sounds")}</h2>
-      <div class="tt-setup" id="tt-setup">${ttSetupLine()}</div>${ttSetupsUsed().length > 1 ? `<button class="pill tt-compare" data-act="ttCompare">${icon("mixer")}<span>${T("Compare setups")}</span></button>` : ""}
+      <div class="tt-setup" id="tt-setup">${ttSetupLine()}</div>${takesNote()}${ttSetupsUsed().length > 1 ? `<button class="pill tt-compare" data-act="ttCompare">${icon("mixer")}<span>${T("Compare setups")}</span></button>` : ""}
       ${fresh.length ? fresh.map(a => `<div class="tt-alert"><button class="tt-alert-x" data-act="ttAlertDone" data-v="${esc(a.id)}" aria-label="${T("Dismiss")}">${icon("close")}</button><b>${esc(a.title)}</b><p>${esc(a.text)}</p><i>${when(a.at)}</i></div>`).join("") : `<p class="dim">${T("Nothing to look into: balance, hum, speed and levels are where they should be.")}</p>`}
       <div class="tt-tablewrap">${ttSideGroups(d.sides, v, when)}</div>
       <p class="plan-note">${T("Balance is left over right (+ means the right is quieter); surface is the noise between songs; hum is 60 Hz above that noise; speed is against the house's own copies of the songs. One odd side is the pressing; the same thing side after side is the chain.")}</p>`;
@@ -2112,6 +2115,17 @@ function ttSideGroups(sides, v, when) {
 const ttSetupsUsed = () => { const seen = []; (A.ttSides || []).slice().reverse().forEach(x => { if (x.setup && seen.indexOf(x.setup) < 0) seen.push(x.setup); }); return seen; };
 // a side with something wrong in it: a channel out, clipping, one channel well down, strong hum, the speed off
 const ttAmiss = x => !!x.dropout || x.clipped > 50 || Math.abs(x.balance || 0) > 3 || (x.hum || 0) > 18 || (x.speed && Math.abs(x.speed - 1) > 0.006);
+// repeat plays' takes waiting to be chosen: a line where it's seen (the Vinyl page, the signal check), opening the review
+const takesNote = () => { const n = new Set((A.takes || []).map(x => x.rec)).size; return n ? `<button class="v-again" data-act="takesOpen">${icon("disc")} <span>${n === 1 ? T("1 record has new takes to choose from") : T("{n} records have new takes to choose from", { n: n })}</span><b>${T("Review")}</b></button>` : ""; };
+function takesSheet() {
+  const sides = A.takes || [], when = d => d ? new Date(d + "T12:00").toLocaleDateString(LOCALE, { month: "short", day: "numeric" }) : "";
+  const fig = r => r ? [r.dropout ? `<span class="bad">${r.dropout.ch === "right" ? T("Right out") : T("Left out")}</span>` : r.balance != null ? `${T("Balance")} ${(r.balance > 0 ? "+" : "") + r.balance.toFixed(1)} dB` : "", r.noise != null ? `${T("Surface")} ${Math.round(r.noise)} dB` : "", r.clicks != null ? `${Math.round(r.clicks)}/min ${T("clicks")}` : "", r.clipped > 50 ? `<span class="bad">${T("clipping")}</span>` : ""].filter(Boolean).join(" &middot; ") : "";
+  const card = (x, p, lib) => `<div class="take-card"><div><b>${lib ? T("In the library") : T("New take")}</b> <span class="dim">&middot; ${esc(when(p.day))}${p.setup ? " &middot; " + esc(p.setup) : ""}</span></div>
+    <div class="dim take-songs">${p.songs.map(s => `${esc(s.pos)} ${esc(s.title)} <span class="faint">${mmss(s.secs)}</span>`).join("<br>")}</div>${!lib && p.signal ? `<div class="take-fig">${fig(p.signal)}</div>` : ""}
+    <div class="acts">${!lib && p.signal ? `<button class="btn ghost" data-act="wave" data-v="${p.signal.at}">${T("Squatchwave")}</button>` : ""}<button class="btn" data-act="takesKeep" data-v="${esc(x.rec + "|" + x.side + "|" + p.key)}">${T("Keep this one")}</button></div></div>`;
+  return `<div class="takes"><div class="kicker">${T("Repeat plays")}</div><h3>${T("Choose which take stays")}</h3><p class="dim">${T("The one you keep goes in the library; the others move to music-removed, never deleted.")}</p>
+    ${sides.length ? sides.map(x => `<div class="sqw-panel"><h4>${esc(x.album)} &middot; ${T("side {s}", { s: esc(x.side) })} <span class="dim">&middot; ${esc(x.artist)}</span></h4><div class="take-cards">${x.library.songs.length ? card(x, x.library, true) : ""}${x.plays.map(p => card(x, p, false)).join("")}</div></div>`).join("") : `<p class="dim">${T("Nothing to choose: every take has been seen to.")}</p>`}</div>`;
+}
 // the turntable setup: one line, changed when the cartridge or headshell is; every side captured after carries it
 const ttSetupLine = () => `<span class="dim">${T("Turntable setup")}</span> ${A.ttSetup ? `<b>${esc(A.ttSetup)}</b>` : `<span class="dim">&mdash;</span>`} <button class="linkish" data-act="ttSetup">${T("Change")}</button>`;
 /* Squatchwave: a captured side drawn, and set against the house's digital copy of one of its songs */
@@ -3130,6 +3144,7 @@ const FEATS = [["squatches", T("Rate in squatches"), T("a walking sasquatch for 
   ["write_files", T("Change music files"), T("genres, titles and covers written into the files; Remove from the library moves them to music-removed. Off, genres are Soundsquatch's own and the files are never touched")],
   ["turntable_capture", T("Keep the turntable's songs"), T("each song the record player plays written as a tagged FLAC into the music folder (From vinyl), so the library has it")],
   ["prefer_captured", T("Vinyl captures first"), T("an album you've captured from the turntable plays the capture; off, it plays the best-sounding copy")],
+  ["keep_repeats", T("Keep repeat plays"), T("Playing a record you've captured before keeps the new takes too, so you can compare them and choose which stays.")],
   ["capture_level", T("Even out quiet captures"), T("a captured side recorded quietly is raised to full level as it's filed (how much is worked out from each side; a stray click may clip); off, each capture is kept exactly as it was recorded")]];
 // Lyrion's folder for each plugin Soundsquatch uses: its own settings page opens from Settings' list (VIEWS.lyrion)
 const PLUGIN_DIR = { qobuz: "Qobuz", a1001: "1001Albums", bliss: "BlissMixer", kexp: "KEXP", tidal: "TIDAL", mai: "MusicArtistInfo", archive: "ArchiveLMA", radio: "LastMix",
@@ -6038,7 +6053,7 @@ function drawTtNp() {
         <div class="byline">${r.artist ? `<a class="by" href="${artistHref(r.artist)}" data-close="1">${esc(r.artist)}</a>` : ""}</div>
         ${r.title ? `<a class="alb" href="${r.href || "#/vinyl"}" data-close="1">${esc(r.title)}${r.year ? " &middot; " + r.year : ""}</a>` : ""}
         <div class="np-q tt-q">Vinyl${song && song.pos ? " &middot; " + T("side {side}, {pos}", { side: esc(song.side), pos: esc(song.pos) }) : ""}${r.plays ? ` &middot; played ${nn(r.plays, "time")}` : ""}</div>
-        <div class="np-extra"><button class="pill" data-act="ttRooms">${icon("speaker")} ${T("Hear it in a room")}</button><button class="pill" data-act="ttNew">${icon("disc")} ${T("New record")}</button>${ttSetupPill(t)}</div></div>
+        <div class="np-extra"><button class="pill" data-act="ttRooms">${icon("speaker")} ${T("Hear it in a room")}</button><button class="pill" data-act="ttNew">${icon("disc")} ${T("New record")}</button>${ttSetupPill(t)}${ttKeepPill(t)}</div></div>
         ${ttAsk(t)}
         <div class="np-next">${ttTracklist(t) || (t.songs.length ? `<div class="tt-heard"><div class="kicker">${T("Heard so far")}</div><ol>${t.songs.map(s => `<li><span>${esc(s[1] || "")}</span>${esc(s[0])}</li>`).join("")}</ol></div>` : "")}${ttSuggest(t)}</div></div>${npVizHtml()}</div>`;
   const img = $(".np-art img", np); if (img) tint(img, np);
@@ -6262,7 +6277,7 @@ function drawNp() {
         ${fixedVolume(A.room) ? (volRooms().length > 1 ? `<div class="np-vol">${volEachBtn()}</div>` : "") : `<div class="np-vol">${icon("vol")}<input class="vol" type="range" min="0" max="100" aria-label="${T("Volume")}">${volEachBtn()}</div>`}</div></div>
       <div class="np-right"><div class="np-info"><div class="kicker">${t.turntable ? `${icon("disc")} ${T("The turntable, in {room}", { room: `<span class="room-label">${esc(groupLabel())}</span>` })}` : T("Now playing in {room}", { room: `<span class="room-label">${esc(groupLabel())}</span>` })}</div><h1>${hearted(t.title, mk("track", trackKey(t), "heart"))}</h1>
         ${!t.turntable ? trStars(t.id, t.rating, true) : ""}<div class="byline">${artist ? hearted(t.artist || artist, mk("artist", norm(artist), "heart"), `<a class="by" href="${artistHref(artist)}" data-close="1">`, "</a>") : ""}</div>${t.album ? (albHref ? `<a class="alb" href="${albHref}" data-close="1">${esc(t.album)}${t.year && +t.year ? " &middot; " + t.year : ""}</a>` : `<div class="alb">${esc(t.album)}${t.year && +t.year ? " &middot; " + t.year : ""}</div>`) : ""}
-        <button class="np-q" data-act="signalPath" aria-label="${T("Playing through")}">${t.turntable ? "" : trackSource(t)}${quality(t)}</button>${t.turntable && A.tt ? ttAsk(A.tt) : ""}${t.turntable && A.tt ? `<div class="np-extra">${ttSetupPill(A.tt)}</div>` : ""}
+        <button class="np-q" data-act="signalPath" aria-label="${T("Playing through")}">${t.turntable ? "" : trackSource(t)}${quality(t)}</button>${t.turntable && A.tt ? ttAsk(A.tt) : ""}${t.turntable && A.tt ? `<div class="np-extra">${ttSetupPill(A.tt)}${ttKeepPill(A.tt)}</div>` : ""}
         <div class="np-extra">${banBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0 }).replace('class="ban-of"', 'class="pill ban-of"')}${addToBtn({ k: "np", artist: t.artist || artist || "", album: t.album || "", song: t.title || "", url: t.url || "", id: +t.id || 0, lib: libAlbum ? libAlbum[0] : 0, cover: /^https?:/.test(t.artwork_url || "") ? t.artwork_url : "" }).replace('class="add-to"', 'class="pill add-to" aria-label="Add to…"')}${has("radio") ? `<button class="pill radio-btn ${A.radio[A.room] ? "on" : ""}" data-act="radioSheet">${icon("radio")} <span class="radio-name">${esc(radioName(A.room))}</span></button>` : ""}<button class="pill np-room" data-act="rooms">${icon("speaker")} <span class="room-label">${esc(groupLabel())}</span></button><button class="pill ${+(A.st || {}).sleep ? "on" : ""}" data-act="sleepSheet" aria-label="${T("Sleep")}">${icon("moon")}${+(A.st || {}).sleep ? " " + T("{m} min", { m: Math.ceil(+(A.st || {}).will_sleep_in / 60 || +(A.st || {}).sleep / 60) }) : ""}</button>${qobuzLink(t.artwork_url) ? `<button class="pill" data-act="share" data-v="${esc(JSON.stringify({ title: (t.album || t.title) + " by " + (t.artist || ""), url: qobuzLink(t.artwork_url) }))}">${icon("share")} ${T("Share")}</button>` : ""}<span class="np-break"></span><button class="pill np-manage" data-act="qOpen">${icon("queue")} ${T("Manage queue")}</button></div></div>
       <div class="np-tabs"><button data-act="npTab" data-v="next">${T("Up next")}</button>${on("features", "lyrics") ? `<button data-act="npTab" data-v="lyrics">${T("Lyrics")}</button>` : ""}${on("features", "credits") ? `<button data-act="npTab" data-v="credits">${T("Credits")}</button>` : ""}<button data-act="npTab" data-v="about">${T("The artist")}</button><button class="np-save" data-act="saveQueue">${T("Save queue")}</button></div>
       <div class="np-next"></div></div>${npVizHtml()}</div>`;
@@ -6719,6 +6734,20 @@ ACT.ttCompare = () => {
   };
   wire(document.querySelector("#sheet .cmp"));
 };
+ACT.takesOpen = () => { openSheet(takesSheet(), "sqw-card"); api("/api/turntable/takes").then(q => { A.takes = q.sides || []; const c = document.querySelector("#sheet .takes"); if (c) c.outerHTML = takesSheet(); }).catch(() => {}); };
+ACT.takesKeep = v => {
+  const [rec, side, keep] = v.split("|");
+  api("/api/turntable/takes", { rec: +rec, side: side, keep: keep }).then(x => {
+    if (x.error) return toast(x.error);
+    toast(keep === "library" ? T("Kept the library's; the new take is set aside") : T("The new take is in the library; the old one is set aside"));
+    A.takes = (A.takes || []).filter(t => !(String(t.rec) === rec && t.side === side));
+    const c = document.querySelector("#sheet .takes"); if (c) c.outerHTML = takesSheet();
+    if (current && current.kind === "vinyl") VIEWS.vinyl(current.el);
+  }).catch(() => toast(T("The server didn't save it")));
+};
+// Now Playing's Keep this play: this play's takes kept for choosing, or not (until the next record)
+const ttKeepPill = t => t && t.record && t.record.id && A.cfg && A.cfg.features && A.cfg.features.turntable_capture ? `<button class="pill${t.keep ? " on" : ""}" data-act="ttKeep" data-v="${t.keep ? "" : "1"}">${icon(t.keep ? "check" : "close")} ${t.keep ? T("Keeping this play") : T("Not keeping this play")}</button>` : "";
+ACT.ttKeep = v => api("/api/turntable/keep", { on: !!v }).then(x => { if (x.error) return toast(x.error); if (A.tt) A.tt.keep = x.keep; if (!$("#np").hidden) drawNp(); }).catch(() => toast(T("The server didn't save it")));
 ACT.signalOpen = () => { openSheet(`<section class="tt-signal" id="tt-signal">${gathering()}</section>`, "sqw-card"); signalCheck(document); };
 ACT.wave = (v, t, e) => {
   if (e && e.target && e.target.closest("a")) return; // the record's own link

@@ -1505,5 +1505,22 @@
  "What's this side played with?": "Waarmee wordt deze kant gespeeld?",
  "{n} chosen": "{n} gekozen",
  "Remove these {n} sides?": "Deze {n} kanten verwijderen?",
- "They leave the signal check. The songs they captured and their recordings are kept.": "Ze verdwijnen uit de signaalcontrole. De opgenomen nummers en hun opnames blijven."
+ "They leave the signal check. The songs they captured and their recordings are kept.": "Ze verdwijnen uit de signaalcontrole. De opgenomen nummers en hun opnames blijven.",
+ "Keep repeat plays": "Herhaalde keren bewaren",
+ "Playing a record you've captured before keeps the new takes too, so you can compare them and choose which stays.": "Een plaat die je al opnam opnieuw spelen bewaart de nieuwe opnames ook, zodat je kunt vergelijken en kiezen welke blijft.",
+ "1 record has new takes to choose from": "1 plaat heeft nieuwe opnames om uit te kiezen",
+ "{n} records have new takes to choose from": "{n} platen hebben nieuwe opnames om uit te kiezen",
+ "Review": "Bekijken",
+ "clipping": "oversturing",
+ "New take": "Nieuwe opname",
+ "Keep this one": "Deze houden",
+ "Repeat plays": "Herhaalde keren",
+ "Choose which take stays": "Kies welke opname blijft",
+ "The one you keep goes in the library; the others move to music-removed, never deleted.": "Die je houdt gaat in de bibliotheek; de andere gaan naar music-removed, nooit gewist.",
+ "Nothing to choose: every take has been seen to.": "Niets te kiezen: elke opname is bekeken.",
+ "Kept the library's; the new take is set aside": "De bibliotheekversie blijft; de nieuwe opname is opzijgezet",
+ "The new take is in the library; the old one is set aside": "De nieuwe opname staat in de bibliotheek; de oude is opzijgezet",
+ "Keeping this play": "Deze keer wordt bewaard",
+ "Not keeping this play": "Deze keer wordt niet bewaard",
+ "Squatchwave": "Squatchwave"
 }

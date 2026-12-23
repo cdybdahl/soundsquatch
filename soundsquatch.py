@@ -199,6 +199,7 @@ DEFAULTS = {
                  "turntable_capture": False,  # each song the turntable plays kept as a file (in CAPTURE_DIR, outside the library)
                  "prefer_captured": True,  # an album with a take from the turntable shows and spins that take first
                  "capture_level": True,  # a quiet captured side raised to full level as it's filed (off: the recording as it came)
+                 "keep_repeats": True,  # a record captured before, played again: its new takes kept beside the library's, to choose between
                  "netradio": False},  # a Radio tab: Lyrion's internet radio and favourites (off: no tab)
     "discover": {k: k != "found" for k in DISCOVER_SECTIONS},  # the squatch's finds: badged in Recently added, their own shelf if asked for
     "autoplay": dict(autoplay.DEFAULTS),  # Soundsquatch's own radio (autoplay.py): how far beyond the shelves, its sources, its repeat rules
@@ -9841,6 +9842,95 @@ def recapture_list():
     return out
 
 
+def takes_dir():
+    """Where a repeat play's takes wait to be chosen: beside the removed files (outside the library: Lyrion doesn't
+    scan it), /share/music-takes for /share/music-removed."""
+    r = REMOVED_DIR.rstrip("/")
+    return os.path.join(os.path.dirname(r), os.path.basename(r).replace("-removed", "") + "-takes")
+
+
+def takes_review():
+    """The sides with takes to choose between: each record side, the library's take (its songs, when it was captured,
+    on what) and each held play's (with the signal check's figures for it)."""
+    held = [t for t in kv_get("tt_takes", []) or [] if os.path.exists(t["path"])]
+    sides = {}
+    for t in held:
+        sides.setdefault((t["rec"], t["side"]), []).append(t)
+    rows = {h.get("at"): h for h in kv_get("tt_signal", []) or []}
+    out = []
+    from mutagen.flac import FLAC
+    for (rec, side), takes in sides.items():
+        t0 = takes[0]
+        folder = os.path.join(capture_dir(), re.sub(r'[\\/:*?"<>|\t\r\n]+', "-", f"{t0['artist']} - {t0['album']}".strip()).strip(" .")[:120])
+        lib = []
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            m = re.match(r"^([A-Z]{1,2}\d*) ", name)
+            if name.endswith(".flac") and m and side_of(m.group(1)) == side:
+                try:
+                    f = FLAC(os.path.join(folder, name))
+                    lib.append({"pos": m.group(1), "title": (f.get("title") or [name])[0], "secs": round(f.info.length),
+                                "day": (re.search(r"\d{4}-\d\d-\d\d", " ".join(f.get("comment") or [])) or [time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(os.path.join(folder, name))))])[0], "setup": (f.get("turntable_setup") or [""])[0]})
+                except Exception:
+                    continue
+        plays = {}
+        for t in takes:
+            p = plays.setdefault(t.get("at") or t["day"], {"key": str(t.get("at") or t["day"]), "day": t["day"], "setup": t.get("setup", ""), "songs": [], "signal": rows.get(t.get("at"))})
+            p["songs"].append({"pos": t["pos"], "title": t["title"], "secs": round(flac_seconds(t["path"]))})
+        out.append({"rec": rec, "artist": t0["artist"], "album": t0["album"], "side": side,
+                    "library": {"key": "library", "day": max((x["day"] for x in lib), default=""), "setup": next((x["setup"] for x in lib if x["setup"]), ""), "songs": lib},
+                    "plays": sorted(plays.values(), key=lambda p: p["key"])})
+    return out
+
+
+def takes_choose(req):
+    """The take to keep for a record side: the library's (the held ones set aside), or a held play's (its songs into the
+    library in place of the library's, which are set aside, as are other held plays). Nothing is deleted."""
+    rec, side, keep = int(req.get("rec") or 0), str(req.get("side") or ""), str(req.get("keep") or "")
+    allt = kv_get("tt_takes", []) or []
+    mine = [t for t in allt if t["rec"] == rec and t["side"] == side]
+    if not mine or not keep:
+        return {"error": "nothing to choose"}
+    aside = os.path.join(REMOVED_DIR, "turntable other takes")
+    lib = os.path.join(capture_dir(), os.path.basename(os.path.dirname(mine[0]["path"])))
+    for d in (lib, os.path.dirname(mine[0]["path"]), REMOVED_DIR):  # all or nothing: never half a swap
+        probe = d if os.path.isdir(d) else os.path.dirname(d)
+        if os.path.isdir(probe) and not os.access(probe, os.W_OK):
+            return {"error": f"can't write to {probe}"}
+        for name in os.listdir(d) if os.path.isdir(d) and d == lib else []:
+            if name.endswith(".flac") and not os.access(os.path.join(d, name), os.R_OK):
+                return {"error": f"can't read {name}"}
+    moved = 0
+    for t in mine:
+        if not os.path.exists(t["path"]):
+            continue
+        if keep != "library" and str(t.get("at") or t["day"]) == keep:
+            folder = os.path.join(capture_dir(), os.path.basename(os.path.dirname(t["path"])))
+            os.makedirs(folder, exist_ok=True)
+            for name in os.listdir(folder):
+                if name.startswith(t["pos"] + " ") and name.endswith(".flac"):
+                    dest = os.path.join(aside, os.path.basename(folder))
+                    os.makedirs(dest, exist_ok=True)
+                    shutil.move(os.path.join(folder, name), os.path.join(dest, name.replace(".flac", time.strftime(" (until %Y-%m-%d).flac"))))
+            shutil.move(t["path"], os.path.join(folder, re.sub(r" \(take [^)]*\)\.flac$", ".flac", os.path.basename(t["path"]))))
+            moved += 1
+        else:
+            dest = os.path.join(aside, os.path.basename(os.path.dirname(t["path"])))
+            os.makedirs(dest, exist_ok=True)
+            shutil.move(t["path"], os.path.join(dest, os.path.basename(t["path"])))
+    kv_set("tt_takes", [t for t in allt if not (t["rec"] == rec and t["side"] == side)])
+    if moved:
+        folder = os.path.join(capture_dir(), os.path.basename(os.path.dirname(mine[0]["path"])))
+        try:
+            tag_replaygain(folder)
+        except Exception as e:
+            note_error(f"turntable ReplayGain: {type(e).__name__}: {e}"[:200])
+        try:
+            rpc("", "rescan")
+        except Exception:
+            pass
+    return {"ok": True, "into_library": moved}
+
+
 def set_aside(path):
     """A file moved out of the library into music-removed (never deleted), beside where it was: a capture replaced."""
     rel = os.path.relpath(path, capture_dir())
@@ -9988,16 +10078,22 @@ def tt_side(path, s0, s1, gaps):
             pos = (m or {}).get("pos") or ""
             folder = os.path.join(capture_dir(), safe(f"{artist} - {album}"))
             have = [f for f in os.listdir(folder) if f.endswith(".flac")] if os.path.isdir(folder) else []
-            if rec and pos:  # this record's song captured already: the house keeps one take, a whole one
+            hold = False
+            if rec and pos:  # this record's song captured already: the library keeps one take, a whole one
                 mine = [f for f in have if f.startswith(pos + " ")]
                 if mine and not partial_take(flac_seconds(os.path.join(folder, mine[0])), known, end - start) and not take_marked(os.path.join(folder, mine[0])):
-                    continue
-                for f in mine:  # only a part of it (a restart cut it short): this longer take in its place, the part kept aside
-                    set_aside(os.path.join(folder, f))
+                    if not (settings["features"].get("keep_repeats", True) and TT.get("keep_off") != rec[0]):
+                        continue  # a repeat play, not kept (Settings, or Now Playing's Don't keep this play)
+                    hold = True  # a repeat play: kept beside the library's, until the house chooses (takes_review)
+                else:
+                    for f in mine:  # only a part of it (a restart cut it short): this longer take in its place, the part kept aside
+                        set_aside(os.path.join(folder, f))
             elif rec and have:
                 continue
+            if hold:
+                folder = os.path.join(takes_dir(), safe(f"{artist} - {album}"))
             os.makedirs(folder, exist_ok=True)
-            dest = os.path.join(folder, safe(f"{pos + ' ' if pos else ''}{title}") + ".flac")
+            dest = os.path.join(folder, safe(f"{pos + ' ' if pos else ''}{title}") + (time.strftime(" (take %Y-%m-%d %H.%M)") if hold else "") + ".flac")
             k = 2
             while os.path.exists(dest):  # the side played again: the next take beside the first
                 dest = os.path.join(folder, safe(f"{pos + ' ' if pos else ''}{title} (take {k})") + ".flac")
@@ -10017,6 +10113,9 @@ def tt_side(path, s0, s1, gaps):
                     f.update(vinyl_numbers(pos, sides))
                 if rec:
                     f.update(record_tags(rec[0]))
+                setup_now = (kv_get("tt_setup", {}) or {}).get("text", "")
+                if setup_now:
+                    f["turntable_setup"] = setup_now  # the cartridge and the rest, in the file: it travels with the take
                 hit = dropout_in(dropout, start - s0, end - s0)
                 if hit:
                     f[TAKE_MARK] = hit
@@ -10024,6 +10123,11 @@ def tt_side(path, s0, s1, gaps):
             except Exception as e:
                 note_error(f"turntable tags: {e}")
             shutil.move(tmp, dest)  # whole, and only then where Lyrion looks
+            if hold:  # a take to choose: noted, and nothing more (not the library's folder, not rescanned)
+                kv_set("tt_takes", (kv_get("tt_takes", []) or []) + [{"rec": rec[0], "artist": artist, "album": album, "side": side_of(pos), "pos": pos,
+                                                                       "title": title, "path": dest, "at": (sig or {}).get("at"), "day": time.strftime("%Y-%m-%d"),
+                                                                       "setup": (kv_get("tt_setup", {}) or {}).get("text", "")}])
+                continue
             folders.add(folder)
             if rec:
                 record_cover(rec[0], folder)
@@ -10229,6 +10333,17 @@ def tt_signal(path, marks):
         a.update(at=int(time.time()), id=f"{a['key']}-{int(time.time())}")
         kv_set("tt_alerts", (alerts + [a])[-50:])
     return got
+
+
+def turntable_keep(req):
+    """Now Playing's Keep this play: off, the record playing's repeat takes aren't kept (until another record)."""
+    spin = TT.get("spin") or TT.get("done") or {}
+    rec = spin.get("record") if isinstance(spin, dict) else None
+    rid = rec[0] if rec else 0
+    if not rid:
+        return {"error": "no record playing"}
+    TT["keep_off"] = None if req.get("on") else rid
+    return {"ok": True, "keep": bool(req.get("on"))}
 
 
 def turntable_setup(req):
@@ -10543,6 +10658,7 @@ def turntable_state():
     # a record nothing has named yet is still playing: said so, with the question of what it is (it read "idle")
     return {"state": "playing" if un and TT["state"] == "idle" else TT["state"], "listener": bool(EAR and EAR.connected), "lid": TT["lid"], "level": round(EAR.level, 1) if EAR else None,
             "setup": (kv_get("tt_setup", {}) or {}).get("text", ""),  # the turntable setup now: Now Playing shows it, to change
+            "keep": settings["features"].get("keep_repeats", True) and not (rec and TT.get("keep_off") == rec[0]),  # this play's takes kept (Now Playing)
             "record": {"id": rec[0], "title": rec[1].strip(), "artist": rec[2], "year": tt_year(rec), "image": rec[4], "album_id": rec[8],
                        "href": f"#/album/{rec[8]}" if rec[8] else f"#/record/{rec[0]}", "plays": plays.get("n", 0), "last": plays.get("last", ""),
                        "new": bool(len(rec) > 9 and (rec[9] or {}).get("new")), "label": rec[6],
@@ -11191,6 +11307,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.turntable_stream(url.path.endswith(".mp3"))
             if url.path == "/api/turntable/signal":
                 return self.reply({"sides": (kv_get("tt_signal", []) or [])[-60:], "alerts": kv_get("tt_alerts", []) or [], "setup": kv_get("tt_setup", {}) or {}, "done": kv_get("tt_alerts_done", []) or [], "setups": tt_setup_names()})
+            if url.path == "/api/turntable/takes":
+                return self.reply({"sides": takes_review()})
             if url.path == "/api/turntable/wave":
                 return self.reply(squatchwave(int(qs.get("at") or 0)))
             if url.path == "/api/record":
@@ -11445,7 +11563,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             return self.pass_to_lms("POST", body)
         guarded = {"/api/ma/config/save", "/api/ma/config/action", "/api/settings", "/api/import", "/api/album-genres", "/api/track-title", "/api/track-titles", "/api/art", "/api/remove", "/api/restore", "/api/artist-photo",
-                   "/api/ban", "/api/lean", "/api/station-edit", "/api/trailcam", "/api/turntable/setup", "/api/turntable/side", "/api/artist-tags", "/api/artist-who", "/api/story-pick"}  # what changes the house for everyone: settings, files, never-play, stations
+                   "/api/ban", "/api/lean", "/api/station-edit", "/api/trailcam", "/api/turntable/setup", "/api/turntable/side", "/api/turntable/takes", "/api/turntable/keep", "/api/artist-tags", "/api/artist-who", "/api/story-pick"}  # what changes the house for everyone: settings, files, never-play, stations
         if self.path in guarded and not pin_ok(self.headers.get("X-Soundsquatch-PIN")):
             return self.reply({"error": "pin", "pin": True}, status=403)
         routes = {"/api/here-timing": lambda r: (print(f"here: heard {int(r.get('ms') or 0)} ms after {str(r.get('what') or '')[:30]!r} ({int(r.get('waits') or 0)} waits) from {(self.headers.get('User-Agent') or '')[:60]!r}", flush=True), {"ok": True})[1],
@@ -11455,7 +11573,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/rate-track": rate_track, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/track-titles": track_titles_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/queue-do": queue_do, "/api/queue-next": queue_next, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do, "/api/trailcam": trailcam_set, "/api/turntable/setup": turntable_setup, "/api/turntable/side": turntable_side_note,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/track-titles": track_titles_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/queue-do": queue_do, "/api/queue-next": queue_next, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do, "/api/trailcam": trailcam_set, "/api/turntable/setup": turntable_setup, "/api/turntable/side": turntable_side_note, "/api/turntable/takes": takes_choose, "/api/turntable/keep": turntable_keep,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:
