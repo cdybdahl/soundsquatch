@@ -1584,6 +1584,7 @@ html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
 .tt-row .tt-note { color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tt-row .faint { color: var(--faint); }
 .tt-compare { margin: 6px 0 10px; }
+.tt-setup-pill { text-transform: none; letter-spacing: 0; font-weight: 600; } .tt-setup-pill span { max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tt-setups { display: grid; gap: 6px; width: 100%; max-width: 620px; }
 .tt-setup-r { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); }
 .tt-setup-r > span { flex: 1; min-width: 200px; }
