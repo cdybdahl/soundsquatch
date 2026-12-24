@@ -1171,6 +1171,8 @@ html.mag .mast-line span { letter-spacing: .24em; }
 .fp-also .fp-story { position: relative; }
 .fp-hide { position: absolute; top: 8px; right: 8px; z-index: 2; width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(13, 12, 11, .62); color: rgba(236, 228, 214, .8); cursor: pointer; } /* a story off the front page */
 .fp-hide svg, .fp-hide .ic { width: 16px; height: 16px; }
+.fp-also .fp-story.fp-spare { display: none; } /* the one that evens the column: only where it runs two across */
+@media (min-width: 561px) and (max-width: 900px) { .fp-also .fp-story.fp-spare { display: block; } }
 .fp-hide:hover { background: rgba(13, 12, 11, .85); color: #ece4d6; }
 .fp-also .fp-story figure img { aspect-ratio: 16 / 9; }
 .fp-also .fp-story h2 { font-size: 26px; }

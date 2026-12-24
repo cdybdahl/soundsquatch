@@ -1696,7 +1696,7 @@ VIEWS.front = function (el) {
       const text = x.text ? standfirst(x.text, big ? 300 : 150) : x.kind === "night" && x.others ? T("One of {n} shows in your Archive collections recorded on this date.", { n: x.others + 1 })
         : x.rec ? shelfText(x) : "";
       const hide = big ? "" : `<button class="fp-hide" data-act="frontHide" data-v="${esc(storyKey(x))}" aria-label="${T("Take it off the front page")}">${icon("close")}</button>`;
-      return `<article class="fp-story ${big ? "lead" : ""}">${hide}<a href="${k[4]}">${k[5] ? `<figure${x.album_id || x.rec ? ` class="sq"` : ""}><img src="${esc(R(k[5]))}" alt=""></figure>` : ""}</a>
+      return `<article class="fp-story ${big ? "lead" : ""}${x.spare && !big ? " fp-spare" : ""}">${hide}<a href="${k[4]}">${k[5] ? `<figure${x.album_id || x.rec ? ` class="sq"` : ""}><img src="${esc(R(k[5]))}" alt=""></figure>` : ""}</a>
         <div class="mag-dept">${k[0]}</div><div class="fp-when">${esc(k[1])}</div><h2><a href="${k[4]}">${esc(k[2])}</a></h2><div class="fp-by">${esc(k[3])}</div>${big ? `<div class="fp-lead-acts">${spinOf(x)}${leadOthers()}</div>` : ""}${text ? `<p>${esc(text)}</p>` : ""}${big ? leadShelf(x, text) : spinOf(x)}</article>`;
     };
     // under the lead story, the artist's albums in your library (the band's, for a member): the story goes on from the
@@ -1718,9 +1718,12 @@ VIEWS.front = function (el) {
     // it's made up to three from what every house has, its shelves: an anniversary, the newest arrival, the decade and
     // the genre of the day, then a record at random (the same all day)
     const used = new Set([lead && lead.album_id].concat(rest.map(x => x.album_id)).filter(Boolean));
-    // an even number in the column (with no lead story, the first of them leads): two across, an odd one left a hole
-    // beside the last (Chad, 2026-12-24); the ones set aside with their ✕ stay out
-    let want = Math.max(lead ? 4 : 5, rest.length + ((rest.length + (lead ? 0 : 1)) % 2));
+    // three beside the lead (with no lead story, the first of them leads), and one more when that leaves an odd number:
+    // the spare is shown only where the column runs two across (an iPad upright), where an odd one left a hole beside
+    // the last (Chad, 2026-12-24); beside the lead, or as a phone's list, any number sits well. The ones set aside
+    // with their ✕ stay out
+    const natural = Math.max(lead ? 3 : 4, rest.length), even = natural + ((natural + (lead ? 0 : 1)) % 2);
+    let want = even;
     const add = (a, dept, when) => { if (rest.length < want && a && a[4] && !used.has(a[0]) && !hid.has("a:" + a[0])) { used.add(a[0]); rest.push({ kind: "shelfpick", dept: dept, when: when, album_id: a[0], title: a[1], artist: a[2], year: a[3], art: a[4] }); } };
     if (rest.length < want) {
       const day = seeded("column" + (h.date || ""));
@@ -1730,6 +1733,7 @@ VIEWS.front = function (el) {
       if (h.genre) shuffled(A.albums.filter(a => (a[8] || []).indexOf(h.genre) >= 0), day).forEach(a => add(a, T("Genre of the day"), h.genre));
       shuffled(A.albums, day).forEach(a => add(a, T("Picked at random"), T("From your library")));
     }
+    if (rest.length > natural) rest[rest.length - 1].spare = true; // (the lead not yet taken from them: natural counts it)
     if (!lead) lead = rest.shift();
     const mini = (a, sub) => `<a class="fp-mini" href="${albumHref(a[0])}"><img loading="lazy" src="${cover(a[4], 150)}" alt=""><span><b>${esc(a[1])}</b><em>${esc(sub || a[2])}</em></span></a>`;
     const round = [].concat.apply([], (h.round || []).map(g => cards(g.albums).map(a => [g.age, a]))).slice(0, 6);
