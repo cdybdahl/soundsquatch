@@ -3510,6 +3510,7 @@ def next_on_shelves():
     return min(todo)[2] if todo else None
 
 
+SOON_RETRY = 600  # a partial profile of the artist playing or up next is asked again after ten minutes, not a day
 BEYOND_AHEAD, BEYOND_HOURLY = 8, 30  # songs ahead looked at for artists from beyond the shelves; at most this many new ones an hour
 
 
@@ -3552,7 +3553,7 @@ def watcher():
                             if d is None or (not comp and time.time() - f > RETRY) or time.time() - f > STALE:
                                 want(a, front=True)
                             continue
-                        if soon and float(t.get("duration") or 0) and key(a) not in building and (d is None or (not comp and time.time() - f > RETRY)):
+                        if soon and float(t.get("duration") or 0) and key(a) not in building and (d is None or (not comp and time.time() - f > SOON_RETRY)):
                             # from beyond, playing now or next (a Squatchmix find): at the front, outside the hourly
                             # count, and a partial one asked again, so its page and Now Playing's About are whole when
                             # looked at (Chad, 2026-12-24: Tom Misch, playing, took a while; he waited at the back)
