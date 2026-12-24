@@ -6061,7 +6061,7 @@ function npVizDisc(D, img) {
 }
 function npVizFrame(c, ts, dt) {
   const box = c.parentNode, W = box.clientWidth, H = box.clientHeight;
-  if (W < 200 || H < 160) { c.style.visibility = "hidden"; return; }
+  if (W < 200 || H < 260) { c.style.visibility = "hidden"; return; } // only what the songs leave, and too little for a record: none
   c.style.visibility = "";
   if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
   const g = c.getContext("2d"), d = npVizData(), np = $("#np"), cs = getComputedStyle(np);

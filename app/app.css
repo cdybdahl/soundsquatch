@@ -1480,11 +1480,11 @@ html.wall .np-info .by { font-size: 30px; }
 html.wall .np-info .alb { font-size: 20px; }
 html.wall .np-next.lyr p { font-size: 32px; }
 html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
-/* the wall's Now Playing visual (npVizFrame): its own row at the foot, the songs above it only as tall as they need, the
-   visual taking the rest (never less than 300px: a long list scrolls instead) */
+/* the wall's Now Playing visual (npVizFrame): its own row at the foot, taking only what the songs above it leave; a long
+   queue gets the whole screen and the record isn't drawn (Chad, 2026-12-24: the queue first) */
 .np-viz { display: none; }
 @media (min-width: 641px) and (max-aspect-ratio: 1/1) {
-  html.wall.npviz .np-main { grid-template-rows: auto auto auto auto minmax(0, auto) minmax(300px, 1fr);
+  html.wall.npviz .np-main { grid-template-rows: auto auto auto auto minmax(0, auto) minmax(0, 1fr);
     grid-template-areas: "art info" "tr tr" "tabs tabs" "ask ask" "next next" "viz viz"; }
   html.wall.npviz .np-viz { display: block; grid-area: viz; position: relative; min-height: 0; margin-top: 18px; }
   html.wall.npviz .np-viz canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
