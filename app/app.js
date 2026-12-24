@@ -6071,20 +6071,20 @@ function npVizFrame(c, ts, dt) {
   if (d.art && (!A.vizImg || A.vizImg.dataset.src !== d.art)) { const im = new Image(); im.dataset.src = d.art; im.src = R(d.art); A.vizImg = im; }
   const img = d.art ? A.vizImg : null;
   // the timeline along the foot
-  const TH = d.items.length ? 64 : 0, D = Math.floor(Math.min(H - TH - 16, W * .62)), R = D / 2, cx = W / 2 - D * .14, cy = R + 4;
+  const TH = d.items.length ? 64 : 0, D = Math.floor(Math.min(H - TH - 16, W * .62)), rad = D / 2, cx = W / 2 - D * .14, cy = rad + 4;
   // progress: through the side (or the song), 0 to 1
   const total = d.items.reduce((n, x) => n + x.dur, 0) || 1, before = d.items.slice(0, Math.max(0, d.cur)).reduce((n, x) => n + x.dur, 0);
   const curDur = d.cur >= 0 && d.items[d.cur] ? d.items[d.cur].dur : 0, el = Math.min(d.el, curDur || d.el);
   const prog = ttLeads() ? (d.cur >= 0 ? (before + el) / total : 0) : (curDur ? el / curDur : 0);
   // the disc, turning while it plays
   if (d.playing && !document.documentElement.classList.contains("still")) A.vizAng = ((A.vizAng || 0) + (dt / 1000) * (100 / 3 / 60) * Math.PI * 2) % (Math.PI * 2);
-  g.save(); g.translate(cx, cy); g.rotate(A.vizAng || 0); g.drawImage(npVizDisc(D, img), -R, -R); g.restore();
+  g.save(); g.translate(cx, cy); g.rotate(A.vizAng || 0); g.drawImage(npVizDisc(D, img), -rad, -rad); g.restore();
   // a still sheen across it, as a lamp on vinyl
   if (g.createConicGradient) { const sh = g.createConicGradient(-.6, cx, cy); sh.addColorStop(0, "rgba(255,255,255,0)"); sh.addColorStop(.06, "rgba(255,255,255,.07)"); sh.addColorStop(.12, "rgba(255,255,255,0)"); sh.addColorStop(.5, "rgba(255,255,255,0)"); sh.addColorStop(.56, "rgba(255,255,255,.05)"); sh.addColorStop(.62, "rgba(255,255,255,0)"); sh.addColorStop(1, "rgba(255,255,255,0)");
-    g.save(); g.beginPath(); g.arc(cx, cy, R, 0, 7); g.arc(cx, cy, R * .35, 0, 7, true); g.fillStyle = sh; g.fill(); g.restore(); }
+    g.save(); g.beginPath(); g.arc(cx, cy, rad, 0, 7); g.arc(cx, cy, rad * .35, 0, 7, true); g.fillStyle = sh; g.fill(); g.restore(); }
   // the tonearm: from its pivot off the disc's upper right, its stylus at the groove for where the side has got to
   const px = cx + D * .62, py = cy - D * .38, dx = cx - px, dy = cy - py, dd = Math.hypot(dx, dy), La = dd * .93;
-  const rr = d.playing || prog > 0 ? R * (.95 - .55 * Math.min(1, Math.max(0, prog))) : R * 1.1; // parked off the record
+  const rr = d.playing || prog > 0 ? rad * (.95 - .55 * Math.min(1, Math.max(0, prog))) : rad * 1.1; // parked off the record
   const a = (La * La - rr * rr + dd * dd) / (2 * dd), h = Math.sqrt(Math.max(0, La * La - a * a));
   const sx = px + a * dx / dd + h * dy / dd, sy = py + a * dy / dd - h * dx / dd, ang = Math.atan2(sy - py, sx - px);
   g.lineCap = "round";
