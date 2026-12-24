@@ -867,7 +867,6 @@ function letterSpy() {
 // a finger on the rail: the letter under it, and on along it as it slides (as a phone's own lists do)
 function letterTouch(e) {
   const rail = e.target && e.target.closest && e.target.closest(".letters"); if (!rail || !e.touches || !e.touches[0]) return;
-  e.preventDefault(); // the page holds still while the finger picks
   const r = rail.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, Math.max(r.top + 1, Math.min(r.bottom - 1, e.touches[0].clientY)));
   const b = at && at.closest && at.closest(".letters button");
   if (b && b.dataset.v !== A.letterAt) { A.letterAt = b.dataset.v; ACT.letter(b.dataset.v); letterSpy(); }
@@ -2600,7 +2599,51 @@ function azShelves(list, card) {
   const groups = [];
   list.forEach(a => { const L = azLetter(a[2]); if (!groups.length || groups[groups.length - 1].L !== L) groups.push({ L, items: [] }); groups[groups.length - 1].items.push(a); });
   const jump = groups.length > 1 ? `<div class="letters">${groups.map(g => `<button data-act="letter" data-v="${g.L}">${g.L}</button>`).join("")}</div>` : "";
-  return jump + groups.map(g => `<h2 class="az-h" data-l="${g.L}"><button data-act="azPick" aria-label="${T("Jump to a letter")}">${g.L}</button></h2><div class="grid">${g.items.map(card).join("")}</div>`).join("");
+  let built = 0; // the first screens' letters built at once, the rest as they come near (lazyGrid)
+  return jump + groups.map(g => { const eager = built < LAZY_FIRST || g.items.length <= 6; if (eager) built += g.items.length;
+    return `<h2 class="az-h" data-l="${g.L}"><button data-act="azPick" aria-label="${T("Jump to a letter")}">${g.L}</button></h2>${lazyGrid(g.items, card, eager)}`; }).join("");
+}
+/* A big grid of cards built only as it comes near the screen: Albums drew all 1,652 cards (each with its buttons and
+   icons) at once, six seconds of the wall Pi's time and a stutter through every scroll (2026-12-24). A letter's shelf
+   waits empty at about its height until it's within a couple of screens; a long unlettered grid grows as its end comes
+   near. Every heading is there from the start, so the letter rail and its jumps work as before. */
+const LAZY = new Map(), LAZY_FIRST = 60, LAZY_STEP = 48;
+let lazyN = 0, lazyIO = null, lazyQueued = false;
+function lazyRowsHeight(n) {
+  // a card already built, measured: its grid's columns and a row's height with the gap; a guess only before there's one
+  const c = document.querySelector(".view:not([hidden]) .grid .card"), g = c && c.parentNode;
+  if (c && c.offsetHeight) { const cols = getComputedStyle(g).gridTemplateColumns.split(" ").length || 1; return Math.round(Math.ceil(n / cols) * (c.offsetHeight + (parseFloat(getComputedStyle(g).rowGap) || 26))); }
+  const w = (main() && main().clientWidth) || 1000, inner = w - 2 * Math.min(48, Math.max(20, innerWidth * .034));
+  const cols = Math.max(1, Math.floor((inner + 20) / (168 + 20))), colW = (inner - (cols - 1) * 20) / cols;
+  return Math.round(Math.ceil(n / cols) * (colW + 56 + 26)); // the square cover, its two lines, the gap
+}
+// a grid with its first `first` cards; the rest held by a placeholder as tall as they'll be, which builds them a step at a
+// time (LAZY_STEP) as it comes near, so neither a letter's shelf nor a long grid is built all at once
+function lazyCards(items, card, first) {
+  if (items.length <= first + 6) return `<div class="grid">${items.map(card).join("")}</div>`;
+  const id = "lz" + (++lazyN); LAZY.set(id, { items, card, at: first });
+  lazySoon();
+  return `<div class="grid" data-lz-grid="${id}">${items.slice(0, first).map(card).join("")}</div><div class="lz-more" data-lz="${id}" style="height:${lazyRowsHeight(items.length - first)}px"></div>`;
+}
+const lazyGrid = (items, card, eager) => lazyCards(items, card, eager ? items.length : 0);
+const lazyFlat = (items, card) => lazyCards(items, card, LAZY_FIRST);
+function lazyFill(t) {
+  const x = LAZY.get(t.dataset.lz); if (!x) { if (lazyIO) lazyIO.unobserve(t); return; }
+  const g = document.querySelector(`[data-lz-grid="${t.dataset.lz}"]`), next = x.items.slice(x.at, x.at + LAZY_STEP);
+  if (g) g.insertAdjacentHTML("beforeend", next.map(x.card).join(""));
+  x.at += next.length;
+  if (x.at < x.items.length && g) { t.style.height = lazyRowsHeight(x.items.length - x.at) + "px"; if (lazyIO) { lazyIO.unobserve(t); lazyIO.observe(t); } return; } // still near: the next step
+  LAZY.delete(t.dataset.lz); if (lazyIO) lazyIO.unobserve(t); t.remove();
+}
+function lazySoon() {
+  if (lazyQueued) return; lazyQueued = true;
+  setTimeout(() => {
+    lazyQueued = false;
+    const ts = document.querySelectorAll(".lz-more[data-lz]");
+    if (!window.IntersectionObserver) { ts.forEach(lazyFill); return; }
+    if (!lazyIO) lazyIO = new IntersectionObserver(es => es.forEach(e => { if (!e.target.isConnected) return lazyIO.unobserve(e.target); if (e.isIntersecting) lazyFill(e.target); }), { root: main(), rootMargin: "1600px 0px" });
+    ts.forEach(t => { if (!t.dataset.lzOn) { t.dataset.lzOn = "1"; lazyIO.observe(t); } });
+  }, 0);
 }
 function byName(a, b) { a = norm(a).replace(/^the /, ""); b = norm(b).replace(/^the /, ""); return a < b ? -1 : a > b ? 1 : 0; }
 /* a library view (Lyrion's Library Views, or the Virtual Library Creator's): chosen per room in Lyrion; when the room on
@@ -2632,7 +2675,7 @@ VIEWS.albums = function (el) {
     + (A.view ? " &middot; " + viewChip() : "");
   el.innerHTML = `${pageBar(T("Albums"), [T("The library"), countText], `<a class="chip-link" href="#/removed">${T("Recently removed")}</a><a class="chip-link" href="#/fixes">${T("Needs fixing")}</a><span class="gone-link">${goneLink()}</span>`)}
     ${digBar("albums", sort, "sortAlbums", [list.length, "album"])}
-    ${!list.length ? `<p class="dim center">${T("None of the records are all of those.")}</p>` : sort === "artist" ? azShelves(list, a => albumCard(a)) : `<div class="grid">${list.map(a => albumCard(a)).join("")}</div>`}`;
+    ${!list.length ? `<p class="dim center">${T("None of the records are all of those.")}</p>` : sort === "artist" ? azShelves(list, a => albumCard(a)) : lazyFlat(list, a => albumCard(a))}`;
 };
 /* ───────────────────────── Focus: the Albums page's filters, combined ─────────────────────────
    Any of the chosen within a facet, all the facets together: post-rock and slowcore, from the nineties, hi-res, not
@@ -4296,7 +4339,7 @@ const ACT = {
 
   letter: v => {
     const h = current && current.el.querySelector(`.az-h[data-l="${v}"]`);
-    if (h) { h.scrollIntoView({ block: "start" }); return; } // clear of the page's bar (its scroll-margin, app.css)
+    if (h) { const g = h.nextElementSibling, more = g && g.nextElementSibling; if (more && more.classList.contains("lz-more") && g.children.length === 0) lazyFill(more); h.scrollIntoView({ block: "start" }); return; } // its shelf built first; clear of the page's bar (its scroll-margin, app.css)
     const t = document.getElementById("L-" + v); if (t) main().scrollTop = t.offsetTop - 20;
   },
   azPick: () => { // on a phone, where the letters don't stand beside the page: the letters to choose from
@@ -7101,7 +7144,9 @@ function begin(house) {
   }).catch(() => {}).then(() => { A.roomIs(); poll(); ttPoll(); });
   $("#main").addEventListener("scroll", watchHead, { passive: true });
   $("#main").addEventListener("scroll", letterSpy, { passive: true });
-  ["touchstart", "touchmove"].forEach(ev => document.addEventListener(ev, letterTouch, { passive: false }));
+  // passive: the rail keeps the page still under a finger by its own touch-action (app.css), so no touch anywhere waits on
+  // this script to scroll (a page-wide non-passive listener held every scroll for the main thread: the wall Pi stuttered)
+  ["touchstart", "touchmove"].forEach(ev => document.addEventListener(ev, letterTouch, { passive: true }));
   document.addEventListener("touchend", () => { A.letterAt = ""; }, { passive: true });
   loadAll(house);
 }

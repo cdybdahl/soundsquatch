@@ -227,6 +227,8 @@ h4.sub { margin: 1.4em 0 .5em; font: 600 12px var(--sans); letter-spacing: .18em
 .faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 30px 18px; padding: 0 var(--gut) 0 var(--gut); margin-right: 40px; }
 .faces .face { margin: 0 auto; }
 .letters { position: fixed; right: 6px; top: 120px; bottom: calc(var(--barh) + var(--safe-b) + 20px); display: flex; flex-direction: column; justify-content: space-between; z-index: 3; }
+.letters { touch-action: none; } /* a finger on the rail picks letters; the page holds still without the script stopping it */
+.lz-more { overflow-anchor: none; } /* cards not built yet: never what the page holds its place by */
 .letters button { font: 700 11px var(--sans); color: var(--faint); padding: 1px 10px; }
 .letters button.on { color: var(--accent); transform: scale(1.25); } /* the letter being looked at */
 .v-artists:not([hidden]) .letters { display: flex; }
