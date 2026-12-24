@@ -807,12 +807,6 @@ html.lite .eq i:nth-child(1) { height: 60%; } html.lite .eq i:nth-child(3) { hei
 html.lite .hero.skeleton, html.lite .trk.ph { animation: none; }
 html.lite .view.enter { animation: none; }
 html.lite .card .art, html.lite .album-art, html.lite .np-art, html.lite .sl-art, html.lite .face .ph { box-shadow: none; }
-/* the wall's Pi, traced (2026-12-24): half its GPU's time went to painting cards again as they scrolled back into view.
-   Built a few dozen at a time (lazyCards), they're all kept drawn (no content-visibility: skipping the ones off screen
-   meant painting them afresh and checking every card's place each frame), and covers lose the rounded clip each paint
-   had to cut */
-html.lite .grid .card, html.lite .faces > div { content-visibility: visible; contain-intrinsic-size: none; }
-html.lite .card .art { border-radius: 0; }
 html.lite .hero h1, html.lite .slide h1 { text-shadow: none; }
 
 /* History: what the span comes to, and Add to library on what came from beyond the shelves */
