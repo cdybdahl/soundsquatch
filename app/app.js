@@ -2679,8 +2679,29 @@ VIEWS.albums = function (el) {
     + (A.view ? " &middot; " + viewChip() : "");
   el.innerHTML = `${pageBar(T("Albums"), [T("The library"), countText], `<a class="chip-link" href="#/removed">${T("Recently removed")}</a><a class="chip-link" href="#/fixes">${T("Needs fixing")}</a><span class="gone-link">${goneLink()}</span>`)}
     ${digBar("albums", sort, "sortAlbums", [list.length, "album"])}
-    ${!list.length ? `<p class="dim center">${T("None of the records are all of those.")}</p>` : sort === "artist" ? azShelves(list, a => albumCard(a)) : lazyFlat(list, a => albumCard(a))}`;
+    ${!list.length ? `<p class="dim center">${T("None of the records are all of those.")}</p>` : document.documentElement.classList.contains("wall") ? wallPages(list, sort) : sort === "artist" ? azShelves(list, a => albumCard(a)) : lazyFlat(list, a => albumCard(a))}`;
+  if (document.documentElement.classList.contains("wall") && A.albPageTop) { A.albPageTop = false; main().scrollTop = 0; }
 };
+/* The wall's Albums: pages of WALL_PAGE records with Previous and Next, not one long scroll (Chad, 2026-12-24: the Pi
+   stuttered through 1,652 covers however they were built). In the shop's A to Z order each page keeps its letter
+   headings, and the letter rail turns to the page where that letter starts. A new filter or order starts at page one. */
+const WALL_PAGE = 50;
+function wallPages(list, sort) {
+  const sig = sort + "|" + list.length + "|" + (list[0] ? list[0][0] : "");
+  if (A.albPageSig !== sig) { A.albPageSig = sig; A.albPage = 0; }
+  const pages = Math.max(1, Math.ceil(list.length / WALL_PAGE)), p = Math.min(Math.max(0, A.albPage || 0), pages - 1);
+  const part = list.slice(p * WALL_PAGE, (p + 1) * WALL_PAGE);
+  const pager = pages < 2 ? "" : `<div class="wall-pager"><button class="btn ghost" data-act="albPage" data-v="${p - 1}" ${p ? "" : "disabled"}>${icon("back")} ${T("Previous")}</button>
+    <span>${T("Page {n} of {pages}", { n: p + 1, pages: pages })}</span><button class="btn ghost" data-act="albPage" data-v="${p + 1}" ${p < pages - 1 ? "" : "disabled"}>${T("Next")} <span class="flip">${icon("back")}</span></button></div>`;
+  let body;
+  if (sort === "artist") {
+    const letters = []; list.forEach(a => { const L = azLetter(a[2]); if (letters[letters.length - 1] !== L) letters.push(L); });
+    const groups = []; part.forEach(a => { const L = azLetter(a[2]); if (!groups.length || groups[groups.length - 1].L !== L) groups.push({ L, items: [] }); groups[groups.length - 1].items.push(a); });
+    const rail = letters.length > 1 ? `<div class="letters">${letters.map(L => `<button data-act="albLetter" data-v="${L}" class="${groups.some(g => g.L === L) ? "on" : ""}">${L}</button>`).join("")}</div>` : "";
+    body = rail + groups.map(g => `<h2 class="az-h" data-l="${g.L}">${g.L}</h2><div class="grid">${g.items.map(a => albumCard(a)).join("")}</div>`).join("");
+  } else body = `<div class="grid">${part.map(a => albumCard(a)).join("")}</div>`;
+  return pager + body + pager;
+}
 /* ───────────────────────── Focus: the Albums page's filters, combined ─────────────────────────
    Any of the chosen within a facet, all the facets together: post-rock and slowcore, from the nineties, hi-res, not
    heard in a year. Kept on this device; a focus can be named and kept among the filter chips, and played as a mix. */
@@ -4340,6 +4361,12 @@ const ACT = {
     if (current && current.kind === "discover") { drawDiscover(current.el); main().scrollTop = 0; } else location.hash = "#/";
   },
   sortAlbums: v => { store.set("sq-sort", v); VIEWS.albums(current.el); },
+  albPage: v => { A.albPage = +v; A.albPageTop = true; VIEWS.albums(current.el); }, // the wall's pages of Albums
+  albLetter: v => { // the wall's letter rail: the page where that letter starts, at its heading
+    const list = A.digShown || [], i = list.findIndex(a => azLetter(a[2]) === v); if (i < 0) return;
+    A.albPage = Math.floor(i / WALL_PAGE); VIEWS.albums(current.el);
+    const h = current.el.querySelector(`.az-h[data-l="${v}"]`); if (h) h.scrollIntoView({ block: "start" }); else main().scrollTop = 0;
+  },
 
   letter: v => {
     const h = current && current.el.querySelector(`.az-h[data-l="${v}"]`);

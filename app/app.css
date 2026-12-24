@@ -2513,3 +2513,8 @@ h3 .q-link { text-decoration: none; }
 .qb-better em { font-style: normal; font-weight: 500; opacity: .7; margin-left: 4px; }
 .qb-better:hover { background: rgba(255, 255, 255, .05); }
 .qb-w em.qb-meta { font-style: normal; font-family: var(--sans); font-size: 12.5px; margin-top: 2px; } /* an album header's third line: its songs and minutes, or (playing, folded) where it is */
+/* the wall's Albums, a page at a time (wallPages) */
+.wall-pager { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 18px var(--gut); }
+.wall-pager span { color: var(--dim); font: 600 15px var(--sans); letter-spacing: .04em; }
+.wall-pager .btn[disabled] { opacity: .35; pointer-events: none; }
+.wall-pager .flip { display: inline-flex; transform: scaleX(-1); }

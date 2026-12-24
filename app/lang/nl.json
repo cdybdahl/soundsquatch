@@ -1543,5 +1543,6 @@
  "A small satellite screen to control Soundsquatch.": "Een klein satellietscherm om Soundsquatch te bedienen.",
  "When {room} is quiet": "Als het stil is in {room}",
  "then": "dan",
- "Add a room": "Kamer toevoegen"
+ "Add a room": "Kamer toevoegen",
+ "Page {n} of {pages}": "Pagina {n} van {pages}"
 }
