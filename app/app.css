@@ -202,7 +202,7 @@ span.q.hi { color: var(--accent); }
 .trk .tt em { display: block; font: 13.5px var(--sans); color: var(--dim); font-style: normal; }
 .trk .d { font: 14px var(--sans); color: var(--faint); font-variant-numeric: tabular-nums; }
 .trk.ph { height: 49px; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .04) 50%, transparent 70%) 0 0 / 300% 100%; animation: shimmer 1.4s infinite linear; }
-.grid .card, .faces > div { content-visibility: auto; contain-intrinsic-size: 176px 250px; } /* covers off the screen aren't drawn (newer Safari) */
+.grid .card, .faces > div { content-visibility: auto; contain-intrinsic-size: auto 176px auto 250px; } /* covers off the screen aren't drawn (newer Safari) */
 .faces > div { padding-top: 6px; } /* which also clips what reaches past each one: room for a face's ring above it */
 .disc { padding: 22px 4px 8px; font: 600 11.5px var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--accent); }
 .disc-sub { margin-left: 12px; font: 500 16px var(--serif); letter-spacing: 0; text-transform: none; color: var(--ink); } /* a disc's own name, beside its number */
@@ -1488,15 +1488,6 @@ html.wall .np-info .by { font-size: 30px; }
 html.wall .np-info .alb { font-size: 20px; }
 html.wall .np-next.lyr p { font-size: 32px; }
 html.wall .np-next .nx b, html.wall .np-next { font-size: 18px; }
-/* the wall's Now Playing visual (npVizFrame): its own row at the foot, taking only what the songs above it leave; a long
-   queue gets the whole screen and the record isn't drawn (Chad, 2026-12-24: the queue first) */
-.np-viz { display: none; }
-@media (min-width: 641px) and (max-aspect-ratio: 1/1) {
-  html.wall.npviz .np-main { grid-template-rows: auto auto auto auto minmax(0, auto) minmax(0, 1fr);
-    grid-template-areas: "art info" "tr tr" "tabs tabs" "ask ask" "next next" "viz viz"; }
-  html.wall.npviz .np-viz { display: block; grid-area: viz; position: relative; min-height: 0; margin-top: 18px; }
-  html.wall.npviz .np-viz canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-}
 /* the phone: one page that scrolls as a whole, in reading order: the cover, the song, the buttons, then the tabs */
 @media (max-width: 640px) {
   .np-main { display: flex; flex-direction: column; gap: 0; align-items: stretch; } /* not the wide screen's centring: in a column that shrank every box to its content, and the queue ran 156px off an iPhone */
