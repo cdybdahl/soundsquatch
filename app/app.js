@@ -1727,8 +1727,11 @@ VIEWS.front = function (el) {
     const add = (a, dept, when) => { if (rest.length < want && a && a[4] && !used.has(a[0]) && !hid.has("a:" + a[0])) { used.add(a[0]); rest.push({ kind: "shelfpick", dept: dept, when: when, album_id: a[0], title: a[1], artist: a[2], year: a[3], art: a[4] }); } };
     if (rest.length < want) {
       const day = seeded("column" + (h.date || ""));
-      ((h.round || [])[0] ? cards(h.round[0].albums) : []).slice(0, 1).forEach(a => add(a, T("Round numbers"), `${cap(inWords(h.round[0].age))} years old this month`));
-      A.albums.filter(a => a[11]).sort(SORTS.added[1]).slice(0, 1).forEach(a => add(a, T("Just in"), T("New in your library")));
+      // one from each department, in turn; one set aside with its ✕ gives way to the next of its own department (another
+      // round number, the next newest), not to the department below (Chad: Hotel California made way for a decade)
+      const one = (pairs, dept) => { const n = rest.length; pairs.some(p => { add(p[0], dept, p[1]); return rest.length > n; }); }; // [album, its line]
+      one([].concat.apply([], (h.round || []).map(g => cards(g.albums).map(a => [a, `${cap(inWords(g.age))} years old this month`]))), T("Round numbers"));
+      one(A.albums.filter(a => a[11]).sort(SORTS.added[1]).slice(0, 20).map(a => [a, T("New in your library")]), T("Just in"));
       if (h.decade) shuffled(cards(h.decade_albums || []), day).forEach(a => add(a, T("A decade, drawn at random"), `The ${h.decade}s`));
       if (h.genre) shuffled(A.albums.filter(a => (a[8] || []).indexOf(h.genre) >= 0), day).forEach(a => add(a, T("Genre of the day"), h.genre));
       shuffled(A.albums, day).forEach(a => add(a, T("Picked at random"), T("From your library")));
