@@ -3536,7 +3536,8 @@ def watcher():
                     continue
                 st = rpc(p["playerid"], "status", "-", str(BEYOND_AHEAD + 1), "tags:adlu")
                 playing = st.get("mode") == "play"
-                for t in st.get("playlist_loop") or []:
+                for i, t in enumerate(st.get("playlist_loop") or []):
+                    soon = playing and i <= 1  # the song playing and the one up next: anyone's, at the front of the crawl
                     who = (split_artists(t.get("artist") or "") or [""])[0]
                     if playing and not album and float(t.get("duration") or 0) and t.get("album") and who and "://" in str(t.get("url") or "") and not str(t.get("url")).startswith("file:"):
                         k = (key(who), lms_qobuz.plain(re.sub(r"\s*[(\[].*$", "", t["album"])) or lms_qobuz.plain(t["album"]), lms_qobuz.album_id(""))
@@ -3550,6 +3551,18 @@ def watcher():
                         if mine:
                             if d is None or (not comp and time.time() - f > RETRY) or time.time() - f > STALE:
                                 want(a, front=True)
+                            continue
+                        if soon and float(t.get("duration") or 0) and key(a) not in building and (d is None or (not comp and time.time() - f > RETRY)):
+                            # from beyond, playing now or next (a Squatchmix find): at the front, outside the hourly
+                            # count, and a partial one asked again, so its page and Now Playing's About are whole when
+                            # looked at (Chad, 2026-12-24: Tom Misch, playing, took a while; he waited at the back)
+                            if key(a) in wanted_set:
+                                try:
+                                    wanted.remove(next(x for x in wanted if key(x) == key(a)))
+                                except (StopIteration, ValueError):
+                                    pass
+                                wanted_set.discard(key(a))
+                            want(a, front=True)
                             continue
                         if d is not None or not playing or not float(t.get("duration") or 0) or key(a) in wanted_set or key(a) in building:
                             continue
