@@ -2620,6 +2620,10 @@ function lazyRowsHeight(n) {
 // a grid with its first `first` cards; the rest held by a placeholder as tall as they'll be, which builds them a step at a
 // time (LAZY_STEP) as it comes near, so neither a letter's shelf nor a long grid is built all at once
 function lazyCards(items, card, first) {
+  // the wall (or a device set to Lighter drawing) only: an iPad or a phone draws them all at once without trouble, and a
+  // whole grid keeps the browser's own find in the page finding every album (Chad: the others were fine as they were)
+  const root = document.documentElement;
+  if (!root.classList.contains("wall") && !root.classList.contains("lite")) first = items.length;
   if (items.length <= first + 6) return `<div class="grid">${items.map(card).join("")}</div>`;
   const id = "lz" + (++lazyN); LAZY.set(id, { items, card, at: first });
   lazySoon();
