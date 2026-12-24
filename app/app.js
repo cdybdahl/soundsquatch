@@ -3499,13 +3499,17 @@ function drawTrailCams(el) {
   const box = $("#set-trailcams", el); if (!box) return;
   api("/api/trailcams").then(r => {
     const list = (r.cams || []).sort((a, b) => (a.name || a.cam).localeCompare(b.name || b.cam)); if (!box.isConnected) return;
-    const add = `<div class="set-row"><span><b>${T("Add a Trail Cam")}</b><em>${T("A small screen by a room's speaker. Works with one screen: the Guition ESP32-4848S040.")}</em></span><a class="btn" href="${TRAILCAM_SETUP}" target="_blank" rel="noopener">${T("Set up")}</a></div>`;
+    const add = `<div class="set-row"><span><b>${T("Add a Trail Cam")}</b><em>${T("A small satellite screen to control Soundsquatch.")}</em></span><a class="btn" href="${TRAILCAM_SETUP}" target="_blank" rel="noopener">${T("Set up")}</a></div>`;
     const rooms = (A.rooms || []).filter(p => !isGroup(p));
     const pick = (cam, k, val, none) => `<select data-cam="${esc(cam)}" data-k="${k}"><option value="">${none}</option>${rooms.map(p => `<option value="${esc(p.playerid)}" ${p.playerid === val ? "selected" : ""}>${esc(roomName(p.playerid))}</option>`).join("")}</select>`;
+    // each screen: its name and state on a line of its own, then two settings under it, each a label and its choice as the
+    // rest of Settings sets them: its room, and the rooms it shows in turn while that one is quiet (Chad: clumsy, 2026-12-24)
     box.innerHTML = section(T("For every device in the house"), "Trail Cams", add + list.map(c => {
-      const then = c.then || [];
-      return `<div class="set-row tc-row"><span><b>${esc(c.name || c.cam)}</b><em>${c.live ? T("Online") : T("Last seen {date}", { date: new Date((c.seen || 0) * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }) })}${c.pick ? " &middot; " + T("Showing {room} (picked on the screen)", { room: esc(roomName(c.pick)) }) : ""}${c.updating ? " &middot; " + T("Updating…") : ""}</em>${c.can_update && !c.updating ? `<button class="btn" data-act="camUpdate" data-v="${esc(c.cam)}">${T("Update")}</button>` : ""}</span>
-        <span class="tc-rooms">${pick(c.cam, "room", c.room, T("Choose a room"))}${c.room ? `<span class="dim">${T("When it's quiet, show")}</span>` + [0, 1, 2].map(i => i <= then.length ? pick(c.cam, "then" + i, then[i] || "", i ? T("None") : T("Any room playing")) : "").join("") : ""}</span></div>`;
+      const then = c.then || [], here = c.room ? roomName(c.room) : "";
+      const chain = [0, 1, 2].filter(i => i <= then.length).map(i => (i ? `<span class="tc-then">${T("then")}</span>` : "") + pick(c.cam, "then" + i, then[i] || "", i ? T("Add a room") : T("Any room playing"))).join("");
+      return `<div class="tc-cam"><div class="tc-head"><span><b>${esc(c.name || c.cam)}</b><em>${c.live ? T("Online") : T("Last seen {date}", { date: new Date((c.seen || 0) * 1000).toLocaleDateString(LOCALE, { month: "short", day: "numeric" }) })}${c.pick ? " &middot; " + T("Showing {room} (picked on the screen)", { room: esc(roomName(c.pick)) }) : ""}${c.updating ? " &middot; " + T("Updating…") : ""}</em></span>${c.can_update && !c.updating ? `<button class="btn" data-act="camUpdate" data-v="${esc(c.cam)}">${T("Update")}</button>` : ""}</div>
+        <div class="tc-line"><span>${T("Room")}</span><span class="tc-ctl">${pick(c.cam, "room", c.room, T("Choose a room"))}</span></div>
+        ${c.room ? `<div class="tc-line"><span>${T("When {room} is quiet", { room: esc(here) })}</span><span class="tc-ctl">${chain}</span></div>` : ""}</div>`;
     }).join(""));
     box.querySelectorAll("select[data-cam]").forEach(sel => sel.addEventListener("change", () => {
       const cam = sel.dataset.cam, get = k => (box.querySelector(`select[data-cam="${cam}"][data-k="${k}"]`) || {}).value || "";
