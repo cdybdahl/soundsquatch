@@ -1168,6 +1168,10 @@ html.mag .mast-line span { letter-spacing: .24em; }
 /* the front page, picture-led: the lead beside the other stories, then covers and faces under magazine heads */
 .fp-top { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 34px; }
 .fp-also { display: grid; gap: 26px; align-content: start; }
+.fp-also .fp-story { position: relative; }
+.fp-hide { position: absolute; top: 8px; right: 8px; z-index: 2; width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(13, 12, 11, .62); color: rgba(236, 228, 214, .8); cursor: pointer; } /* a story off the front page */
+.fp-hide svg, .fp-hide .ic { width: 16px; height: 16px; }
+.fp-hide:hover { background: rgba(13, 12, 11, .85); color: #ece4d6; }
 .fp-also .fp-story figure img { aspect-ratio: 16 / 9; }
 .fp-also .fp-story h2 { font-size: 26px; }
 .fp-also .fp-story p { display: none; }

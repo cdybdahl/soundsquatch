@@ -10885,6 +10885,30 @@ def tt_active_alert():
     return live[-1] if live else None
 
 
+FRONT_HIDE_DAYS = 45  # long enough for a month's story (Round numbers runs all month) to have moved on
+
+
+def front_hidden():
+    """The front page's stories set aside (their ✕): {key: when}, the ones still within FRONT_HIDE_DAYS."""
+    cut = time.time() - FRONT_HIDE_DAYS * 86400
+    return {k: t for k, t in (kv_get("front_hidden", {}) or {}).items() if t > cut}
+
+
+def front_hide(req):
+    """A front-page story set aside: not run again for FRONT_HIDE_DAYS, on any device (Chad: Hotel California sat in
+    the column for a whole month). Keyed by what it's about (an album, a record on the shelf, a person, a show), so
+    the same album doesn't come back under another department's heading."""
+    k = str(req.get("key") or "")[:200]
+    hidden = front_hidden()
+    if k:
+        if req.get("undo"):
+            hidden.pop(k, None)
+        else:
+            hidden[k] = time.time()
+        kv_set("front_hidden", hidden)
+    return {"ok": True, "hidden": list(hidden)}
+
+
 def turntable_dismiss(req):
     """An alert seen to ("Got it"): not raised on the Vinyl page again."""
     done = kv_get("tt_alerts_done", []) or []
@@ -11630,7 +11654,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/cover":
                 return self.reply(cover_stories())
             if url.path == "/api/home":
-                return self.reply(home_kept())
+                return self.reply(dict(home_kept(), front_hidden=list(front_hidden())))
             if url.path == "/api/marks":
                 return self.reply(marks())
             if url.path == "/api/lyrics":
@@ -11783,7 +11807,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ma/config/action": lambda r: ({"ok": True, "result": backend_ma.config_action(r.get("kind"), r.get("id"), r.get("action"), r.get("values"))}) if backend_ma.ON else {"error": "not Music Assistant"}, "/api/shelves-follow": lambda r: (follow_shelves(rescan=True), {"ok": True})[1], "/api/station": start_station, "/api/archive/do": archive_do,
                   "/api/archive/show": lambda r: archive_show(r.get("ctx") or {}, r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/import": import_, "/api/qobuz": qobuz, "/api/away-play": away_play, "/api/rate-album": rate_album, "/api/rate-track": rate_track, "/api/kexp-play": kexp_play, "/api/mark": mark, "/api/move": lambda r: move_room(r.get("from", ""), r.get("to", "")),
-                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/track-titles": track_titles_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/queue-do": queue_do, "/api/queue-next": queue_next, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do, "/api/trailcam": trailcam_set, "/api/turntable/setup": turntable_setup, "/api/turntable/side": turntable_side_note, "/api/turntable/takes": takes_choose, "/api/turntable/keep": turntable_keep,
+                  "/api/playlist-add": playlist_add, "/api/away-queue": away_queue, "/api/explored": explored, "/api/genre-beyond": genre_beyond, "/api/playlist-do": playlist_do, "/api/album-genres": album_genres_edit, "/api/track-title": track_title_edit, "/api/track-titles": track_titles_edit, "/api/album-edit": album_edit, "/api/regenre": regenre, "/api/name-overlay": name_overlay, "/api/story-pick": story_pick, "/api/year-overlay": year_overlay, "/api/art": album_art_edit, "/api/artist-photo": artist_photo_edit, "/api/artist-tags": artist_tags_edit, "/api/artist-who": artist_who_choose, "/api/artist-radio": artist_radio, "/api/autoplay/preview": autoplay_preview, "/api/misfiled-ok": misfiled_ok, "/api/room-radio": room_radio, "/api/queue-do": queue_do, "/api/queue-next": queue_next, "/api/lean": lean, "/api/play-albums": play_albums, "/api/turntable/play": turntable_play, "/api/turntable/name": turntable_name, "/api/turntable/pressing": turntable_pressing, "/api/turntable/new": turntable_new, "/api/turntable/dismiss": turntable_dismiss, "/api/front-hide": front_hide, "/api/afterwork": afterwork, "/api/afterwork/verdict": afterwork_verdict, "/api/focuses": focuses, "/api/screen": screen_do, "/api/trailcam": trailcam_set, "/api/turntable/setup": turntable_setup, "/api/turntable/side": turntable_side_note, "/api/turntable/takes": takes_choose, "/api/turntable/keep": turntable_keep,
                   "/api/restore": lambda r: restore(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER),
                   "/api/remove": lambda r: remove_album(int(r.get("id") or 0), r.get("player") if lms_qobuz.PLAYER.match(r.get("player") or "") else PLAYER)}
         if self.path in routes:

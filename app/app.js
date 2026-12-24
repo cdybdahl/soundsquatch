@@ -1643,6 +1643,14 @@ function fillLead(el, lead) {
   }).catch(() => {});
 }
 
+/* what a front-page story is about, so one set aside stays out whichever heading it would come back under: the
+   album, a record on the shelf, a show, a person */
+function storyKey(x) {
+  if (x.album_id) return "a:" + x.album_id;
+  if (x.kind === "night") return "show:" + (x.id || norm(x.artist || ""));
+  if (x.title) return "t:" + norm(x.artist || "") + "|" + norm(x.title);
+  return x.kind + ":" + norm(x.name || x.artist || "");
+}
 MAG.artist = (el, name) => VIEWS.mag(el, name);
 MAG.discover = el => { A.homeAt = Date.now(); VIEWS.front(el); };
 /* the front page as a magazine sets it (a mock-up, at #/front): the nameplate, the day's lead story with its picture and
@@ -1653,7 +1661,8 @@ VIEWS.front = function (el) {
   el.innerHTML = `<div class="mag"><p class="dim">${T("Going to press&hellip;")}</p></div>`;
   Promise.all([api("/api/home"), api("/api/cover").catch(() => ({ stories: [] })), A.stations ? Promise.resolve(A.stations) : loadStations().catch(() => null), api("/api/explored").then(x => { A.explored = x.explored || []; }).catch(() => {})]).then(r => {
     if (!el.isConnected) return;
-    const h = r[0], stories = (r[1].stories || []).filter(st => st.kind !== "night" || on("features", "archive")), st = (A.stations && A.stations.stations) || [];
+    const h = r[0], hid = new Set(h.front_hidden || []), stories = (r[1].stories || []).filter(st => (st.kind !== "night" || on("features", "archive")) && !hid.has(storyKey(st))), st = (A.stations && A.stations.stations) || [];
+    A.frontHidden = hid;
     const issue = Math.floor((Date.now() - new Date("2026-01-01").getTime()) / 86400000) + 1;
     const date = new Date().toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     // beside the lead's Spin it: another lead story in its place, a record or an artist drawn at random (nothing plays)
@@ -1686,7 +1695,8 @@ VIEWS.front = function (el) {
       if (!k) return "";
       const text = x.text ? standfirst(x.text, big ? 300 : 150) : x.kind === "night" && x.others ? T("One of {n} shows in your Archive collections recorded on this date.", { n: x.others + 1 })
         : x.rec ? shelfText(x) : "";
-      return `<article class="fp-story ${big ? "lead" : ""}"><a href="${k[4]}">${k[5] ? `<figure${x.album_id || x.rec ? ` class="sq"` : ""}><img src="${esc(R(k[5]))}" alt=""></figure>` : ""}</a>
+      const hide = big ? "" : `<button class="fp-hide" data-act="frontHide" data-v="${esc(storyKey(x))}" aria-label="${T("Take it off the front page")}">${icon("close")}</button>`;
+      return `<article class="fp-story ${big ? "lead" : ""}">${hide}<a href="${k[4]}">${k[5] ? `<figure${x.album_id || x.rec ? ` class="sq"` : ""}><img src="${esc(R(k[5]))}" alt=""></figure>` : ""}</a>
         <div class="mag-dept">${k[0]}</div><div class="fp-when">${esc(k[1])}</div><h2><a href="${k[4]}">${esc(k[2])}</a></h2><div class="fp-by">${esc(k[3])}</div>${big ? `<div class="fp-lead-acts">${spinOf(x)}${leadOthers()}</div>` : ""}${text ? `<p>${esc(text)}</p>` : ""}${big ? leadShelf(x, text) : spinOf(x)}</article>`;
     };
     // under the lead story, the artist's albums in your library (the band's, for a member): the story goes on from the
@@ -1702,14 +1712,16 @@ VIEWS.front = function (el) {
     const picked = A.heroAlbum && A.byId.get(A.heroAlbum);
     let lead = picked ? { kind: "pick", album_id: picked[0], title: picked[1], artist: picked[2], art: picked[4], year: picked[3], text: "" }
       : A.heroPick ? { kind: "pickArtist", name: A.heroPick } : stories[0];
-    const rest = shelfStories().concat(picked || A.heroPick ? stories : stories.slice(1)); // the record shelf's, when there is one, at the head of the column
+    const rest = shelfStories().filter(x => !hid.has(storyKey(x))).concat(picked || A.heroPick ? stories : stories.slice(1)); // the record shelf's, when there is one, at the head of the column
     const cards = ids => ids.map(id => A.byId.get(id)).filter(Boolean);
     // a column never left bare: without a record shelf (Discogs) or the Archive's shows, often only the lead comes, so
     // it's made up to three from what every house has, its shelves: an anniversary, the newest arrival, the decade and
     // the genre of the day, then a record at random (the same all day)
     const used = new Set([lead && lead.album_id].concat(rest.map(x => x.album_id)).filter(Boolean));
-    const want = lead ? 3 : 4; // with no lead story, the first of them leads
-    const add = (a, dept, when) => { if (rest.length < want && a && a[4] && !used.has(a[0])) { used.add(a[0]); rest.push({ kind: "shelfpick", dept: dept, when: when, album_id: a[0], title: a[1], artist: a[2], year: a[3], art: a[4] }); } };
+    // an even number in the column (with no lead story, the first of them leads): two across, an odd one left a hole
+    // beside the last (Chad, 2026-12-24); the ones set aside with their ✕ stay out
+    let want = Math.max(lead ? 4 : 5, rest.length + ((rest.length + (lead ? 0 : 1)) % 2));
+    const add = (a, dept, when) => { if (rest.length < want && a && a[4] && !used.has(a[0]) && !hid.has("a:" + a[0])) { used.add(a[0]); rest.push({ kind: "shelfpick", dept: dept, when: when, album_id: a[0], title: a[1], artist: a[2], year: a[3], art: a[4] }); } };
     if (rest.length < want) {
       const day = seeded("column" + (h.date || ""));
       ((h.round || [])[0] ? cards(h.round[0].albums) : []).slice(0, 1).forEach(a => add(a, T("Round numbers"), `${cap(inWords(h.round[0].age))} years old this month`));
@@ -5419,7 +5431,14 @@ const ACT = {
   shuffleMode: () => send(["playlist", "shuffle", A.st && +A.st["playlist shuffle"] ? 0 : 1]),
   openNp: () => openNp(),
   closeNp: () => closeNp(),
-  fullCredits: v => { location.hash = v; } // an artist's credits page, from the Magazine artist page's buttons
+  fullCredits: v => { location.hash = v; }, // an artist's credits page, from the Magazine artist page's buttons
+  // a story off the front page for a while (the server keeps it, for every device); the page drawn again without it
+  frontHide: v => {
+    api("/api/front-hide", { key: v }).then(() => {
+      if (current && current.kind === "discover") MAG.discover(current.el);
+      toastAct(T("Off the front page for a while"), T("Put back"), () => api("/api/front-hide", { key: v, undo: true }).then(() => { if (current && current.kind === "discover") MAG.discover(current.el); }));
+    }).catch(() => toast(T("The server didn't save it")));
+  }
 };
 // what plays, and so needs a room to play in
 const PLAYS = /^(histSpin|playAlbum|nextAlbum|queueAlbum|playTrack|playSong|shuffleArtist|shuffleGenre|stationGo|focusPlay|focusMix|playPlaylist|artistRadio|radioToggle|toggle|next|prev|jump|shuffleMode|repeat|seekTo|trackDo|levelSet|saveQueue)$/;
