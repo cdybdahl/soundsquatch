@@ -1396,7 +1396,9 @@ VIEWS.artist = function (el, name) {
     const hasSims = sims(p).length > 0, hasPics = !!(p.photos && p.photos.length > 1);
     const tabs = [["records", T("The records")], ["story", T("The story")]].concat(hasSims ? [["similar", T("Similar artists")]] : []).concat(hasPics ? [["photos", T("Photos")]] : []);
     let atab = store.get("sq-art-tab", "records"); if (!tabs.some(t => t[0] === atab)) atab = "records";
-    el.innerHTML = `${pageBar(esc(realName), [T("Artist"), mine.length ? `${nn(mine.length, "album")} in your library` : "Not in your library yet"], log, true)}<div class="hero tall">${bg}<div class="hero-shade"></div><button class="pic-edit" data-act="artistPic" aria-label="${T("Change their picture")}">${icon("edit")}</button><div class="hero-text"><div class="kicker">${heroMeta(p) || T("Artist")}</div>
+    // their credits page (what they played on, their bands), the way back from its "Their own records" (mikes)
+    const full = mbx() && p.mb && p.mb.mbid ? `<a class="pill" href="${personHref({ mbid: p.mb.mbid, name: realName })}">${icon("list")}<span class="pl">${T("Full credits")}</span></a>` : "";
+    el.innerHTML = `${pageBar(esc(realName), [T("Artist"), mine.length ? `${nn(mine.length, "album")} in your library` : "Not in your library yet"], log + full, true)}<div class="hero tall">${bg}<div class="hero-shade"></div><button class="pic-edit" data-act="artistPic" aria-label="${T("Change their picture")}">${icon("edit")}</button><div class="hero-text"><div class="kicker">${heroMeta(p) || T("Artist")}</div>
         <h1>${hearted(realName, mk("artist", norm(realName), "heart"))}</h1>${allTags.length ? `<div class="genres">${genres.map(g => `<span>${esc(g)}</span>`).join("")}<button class="g-edit" data-act="artistTags" aria-label="${T("Choose their tags")}">${icon("edit")}</button></div>` : ""}
         <div class="acts">${mine.length ? `<button class="btn" data-act="shuffleArtist" data-v="${esc(name)}">${icon("shuffle")} ${T("Shuffle")}</button>` : `<button class="btn" data-act="spinBest" data-v="${esc(realName)}">${icon("play")} ${T("Their best-known song")}</button>`}
         ${mine.length ? `<button class="btn ghost" data-act="artistRadio" data-v="${esc(name)}">${icon("radio")} ${T("Artist radio")}</button>` : ""}
@@ -1569,7 +1571,7 @@ VIEWS.mag = function (el, name) {
       <nav class="mag-tabs">${[["story", T("The story"), ""], ["records", T("The records"), studioCount], ["live", "Live", liveCount]].filter(t => t[0] !== "live" || t[2]).map(t =>
         `<button class="${t[0] === tab ? "on" : ""}" data-act="magTab" data-v="${t[0]}">${t[1]}${t[2] ? ` <span>${t[2]}</span>` : ""}</button>`).join("")}
         <div class="mag-actbar">${mine.length ? `<button data-act="shuffleArtist" data-v="${esc(name)}">${icon("play")} ${T("Spin a record")}</button><button data-act="artistRadio" data-v="${esc(name)}">${icon("radio")} ${T("Their radio")}</button>` : `<button data-act="spinBest" data-v="${esc(realName)}">${icon("play")} ${T("Their best-known song")}</button>`}
-          ${on("features", "stations") ? `<button class="seed-btn ${isSeed(realName) ? "on" : ""}" data-act="seedSheet" data-v="${esc(realName)}">${icon("radio_plus")} ${T("Add to a station")}</button>` : ""}<button data-act="banMenu" data-v="${ctxAttr({ k: "artist", artist: realName })}">${icon("ban")} ${T("Squatchblock")}</button>
+          ${on("features", "stations") ? `<button class="seed-btn ${isSeed(realName) ? "on" : ""}" data-act="seedSheet" data-v="${esc(realName)}">${icon("radio_plus")} ${T("Add to a station")}</button>` : ""}${mbx() && mb.mbid ? `<button data-act="fullCredits" data-v="${esc(personHref({ mbid: mb.mbid, name: realName }))}">${icon("list")} ${T("Full credits")}</button>` : ""}<button data-act="banMenu" data-v="${ctxAttr({ k: "artist", artist: realName })}">${icon("ban")} ${T("Squatchblock")}</button>
           ${p.hero ? "" : `<button data-act="artistPic">${icon("person")} ${T("Choose a picture")}</button>`}</div></nav>
       <div class="mag-page" data-tab="story" ${tab === "story" || (tab === "live" && !liveCount) ? "" : "hidden"}>
       ${p.hero ? `<figure class="mag-fig"><button class="pic-edit" data-act="artistPic" aria-label="${T("Change their picture")}">${icon("edit")}</button><img src="${esc(pic(p.hero, 1600))}" data-focus="${esc(p.hero)}" alt=""><figcaption>${esc(realName)}${mb.area ? ", " + T("of {place}", { place: esc(mb.area) }) : ""}${mb.begin ? ", " + (mb.end ? `${mb.begin}–${mb.end}` : T("{year} to the present", { year: mb.begin })) : ""}.</figcaption></figure>` : ""}
@@ -1885,7 +1887,7 @@ MAG.album = function (el, id) {
     if (!el.isConnected) return;
     const by = d.artist || artist, multi = d.tracks.some(t => t.disc && t.disc !== d.tracks[0].disc), various = d.tracks.some(t => t.artist && norm(t.artist) !== norm(by));
     const total = d.tracks.reduce((s, t) => s + t.duration, 0);
-    const head = trackHeads(d.tracks, multi, n => `Side ${esc(a[9] === "vinyl" && +n ? String.fromCharCode(64 + +n) : n)}`); // a captured record's sides by their letters
+    const head = trackHeads(d.tracks, multi, n => a[9] === "vinyl" ? `Side ${esc(+n ? String.fromCharCode(64 + +n) : n)}` : `Disc ${esc(n)}`); // a captured record's sides by their letters; a CD's discs
     $(".mag-tracks", el).outerHTML = `<div class="tracks mag-tracks">${d.tracks.map((t, i) => {
       return `${head(t, i)}<div class="trk" data-act="playTrack" data-v="${d.id}:${i}"><span class="n">${esc(t.n || i + 1)}</span><span class="tt">${esc(t.title)}${various && t.artist ? `<em>${esc(t.artist)}</em>` : ""}</span>${mk("track", trackKey(t), "loved")}<span class="trk-rate" data-tid="${t.id}"></span><span class="d">${mmss(t.duration)}</span><button class="trk-more" data-act="trackMenu" data-v="${d.id}:${i}" aria-label="${T("More")}">${icon("more")}</button></div>`;
     }).join("")}</div>`;
@@ -1905,7 +1907,7 @@ MAG.album = function (el, id) {
     };
     el.paintReview = story;
     if (d.review != null) story(d); else api("/api/review?id=" + encodeURIComponent(id)).then(r => { if (el.isConnected) story(r); }).catch(() => story({ review: "", why: "failed" }));
-    if (on("features", "credits")) creditsFor(a[0]).then(c => { const box = $(".mag-credits", el); if (box && el.isConnected) box.innerHTML = creditsHtml(c, a) || `<p class="dim">${T("No credits known for it.")}</p>`; }).catch(() => {});
+    if (on("features", "credits")) Promise.all([creditsFor(a[0]).catch(() => null), tagCreditsFor(a[0])]).then(([c, tg]) => { const box = $(".mag-credits", el); if (box && el.isConnected) box.innerHTML = creditsHtml(c, a, tg) || `<p class="dim">${T("No credits known for it.")}</p>`; });
     trackCredits(el, a[0], d, ".mag-tracks");
     if (title) albumPlays(el, a[0], d, ".mag-tracks");
     if (title) soundsLike(el, a[0], true);
@@ -1947,7 +1949,7 @@ VIEWS.album = function (el, id) {
     trFillRows(el);
     $(".al-kick", el).insertAdjacentHTML("beforeend", (a[3] || a[6] ? " &middot; " : "") + T("{tracks} &middot; {min} min", { tracks: nn(d.tracks.length, "track"), min: Math.round(total / 60) }));
     if (!title) { $(".al-title", el).textContent = d.album; $(".al-by", el).textContent = by; $(".al-by", el).setAttribute("href", artistHref(by)); }
-    if (title && on("features", "credits")) creditsFor(a[0]).then(c => { const box = $("#al-credits", el); if (box && el.isConnected) box.outerHTML = creditsHtml(c, A.byId.get(+id) || a); }).catch(() => {});
+    if (title && on("features", "credits")) Promise.all([creditsFor(a[0]).catch(() => null), tagCreditsFor(a[0])]).then(([c, tg]) => { const box = $("#al-credits", el); if (box && el.isConnected) box.outerHTML = creditsHtml(c, A.byId.get(+id) || a, tg); });
     if (title) trackCredits(el, a[0], d, ".album-head .tracks");
     if (title) albumPlays(el, a[0], d, ".album-head .tracks");
     if (title) soundsLike(el, a[0], false);
@@ -2833,6 +2835,22 @@ const ROLE_ORDER = ["producer", "co-producer", "executive producer", "additional
   "mixing", "mastering", "arranger", "conductor", "orchestra", "lead vocals", "vocals", "background vocals", "performer", "programming", "design and illustration", "art direction",
   "design", "graphic design", "illustration", "photography", "liner notes"];
 function roleRank(r) { const i = ROLE_ORDER.indexOf(r); return i >= 0 ? i : r.indexOf("vocal") >= 0 ? 15 : ["design", "photo", "art", "liner"].some(w => r.indexOf(w) >= 0) ? 30 : 18; }
+/* who the album's own files name, by role (Lyrion's reading of the tags: track artists, composers, conductors, bands,
+   and roles set up in Lyrion, such as a PERFORMER tag); never fails: nothing known is an empty list */
+const tagCreditCache = new Map();
+function tagCreditsFor(id) {
+  id = String(id);
+  if (!tagCreditCache.has(id)) tagCreditCache.set(id, api("/api/tag-credits?id=" + encodeURIComponent(id)).catch(() => { tagCreditCache.delete(id); return { roles: [] }; }));
+  return tagCreditCache.get(id);
+}
+const roleWord = r => r.charAt(0).toUpperCase() + r.slice(1).replace(/^Trackartist$/, "Track artist").replace(/^Albumartist$/, "Album artist");
+// the tags' names MusicBrainz doesn't already give (one name once: MusicBrainz's, with its instrument)
+function tagOnly(tg, c) {
+  const mb = new Set(((c && c.people) || []).map(p => norm(p.name)));
+  return ((tg && tg.roles) || []).map(r => [r[0], r[1].filter(p => !mb.has(norm(p.name)))]).filter(r => r[1].length);
+}
+// a name from the tags: their page in the library (as an artist, or the records they appear on)
+const tagLink = (p, extra) => `<a class="pname ${onShelves(p.name) ? "own" : ""}" href="${artistHref(p.name)}">${esc(p.name)}</a>${extra ? `<span class="ptracks">${extra}</span>` : ""}`;
 const personHref = p => `#/person/${p.mbid}/${encodeURIComponent(p.name)}`;
 // someone an artist is tied to (a member, a band they were in): their artist page when the shelves have them, else
 // their person page (what they played on and the bands they were in), never an empty artist page
@@ -2855,14 +2873,20 @@ VIEWS.label = function (el, arg) {
       ${rest.length ? section(T("Beyond your library"), T("From the label"), `<div class="grid">${rest.map(w => workCard(Object.assign({ roles: [w.type].filter(Boolean) }, w))).join("")}</div>`) : `<p class="dim center">${T("Nothing more from them on MusicBrainz.")}</p>`}`;
   }).catch(() => { const h = $(".hist", el); if (h) h.innerHTML = `<p class="dim center">${T("MusicBrainz isn't answering. The squatch knocked twice.")}</p>`; });
 };
-function creditsHtml(c, a) {
+function creditsHtml(c, a, tg) {
   const notThis = a && mbx() ? ` &middot; <button class="link-btn" data-act="albumRgPick" data-v="${a[0]}">${T("Not this record?")}</button>` : "";
-  if (!c || !c.people || !c.people.length) return notThis ? `<div class="credit al-rg-line">${T("MusicBrainz knows no credits for it")}${notThis}</div>` : "";
+  const tags = tagOnly(tg, c);
+  const tagDl = tags.length ? `<dl class="credits">${tags.map(r => `<dt>${esc(roleWord(r[0]))}</dt><dd>${r[1].map(p => tagLink(p, trackList(p.tracks))).join("<br>")}</dd>`).join("")}</dl>` : "";
+  if (!c || !c.people || !c.people.length) {
+    const none = notThis ? `<div class="credit al-rg-line">${T("MusicBrainz knows no credits for it")}${notThis}</div>` : "";
+    return tagDl ? section(T("Who made it"), T("Credits"), `${tagDl}<div class="credit">${T("From your tags")}</div>${none}`, "", "credits-sec") : none;
+  }
   const byRole = {};
   c.people.forEach(p => p.roles.forEach(r => { (byRole[r[0]] = byRole[r[0]] || []).push(personLink(p, trackList(r[1]))); }));
   const roles = Object.keys(byRole).sort((a, b) => roleRank(a) - roleRank(b) || (a < b ? -1 : 1));
   return section(T("Who made it"), T("Credits"), `<dl class="credits">${roles.map(r => `<dt>${esc(r.charAt(0).toUpperCase() + r.slice(1))}</dt><dd>${byRole[r].join("<br>")}</dd>`).join("")}</dl>
-    <div class="credit">${[c.label ? labelLinks(c.label) : "", esc((c.date || "").slice(0, 4))].filter(Boolean).join(" &middot; ")}${c.label || c.date ? " &middot; " : ""}${T("From MusicBrainz")}${notThis}</div>`, "", "credits-sec");
+    <div class="credit">${[c.label ? labelLinks(c.label) : "", esc((c.date || "").slice(0, 4))].filter(Boolean).join(" &middot; ")}${c.label || c.date ? " &middot; " : ""}${T("From MusicBrainz")}${notThis}</div>
+    ${tagDl ? `<div class="credits-src">${T("From your tags")}</div>${tagDl}` : ""}`, "", "credits-sec");
 }
 VIEWS.person = function (el, arg) {
   const cut = arg.indexOf("/"), mbid = arg.slice(0, cut), name = arg.slice(cut + 1);
@@ -2926,14 +2950,16 @@ function trackPeople(c, t, i) {
 // an album page's tracks, each with its own credits behind a small button (the row itself plays the track)
 function trackCredits(el, id, d, sel) {
   if (!on("features", "credits")) return;
-  creditsFor(id).then(c => {
-    if (!c || !c.tracks || !el.isConnected) return;
-    const rows = el.querySelectorAll(sel + " .trk");
+  Promise.all([creditsFor(id).catch(() => null), tagCreditsFor(id)]).then(([c, tg]) => {
+    if (!el.isConnected) return;
+    const rows = el.querySelectorAll(sel + " .trk"), tags = tagOnly(tg, c);
     d.tracks.forEach((t, i) => {
-      const who = trackPeople(c, t, i), row = rows[i], at = row && $(".d", row); // before the length: the lengths stay in line
+      // MusicBrainz's for the track, then the tags' (a name on every track is the record's: in its credits, not each song's)
+      const who = (c && c.tracks ? trackPeople(c, t, i) : []).concat(...tags.map(r => r[1].filter(p => p.at.indexOf(i) >= 0).map(p => [p.name, "", roleWord(r[0])])));
+      const row = rows[i], at = row && $(".d", row); // before the length: the lengths stay in line
       if (who.length && at) at.insertAdjacentHTML("beforebegin", `<button class="trk-who" data-act="trackWho" data-v="${esc(JSON.stringify(who))}" aria-label="${T("Who's on it")}">${icon("person")}</button>`);
     });
-  }).catch(() => {});
+  });
 }
 // the albums on the shelves that sound most like this one (Bliss Mixer, from the house's own files)
 function soundsLike(el, id, mag) {
@@ -2967,14 +2993,21 @@ function albumPlays(el, id, d, sel) {
 function npCredits(t) {
   const a = A.albums.find(x => norm(x[1]) === norm(t.album) && norm(x[2]) === norm(t.artist)) || A.albums.find(x => norm(x[1]) === norm(t.album));
   if (!a) return Promise.resolve(`<p class="dim">${T("Credits are shown for albums in your library.")}</p>`);
-  return creditsFor(a[0]).then(c => {
-    if (!c || !c.people.length) return `<p class="dim">${T("MusicBrainz has no credits for this record.")}</p>`;
-    const tn = plain(t.title), tr = c.tracks.find(x => plain(x.title) === tn);
+  return Promise.all([creditsFor(a[0]).catch(() => false), tagCreditsFor(a[0]), albumData(a[0]).catch(() => null)]).then(([c, tg, d]) => {
+    const tags = tagOnly(tg, c);
+    if (!(c && c.people.length) && !tags.length) return `<p class="dim">${c === false ? T("MusicBrainz isn't answering.") : T("MusicBrainz has no credits for this record.")}</p>`;
+    const tn = plain(t.title), tr = c && c.tracks.find(x => plain(x.title) === tn);
     const own = tr ? trackPeople(c, t, -1) : [], whole = [];
-    c.people.forEach(p => p.roles.forEach(r => { if (!r[1].length) whole.push([p.name, p.mbid, r[0]]); }));
-    const rows = list => list.map(x => `<div class="npc"><span>${esc(x[2])}</span>${personLink({ name: x[0], mbid: x[1] })}</div>`).join("");
-    return (own.length ? `<div class="npc-h">${T("This track")}</div>${rows(own)}` : "") + (whole.length ? `<div class="npc-h">${T("The record")}</div>${rows(whole)}` : "") || `<p class="dim">${T("No credits for this track.")}</p>`;
-  }).catch(() => `<p class="dim">${T("MusicBrainz isn't answering.")}</p>`);
+    if (c) c.people.forEach(p => p.roles.forEach(r => { if (!r[1].length) whole.push([p.name, p.mbid, r[0]]); }));
+    // the tags': this song's by its place on the record, the record's (on every song) after
+    const at = d && d.tracks ? d.tracks.findIndex(x => String(x.id) === String(t.id)) : -1;
+    const tOwn = [], tWhole = [];
+    tags.forEach(r => r[1].forEach(p => { if (!p.at.length) tWhole.push([p.name, "", roleWord(r[0])]); else if (at >= 0 && p.at.indexOf(at) >= 0) tOwn.push([p.name, "", roleWord(r[0])]); }));
+    const rows = list => list.map(x => `<div class="npc"><span>${esc(x[2])}</span>${x[1] ? personLink({ name: x[0], mbid: x[1] }) : tagLink({ name: x[0] })}</div>`).join("");
+    const mbPart = (own.length ? `<div class="npc-h">${T("This track")}</div>${rows(own)}` : "") + (whole.length ? `<div class="npc-h">${T("The record")}</div>${rows(whole)}` : "");
+    const tagPart = (tOwn.length ? `<div class="npc-h">${T("This track")}</div>${rows(tOwn)}` : "") + (tWhole.length ? `<div class="npc-h">${T("The record")}</div>${rows(tWhole)}` : "");
+    return (mbPart && tagPart ? mbPart + `<div class="credits-src">${T("From your tags")}</div>` + tagPart : mbPart || tagPart) || `<p class="dim">${T("No credits for this track.")}</p>`;
+  });
 }
 
 /* ───────────────────────── playlists: Lyrion's own ───────────────────────── */
@@ -4984,8 +5017,8 @@ const ACT = {
   trackWho: (v, t) => { // a track's credits, opened under it (and closed again)
     const row = t.closest(".trk"), open = row.nextElementSibling;
     if (open && open.classList.contains("trk-credits")) { open.remove(); t.classList.remove("on"); return; }
-    const by = []; JSON.parse(v).forEach(x => { const had = by.find(b => b[1] === x[1]); if (had) had[2].push(x[2]); else by.push([x[0], x[1], [x[2]]]); });
-    row.insertAdjacentHTML("afterend", `<div class="trk-credits">${by.map(b => `<div class="tc"><span>${esc(b[2].join(", "))}</span>${personLink({ name: b[0], mbid: b[1] })}</div>`).join("")}</div>`);
+    const by = []; JSON.parse(v).forEach(x => { const had = by.find(b => b[1] ? b[1] === x[1] : norm(b[0]) === norm(x[0])); if (had) had[2].push(x[2]); else by.push([x[0], x[1], [x[2]]]); });
+    row.insertAdjacentHTML("afterend", `<div class="trk-credits">${by.map(b => `<div class="tc"><span>${esc(b[2].join(", "))}</span>${b[1] ? personLink({ name: b[0], mbid: b[1] }) : tagLink({ name: b[0] })}</div>`).join("")}</div>`);
     t.classList.add("on");
   },
   discFilter: v => { // the discography's filter, on every page drawn (this device remembers it)
@@ -5385,7 +5418,8 @@ const ACT = {
   },
   shuffleMode: () => send(["playlist", "shuffle", A.st && +A.st["playlist shuffle"] ? 0 : 1]),
   openNp: () => openNp(),
-  closeNp: () => closeNp()
+  closeNp: () => closeNp(),
+  fullCredits: v => { location.hash = v; } // an artist's credits page, from the Magazine artist page's buttons
 };
 // what plays, and so needs a room to play in
 const PLAYS = /^(histSpin|playAlbum|nextAlbum|queueAlbum|playTrack|playSong|shuffleArtist|shuffleGenre|stationGo|focusPlay|focusMix|playPlaylist|artistRadio|radioToggle|toggle|next|prev|jump|shuffleMode|repeat|seekTo|trackDo|levelSet|saveQueue)$/;
@@ -7070,7 +7104,13 @@ document.addEventListener("pointerdown", e => {
   document.addEventListener("pointermove", move); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
 });
 // a link inside Now Playing closes it on the way to the page
-document.addEventListener("click", e => { const a = e.target.closest && e.target.closest("[data-close]"); if (a) closeNp(); });
+/* any link out of Now Playing to a page (a credit's name, the album, a label) closes it, so the page it opens is seen
+   rather than changing unseen underneath (mikes: a credit's name seemed to do nothing); one whose tap is handled
+   in place (defaultPrevented) leaves it open */
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest("[data-close], #np a[href^='#/']"); if (!a) return;
+  setTimeout(() => { if (!e.defaultPrevented && !$("#np").hidden) closeNp(); }, 0);
+});
 
 /* ───────────────────────── start ───────────────────────── */
 // ?lite: a lighter way of drawing for a modest machine (the wall's Pi): no frosted glass, no large blurs, nothing that
@@ -7140,7 +7180,8 @@ function trackHeads(tracks, multi, discName) {
   let disc = null, grp = null;
   return (t, i) => {
     let h = "";
-    if (multi && t.disc !== disc) { h += `<div class="disc">${discName(t.disc)}</div>`; grp = null; }
+    // the disc's own name, when its files give one (DISCSUBTITLE, or SETSUBTITLE: Lyrion reads both)
+    if (multi && t.disc !== disc) { h += `<div class="disc">${discName(t.disc)}${t.discsub ? `<span class="disc-sub">${esc(t.discsub)}</span>` : ""}</div>`; grp = null; }
     disc = t.disc;
     if (grouped && (t.grouping || "") !== grp) {
       grp = t.grouping || "";

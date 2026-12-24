@@ -3650,7 +3650,7 @@ def library_loop():
 # ───────────────────────── albums, stories, home ─────────────────────────
 def album_tracks(album_id):
     """An album's tracks, kept until the library is next scanned."""
-    scan = str(library["scan"]) + ":h"  # :h, kept since they carry their grouping (a session, "Bonus tracks")
+    scan = str(library["scan"]) + ":h2"  # :h, kept since they carry their grouping (a session, "Bonus tracks"); 2, their disc's subtitle
     with db() as c:
         got = c.execute("select data from tracks where id = ? and scan = ?", (album_id, scan)).fetchone()
     if got:
@@ -3658,7 +3658,7 @@ def album_tracks(album_id):
     found = rpc("", "titles", "0", "300", f"album_id:{album_id}", "sort:tracknum", "tags:atdyJoTIrsiqAh", timeout=20).get("titles_loop") or []
     out = [{"id": t.get("id"), "n": t.get("tracknum") or "", "disc": t.get("disc") or "", "title": t.get("title") or "", "artist": t.get("artist") or "",
             "album": t.get("album") or "", "duration": float(t.get("duration") or 0), "composer": t.get("composer") or "", "year": t.get("year") or "",
-            "grouping": (t.get("grouping") or "").strip()[:200]} for t in found]
+            "grouping": (t.get("grouping") or "").strip()[:200], "discsub": (t.get("discsubtitle") or "").strip()[:200]} for t in found]
     with db_lock, db() as c:
         c.execute("insert or replace into tracks values (?,?,?)", (album_id, scan, json.dumps(out, ensure_ascii=False)))
     return out
@@ -5785,6 +5785,51 @@ def fetch_credits(a):
 
 
 CREDITS_KEPT = 6 * STALE  # a record's credits rarely change: asked again twice a year, not monthly (MusicBrainz is overloaded)
+
+
+TAG_ROLES_SKIP = ("albumartist",)  # the record's own artist, already its page's heading
+
+
+def tag_credits(album_id):
+    """Who the album's files themselves name, by role, as Lyrion read them: its songs' artists (beyond the record's own),
+    track artists, composers, conductors, bands, and any roles set up in Lyrion (a PERFORMER tag Lyrion was told to read
+    as a role comes as "performer"). For records MusicBrainz knows little about, and for libraries tagged with their side
+    players (mikes, 2026-12-24). {"roles": [[role, [{"name", "id", "at", "tracks"}]]], "count"}: at, positions in the album's
+    track list, and tracks, their numbers as a sleeve gives them ("2-3" on a set of discs); both empty: every track."""
+    found = rpc("", "titles", "0", "300", f"album_id:{album_id}", "sort:tracknum", "tags:tiAS", timeout=20).get("titles_loop") or []
+    if not found:
+        return {"roles": [], "count": 0}
+    a = album_row(album_id)  # Lyrion leaves albumartist out when it's the songs' own artist
+    own = {(n or "").strip().lower() for t in found for n in str(t.get("albumartist") or "").split(", ")} | ({a[2].strip().lower()} if a and a[2] else set())
+    by = {}  # role → name → set of positions
+    order = []
+    for i, t in enumerate(found):
+        for k in t:
+            if not k.endswith("_ids") or k[:-4] not in t:
+                continue
+            role = k[:-4]
+            if role in TAG_ROLES_SKIP:
+                continue
+            ids, names = str(t[k]).split(","), str(t[role]).split(", ")
+            if len(ids) != len(names):
+                names, ids = [str(t[role])], [ids[0]]  # a name with ", " in it: kept whole
+            for cid, name in zip(ids, names):
+                name = name.strip()
+                if not name or (role in ("artist", "trackartist") and name.lower() in own):
+                    continue
+                if role not in by:
+                    by[role] = {}
+                    order.append(role)
+                got = by[role].setdefault(name, [cid, set()])
+                got[1].add(i)
+    multi = len({str(t.get("disc") or "1") for t in found}) > 1
+    label = lambda t: (f"{t.get('disc') or 1}-" if multi else "") + str(t.get("tracknum") or "?")
+    roles = []
+    for role in order:
+        people = [{"name": n, "id": v[0], "at": [] if len(v[1]) == len(found) else sorted(v[1]),
+                   "tracks": [] if len(v[1]) == len(found) else [label(found[j]) for j in sorted(v[1])]} for n, v in by[role].items()]
+        roles.append([role, people])
+    return {"roles": roles, "count": len(found)}
 
 
 def credits_for(album_id, fetch=True):
@@ -11594,6 +11639,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({"error": "starting", "starting": True}, status=503)
             if url.path == "/api/credits":
                 return self.reply(credits_for(int(qs.get("id", "0"))))
+            if url.path == "/api/tag-credits":
+                return self.reply(tag_credits(int(qs.get("id", "0"))))
             if url.path == "/api/person-bands" and MB_EXTRAS:
                 return self.reply(person_bands(qs.get("mbid", ""), qs.get("name", "")[:200]))
             if url.path == "/api/person":
