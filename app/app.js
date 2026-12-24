@@ -2683,9 +2683,10 @@ VIEWS.albums = function (el) {
   if (document.documentElement.classList.contains("wall") && A.albPageTop) { A.albPageTop = false; main().scrollTop = 0; }
 };
 /* The wall's Albums: pages of WALL_PAGE records with Previous and Next, not one long scroll (Chad, 2026-12-24: the Pi
-   stuttered through 1,652 covers however they were built). In the shop's A to Z order each page keeps its letter
-   headings, and the letter rail turns to the page where that letter starts. A new filter or order starts at page one. */
-const WALL_PAGE = 50;
+   stuttered through 1,652 covers however they were built). A page fits the screen, so there's no scrolling and paging
+   both (Chad: 30 fits): one grid with no letter headings (each letter started a new row), the letter rail lit for the
+   letters on the page and turning to the page where a letter starts. A new filter or order starts at page one. */
+const WALL_PAGE = 30;
 function wallPages(list, sort) {
   const sig = sort + "|" + list.length + "|" + (list[0] ? list[0][0] : "");
   if (A.albPageSig !== sig) { A.albPageSig = sig; A.albPage = 0; }
@@ -2693,14 +2694,13 @@ function wallPages(list, sort) {
   const part = list.slice(p * WALL_PAGE, (p + 1) * WALL_PAGE);
   const pager = pages < 2 ? "" : `<div class="wall-pager"><button class="btn ghost" data-act="albPage" data-v="${p - 1}" ${p ? "" : "disabled"}>${icon("back")} ${T("Previous")}</button>
     <span>${T("Page {n} of {pages}", { n: p + 1, pages: pages })}</span><button class="btn ghost" data-act="albPage" data-v="${p + 1}" ${p < pages - 1 ? "" : "disabled"}>${T("Next")} <span class="flip">${icon("back")}</span></button></div>`;
-  let body;
+  let rail = "";
   if (sort === "artist") {
-    const letters = []; list.forEach(a => { const L = azLetter(a[2]); if (letters[letters.length - 1] !== L) letters.push(L); });
-    const groups = []; part.forEach(a => { const L = azLetter(a[2]); if (!groups.length || groups[groups.length - 1].L !== L) groups.push({ L, items: [] }); groups[groups.length - 1].items.push(a); });
-    const rail = letters.length > 1 ? `<div class="letters">${letters.map(L => `<button data-act="albLetter" data-v="${L}" class="${groups.some(g => g.L === L) ? "on" : ""}">${L}</button>`).join("")}</div>` : "";
-    body = rail + groups.map(g => `<h2 class="az-h" data-l="${g.L}">${g.L}</h2><div class="grid">${g.items.map(a => albumCard(a)).join("")}</div>`).join("");
-  } else body = `<div class="grid">${part.map(a => albumCard(a)).join("")}</div>`;
-  return pager + body + pager;
+    const letters = [], here = new Set(part.map(a => azLetter(a[2])));
+    list.forEach(a => { const L = azLetter(a[2]); if (letters[letters.length - 1] !== L) letters.push(L); });
+    if (letters.length > 1) rail = `<div class="letters">${letters.map(L => `<button data-act="albLetter" data-v="${L}" class="${here.has(L) ? "on" : ""}">${L}</button>`).join("")}</div>`;
+  }
+  return pager + rail + `<div class="grid wall-grid">${part.map(a => albumCard(a)).join("")}</div>`;
 }
 /* ───────────────────────── Focus: the Albums page's filters, combined ─────────────────────────
    Any of the chosen within a facet, all the facets together: post-rock and slowcore, from the nineties, hi-res, not
@@ -4364,8 +4364,7 @@ const ACT = {
   albPage: v => { A.albPage = +v; A.albPageTop = true; VIEWS.albums(current.el); }, // the wall's pages of Albums
   albLetter: v => { // the wall's letter rail: the page where that letter starts, at its heading
     const list = A.digShown || [], i = list.findIndex(a => azLetter(a[2]) === v); if (i < 0) return;
-    A.albPage = Math.floor(i / WALL_PAGE); VIEWS.albums(current.el);
-    const h = current.el.querySelector(`.az-h[data-l="${v}"]`); if (h) h.scrollIntoView({ block: "start" }); else main().scrollTop = 0;
+    A.albPage = Math.floor(i / WALL_PAGE); VIEWS.albums(current.el); main().scrollTop = 0;
   },
 
   letter: v => {

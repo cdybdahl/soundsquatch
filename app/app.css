@@ -2518,3 +2518,4 @@ h3 .q-link { text-decoration: none; }
 .wall-pager span { color: var(--dim); font: 600 15px var(--sans); letter-spacing: .04em; }
 .wall-pager .btn[disabled] { opacity: .35; pointer-events: none; }
 .wall-pager .flip { display: inline-flex; transform: scaleX(-1); }
+.wall-grid .card .t { -webkit-line-clamp: 1; } /* every page the same height, so it fits the screen (a two-line title pushed one past it) */
