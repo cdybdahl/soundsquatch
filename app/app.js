@@ -3611,6 +3611,9 @@ function applyDevice() {
 }
 
 /* ───────────────────────── history ───────────────────────── */
+// a History row's link: its album, else its artist; a play with neither (a stream naming no artist) is no link at all,
+// not one to an empty artist page (the release check, 2026-12-24)
+const histHref = x => x.album_id ? ` href="${albumHref(x.album_id)}"` : splitArtist(x.artist || "") ? ` href="${artistHref(splitArtist(x.artist))}"` : "";
 VIEWS.history = function (el) {
   const days = store.get("sq-hist-days", 7);
   el.innerHTML = `${pageBar(T("History"), [T("The listening log"), days === 1 ? "today" : `the last ${days} days`],
@@ -3624,8 +3627,8 @@ VIEWS.history = function (el) {
     if (plays.length) $(".hist", el).insertAdjacentHTML("beforebegin", histStats(plays));
     const time = t => new Date(t * 1000).toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" });
     const row = x => {
-      const early = x.outcome === "skipped" && x.played < 45, href = x.album_id ? albumHref(x.album_id) : artistHref(splitArtist(x.artist));
-      return `<a class="hrow ${early ? "skip" : ""}" href="${href}"><span class="ht">${time(x.t)}</span>
+      const early = x.outcome === "skipped" && x.played < 45, href = histHref(x);
+      return `<a class="hrow ${early ? "skip" : ""}"${href}><span class="ht">${time(x.t)}</span>
         ${x.art ? `<img loading="lazy" src="${cover(x.art, 150)}" alt="">` : `<span class="noimg"></span>`}<span class="hw"><b>${esc(x.title)}</b><em>${esc(x.artist)}${x.album ? " &middot; " + esc(x.album) : ""}</em>${x.why ? `<i class="nx-why">${esc(x.why)}</i>` : ""}</span>
         ${x.url ? `<button class="pill keep-log" data-act="keepLog" data-v="${esc(x.url)}" data-cover="${esc(/^https?:/.test(x.art || "") ? x.art : "")}" data-k="${esc(norm(x.artist + "|" + x.album))}" aria-label="${T("Add to the library")}">${icon("plus")}<span class="pl">${T("Add to library")}</span></button>` : ""}
         ${x.tid ? trStars(x.tid, x.rating) : ""}<span class="hr">${esc(roomByName(x.room))}${x.who && x.who !== "household" ? " &middot; " + esc(x.who) : ""}</span>${x.title ? `<button class="pill hist-more" data-act="histSong" data-artist="${esc(x.artist || "")}" data-title="${esc(x.title)}" data-src="${esc(x.src || "")}" aria-label="${T("More")}">${icon("more")}</button>` : ""}<span class="ho">${early ? T("skipped at {time}", { time: mmss(x.played) }) : x.library || x.album_id ? "" : T("beyond your library")}</span></a>`;
@@ -3639,8 +3642,8 @@ VIEWS.history = function (el) {
     });
     const group = g => {
       const x = g.list[0], first = g.list[g.list.length - 1], n = {}; g.list.forEach(p => { n[norm(p.title)] = 1; });
-      const count = Object.keys(n).length, href = x.album_id ? albumHref(x.album_id) : artistHref(splitArtist(x.artist));
-      return `<div class="hgrp" data-album="${x.album_id || ""}" data-n="${count}"><a class="hrow halb" href="${href}"><span class="ht">${time(first.t)}</span>
+      const count = Object.keys(n).length, href = histHref(x);
+      return `<div class="hgrp" data-album="${x.album_id || ""}" data-n="${count}"><a class="hrow halb"${href}><span class="ht">${time(first.t)}</span>
         ${x.art ? `<img loading="lazy" src="${cover(x.art, 150)}" alt="">` : `<span class="noimg"></span>`}<span class="hw"><b>${esc(x.album)}</b><em>${esc(x.artist)}</em></span>
         <span class="hr">${esc(roomByName(x.room))}${x.who && x.who !== "household" ? " &middot; " + esc(x.who) : ""}</span><span class="ho hg-n">${nn(count, "track")}</span></a>${histAlbumActs(x)}
         <button class="hg-open" data-act="histOpen" aria-label="${T("Its tracks")}">${icon("more")}</button><div class="hg-list" hidden>${g.list.map(row).join("")}</div></div>`;
