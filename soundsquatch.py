@@ -5801,41 +5801,59 @@ def fetch_credits(a):
 CREDITS_KEPT = 6 * STALE  # a record's credits rarely change: asked again twice a year, not monthly (MusicBrainz is overloaded)
 
 
-TAG_ROLES_SKIP = ("albumartist",)  # the record's own artist, already its page's heading
-
-
 def tag_credits(album_id):
-    """Who the album's files themselves name, by role, as Lyrion read them: its songs' artists (beyond the record's own),
-    track artists, composers, conductors, bands, and any roles set up in Lyrion (a PERFORMER tag Lyrion was told to read
-    as a role comes as "performer"). For records MusicBrainz knows little about, and for libraries tagged with their side
-    players (mikes, 2026-12-24). {"roles": [[role, [{"name", "id", "at", "tracks"}]]], "count"}: at, positions in the album's
-    track list, and tracks, their numbers as a sleeve gives them ("2-3" on a set of discs); both empty: every track."""
+    """Who the album's files themselves name, by role, as Lyrion read them: its songs' artists, track artists, composers,
+    conductors, bands, and any roles set up in Lyrion (a PERFORMER tag Lyrion was told to read as a role comes as
+    "performer"). For records MusicBrainz knows little about, and for libraries tagged with their side players (mikes,
+    2026-12-24). The record's own artist is left out where they are a song's only artist (the heading says it already),
+    and listed first as "albumartist" where a song names others too: a leader filed under their name, the songs by
+    their trio, was missing from Now Playing, which heads with the song's artist (Fred Hersch, 2026-12-27).
+    {"roles": [[role, [{"name", "id", "at", "tracks"}]]], "count"}: at, positions in the album's track list, and tracks,
+    their numbers as a sleeve gives them ("2-3" on a set of discs); both empty: every track."""
     found = rpc("", "titles", "0", "300", f"album_id:{album_id}", "sort:tracknum", "tags:tiAS", timeout=20).get("titles_loop") or []
     if not found:
         return {"roles": [], "count": 0}
     a = album_row(album_id)  # Lyrion leaves albumartist out when it's the songs' own artist
-    own = {(n or "").strip().lower() for t in found for n in str(t.get("albumartist") or "").split(", ")} | ({a[2].strip().lower()} if a and a[2] else set())
-    by = {}  # role → name → set of positions
+    lead = {}  # the record's own artists: lower name → [name, Lyrion id]
+    for t in found:
+        names, ids = str(t.get("albumartist") or "").split(", "), str(t.get("albumartist_ids") or "").split(",")
+        for n, i in zip(names, ids if len(ids) == len(names) else [""] * len(names)):
+            if n.strip():
+                lead.setdefault(n.strip().lower(), [n.strip(), i])
+    if a and a[2] and a[2].strip():
+        lead.setdefault(a[2].strip().lower(), [a[2].strip(), ""])
+    lead.pop("various artists", None)
+    by = {}  # role → name → [id, set of positions]
     order = []
+
+    def add(role, name, cid, i):
+        if role not in by:
+            by[role] = {}
+            order.append(role)
+        by[role].setdefault(name, [cid, set()])[1].add(i)
+
     for i, t in enumerate(found):
+        named = []  # (role, name, id) as the song's tags give them
         for k in t:
-            if not k.endswith("_ids") or k[:-4] not in t:
+            if not k.endswith("_ids") or k[:-4] not in t or k[:-4] == "albumartist":
                 continue
             role = k[:-4]
-            if role in TAG_ROLES_SKIP:
-                continue
             ids, names = str(t[k]).split(","), str(t[role]).split(", ")
             if len(ids) != len(names):
                 names, ids = [str(t[role])], [ids[0]]  # a name with ", " in it: kept whole
-            for cid, name in zip(ids, names):
-                name = name.strip()
-                if not name or (role in ("artist", "trackartist") and name.lower() in own):
-                    continue
-                if role not in by:
-                    by[role] = {}
-                    order.append(role)
-                got = by[role].setdefault(name, [cid, set()])
-                got[1].add(i)
+            named += [(role, n.strip(), cid) for cid, n in zip(ids, names) if n.strip()]
+        plays = {n.lower() for r, n, _ in named if r in ("artist", "trackartist")}
+        others = bool(plays - set(lead))  # the song names someone besides the record's own artist
+        if others:
+            for low in lead:
+                add("albumartist", lead[low][0], lead[low][1], i)
+        for role, name, cid in named:
+            if role in ("artist", "trackartist") and name.lower() in lead:
+                continue  # the record's own: the heading, or "albumartist" above
+            add(role, name, cid, i)
+    if "albumartist" in order:  # the leader first
+        order.remove("albumartist")
+        order.insert(0, "albumartist")
     multi = len({str(t.get("disc") or "1") for t in found}) > 1
     label = lambda t: (f"{t.get('disc') or 1}-" if multi else "") + str(t.get("tracknum") or "?")
     roles = []

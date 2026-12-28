@@ -1911,7 +1911,7 @@ MAG.album = function (el, id) {
     $(".mag-tracks", el).outerHTML = `<div class="tracks mag-tracks">${d.tracks.map((t, i) => {
       return `${head(t, i)}<div class="trk" data-act="playTrack" data-v="${d.id}:${i}"><span class="n">${esc(t.n || i + 1)}</span><span class="tt">${esc(t.title)}${various && t.artist ? `<em>${esc(t.artist)}</em>` : ""}</span>${mk("track", trackKey(t), "loved")}<span class="trk-rate" data-tid="${t.id}"></span><span class="d">${mmss(t.duration)}</span><button class="trk-more" data-act="trackMenu" data-v="${d.id}:${i}" aria-label="${T("More")}">${icon("more")}</button></div>`;
     }).join("")}</div>`;
-    trFillRows(el);
+    trFillRows(el); albumMarkNow();
     const len = $(".mag-len", el); if (len) len.textContent = `${nn(d.tracks.length, "track")}, ${Math.round(total / 60)} minutes`;
     if (!title) { $(".mag-head", el).textContent = d.album; }
     const story = r => {
@@ -1966,7 +1966,7 @@ VIEWS.album = function (el, id) {
     $(".tracks", el).outerHTML = `<div class="tracks">${d.tracks.map((t, i) => {
       return `${head(t, i)}<div class="trk" data-act="playTrack" data-v="${d.id}:${i}"><span class="n">${esc(t.n || i + 1)}</span><span class="tt">${esc(t.title)}${variousArtists && t.artist ? `<em>${esc(t.artist)}</em>` : ""}</span>${mk("track", trackKey(t), "loved")}<span class="trk-rate" data-tid="${t.id}"></span><span class="d">${mmss(t.duration)}</span><button class="trk-more" data-act="trackMenu" data-v="${d.id}:${i}" aria-label="${T("More")}">${icon("more")}</button></div>`;
     }).join("")}</div>`;
-    trFillRows(el);
+    trFillRows(el); albumMarkNow();
     $(".al-kick", el).insertAdjacentHTML("beforeend", (a[3] || a[6] ? " &middot; " : "") + T("{tracks} &middot; {min} min", { tracks: nn(d.tracks.length, "track"), min: Math.round(total / 60) }));
     if (!title) { $(".al-title", el).textContent = d.album; $(".al-by", el).textContent = by; $(".al-by", el).setAttribute("href", artistHref(by)); }
     if (title && on("features", "credits")) Promise.all([creditsFor(a[0]).catch(() => null), tagCreditsFor(a[0])]).then(([c, tg]) => { const box = $("#al-credits", el); if (box && el.isConnected) box.outerHTML = creditsHtml(c, A.byId.get(+id) || a, tg); });
@@ -5937,7 +5937,7 @@ function poll() {
   // no room (no player on): Lyrion hangs up on a player's status asked of no player, so it's asked how the server is instead
   lms(room, room ? ["status", "-", 12, "tags:aAlKcdjJNtyeuoIrTsqR"] : ["serverstatus", 0, 0], 6000).then(st => {
     if (seq !== A.pollSeq || room !== A.room) return;
-    A.st = room ? st : {}; A.stAt = Date.now(); if (hereOn()) hereTrack(); paintPlayer();
+    A.st = room ? st : {}; A.stAt = Date.now(); if (hereOn()) hereTrack(); paintPlayer(); albumMarkNow();
     if (A.stIs) { A.stIs(); A.stIs = null; }
     if (A.viewFor !== room) { A.viewFor = room; const had = !!A.view; loadView().then(() => { if ((had || A.view) && current && /^(albums|artists)$/.test(current.kind)) redraw(); }); } // the room's library view, once the room is known
     if (/[?&]np\b/.test(location.search) && !A.npOnce) { A.npOnce = true; openNp(); } // ?np opens straight onto Now Playing
@@ -6170,6 +6170,21 @@ A.ttTracks = {};
 // the song the turntable is playing, when it's this record (by Discogs's id): its position ("A2"), else ""
 const ttNowPos = id => A.tt && A.tt.record && String(A.tt.record.id) === String(id) && A.tt.song ? A.tt.song.pos || "" : "";
 const EQ = `<span class="eq"><i></i><i></i><i></i></span>`;
+// an album page open on the album playing in the room: its song marked where it is (the bars while it plays, its number
+// while paused), as the song changes; nothing when the room is stopped
+function albumMarkNow() {
+  if (!current || !current.el) return;
+  const st = A.st || {}, t = (st.playlist_loop || [])[0] || {}, id = st.mode && st.mode !== "stop" && t.id != null ? String(t.id) : "";
+  current.el.querySelectorAll(".trk[data-act=playTrack]").forEach(row => {
+    const r = row.querySelector(".trk-rate[data-tid]"), n = row.querySelector(".n");
+    if (!r || !n) return;
+    const on = !!id && r.dataset.tid === id, eq = on && st.mode === "play";
+    if (row.classList.contains("now") === on && !!n.querySelector(".eq") === eq) return;
+    if (n.dataset.n == null) n.dataset.n = n.textContent;
+    row.classList.toggle("now", on);
+    n.innerHTML = eq ? EQ : esc(n.dataset.n);
+  });
+}
 // the record page open on the record playing: its song marked where it is, as the song changes
 function ttMarkRecord() {
   if (!current || current.kind !== "record") return;
