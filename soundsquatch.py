@@ -5822,7 +5822,8 @@ def tag_credits(album_id):
                 lead.setdefault(n.strip().lower(), [n.strip(), i])
     if a and a[2] and a[2].strip():
         lead.setdefault(a[2].strip().lower(), [a[2].strip(), ""])
-    lead.pop("various artists", None)
+    for va in ("various artists", "various", "va"):  # a compilation has no leader
+        lead.pop(va, None)
     by = {}  # role → name → [id, set of positions]
     order = []
 

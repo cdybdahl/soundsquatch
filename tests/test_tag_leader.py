@@ -45,6 +45,7 @@ class TagLeader(unittest.TestCase):
     def test_various_artists_never_a_leader(self):
         got = run([{"albumartist": "Various Artists", "albumartist_ids": "2", "trackartist": "Nina Simone", "trackartist_ids": "5"}], "Various Artists")
         self.assertNotIn("albumartist", got)
+        self.assertNotIn("albumartist", run([{"albumartist": "Various", "albumartist_ids": "2", "trackartist": "The Byrds", "trackartist_ids": "5"}], "Various"))
 
 
 if __name__ == "__main__":
