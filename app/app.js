@@ -6795,29 +6795,36 @@ document.addEventListener("pointerdown", e => {
   };
   document.addEventListener("pointermove", move); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
 });
-// a disc dragged by its grip to a new place among its album's discs still to come (mikes: reorder a box set by its discs);
-// to somewhere else in the queue, its menu's Spin next and End of the queue
+// a disc dragged by its grip to a new place: among its album's discs still to come, or between any albums still to come
+// (mikes: reorder a box set by its discs; Chad: out of the album too). A line shows where it lands.
 document.addEventListener("pointerdown", e => {
-  const g = e.target.closest && e.target.closest(".qd-grip"); if (!g || !A.qSt) return;
+  const g = e.target.closest && e.target.closest(".qd-grip"); if (!g || g.classList.contains("ph") || !A.qSt) return;
   e.preventDefault();
-  const item = g.closest(".qdisc"), cur = A.qSt.cur, items = Array.prototype.slice.call(item.parentNode.children).filter(x => x.classList.contains("qdisc") && +x.dataset.start > cur);
-  const from = items.indexOf(item); if (from < 0) return;
-  const top = items.map(x => x.offsetTop), hh = items.map(x => x.offsetHeight), H = hh[from], y0 = e.clientY;
-  let to = from; A.dragging = true; item.classList.add("dragging");
+  const item = g.closest(".qdisc"), own = item.closest(".qb"), qm = item.closest(".qm"), cur = A.qSt.cur, y0 = e.clientY;
+  const s0 = +item.dataset.start, e0 = +item.dataset.end;
+  // where it can go: before each of its album's other discs to come, before each other album to come, or after the last
+  const spots = Array.prototype.slice.call(own.querySelectorAll(".qdisc")).filter(x => x !== item && +x.dataset.start > cur)
+    .concat(Array.prototype.slice.call(qm.querySelectorAll(".qm-body .qb")).filter(x => x !== own && +x.dataset.start > cur));
+  if (!spots.length) return;
+  const line = document.createElement("div"); line.className = "q-drop"; document.body.appendChild(line);
+  let before = null; A.dragging = true; item.classList.add("dragging");
   const move = ev => {
-    const dy = ev.clientY - y0, c = top[from] + H / 2 + dy; item.style.transform = "translateY(" + dy + "px)"; to = from;
-    for (let i = 0; i < from; i++) { if (c < top[i] + hh[i] / 2) { to = i; break; } }
-    if (to === from) for (let i = items.length - 1; i > from; i--) { if (c > top[i] + hh[i] / 2) { to = i; break; } }
-    items.forEach((x, i) => { if (x !== item) x.style.transform = from < to && i > from && i <= to ? "translateY(" + (-H) + "px)" : from > to && i < from && i >= to ? "translateY(" + H + "px)" : ""; });
+    item.style.transform = "translateY(" + (ev.clientY - y0) + "px)";
+    const rs = spots.map(x => [x, x.getBoundingClientRect()]).sort((a, b) => a[1].top - b[1].top);
+    const hit = rs.find(r => ev.clientY < r[1].top + r[1].height / 2), last = rs[rs.length - 1];
+    const at = hit ? hit[1].top : last[1].bottom, box = (hit || last)[1];
+    before = hit ? +hit[0].dataset.start : +last[0].dataset.end + 1;
+    const same = before === s0 || before === e0 + 1; // where it is already
+    line.hidden = same; line.style.top = (at - 1) + "px"; line.style.left = box.left + "px"; line.style.width = box.width + "px";
+    if (same) before = null;
   };
   const up = () => {
     document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up);
-    items.forEach(x => { x.style.transform = ""; }); item.classList.remove("dragging"); A.dragging = false;
-    if (to === from) return;
-    const tgt = to > from ? items[to + 1] : items[to], last = items[items.length - 1], ix = [];
-    for (let i = +item.dataset.start; i <= +item.dataset.end; i++) ix.push(i);
-    item.parentNode.insertBefore(item, tgt || last.nextSibling); // at once; the server's answer redraws it
-    qDo("move", { indexes: ix, to: { before: tgt ? +tgt.dataset.start : +last.dataset.end + 1 } }); // past the album's last disc: just after its last song
+    line.remove(); item.style.transform = ""; item.classList.remove("dragging"); A.dragging = false;
+    if (before === null) return;
+    const ix = []; for (let i = s0; i <= e0; i++) ix.push(i);
+    item.style.opacity = ".4"; // until the server's answer redraws the queue
+    qDo("move", { indexes: ix, to: { before: before } }); // past the queue's last song: the end
   };
   document.addEventListener("pointermove", move); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
 });

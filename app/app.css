@@ -2280,6 +2280,7 @@ h3 .q-link { text-decoration: none; }
 .qd-grip { width: 28px; height: 40px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--faint); touch-action: none; cursor: grab; margin-left: -6px; }
 .qd-grip + * { margin-left: 4px; }
 .qd-grip.ph { visibility: hidden; cursor: default; }
+.q-drop { position: fixed; z-index: 30; height: 3px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 10px var(--accent); pointer-events: none; } /* where a dragged disc lands */
 .qs-keep .ic { width: 14px; height: 14px; color: var(--accent); }
 .qs-ck { flex: none; width: 26px; height: 26px; margin-right: 4px; border-radius: 50%; border: 1.5px solid var(--faint); display: flex; align-items: center; justify-content: center; color: transparent; }
 .qs-ck .ic { width: 16px; height: 16px; }
