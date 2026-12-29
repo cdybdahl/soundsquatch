@@ -13,6 +13,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 JSC = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
 HAZARDS = [(r"\(\?<[=!]", "a regex lookbehind"), (r"\.findLast(Index)?\(", "findLast"), (r"\.toSorted\(|\.toReversed\(|\.toSpliced\(", "toSorted and its kin"),
            (r"\.at\(-?\d", "Array.at"), (r"\bstructuredClone\(", "structuredClone"), (r"Object\.groupBy\(", "Object.groupBy"), (r"\.replaceAll\(", "replaceAll")]
+# the stylesheet's: a declaration older Safari can't read is dropped whole, and a custom property holding one (--gut) empties
+# every rule that uses it. An iPad Mini 2 stops at Safari 12: Now Playing lost its padding and ran off the screen (2026-12-29).
+CSS_HAZARDS = [(r"\bclamp\(", "clamp() (Safari 13.1): write max(least, min(preferred, most))"),
+               (r"(?<![\w-])inset\s*:", "inset (Safari 14.1): write top, right, bottom and left")]
 
 
 def main():
@@ -27,6 +31,11 @@ def main():
             out = subprocess.run([JSC, "-e", f'try {{ checkSyntax("{path}"); }} catch (e) {{ print(String(e)); }}'], capture_output=True, text=True, timeout=60).stdout.strip()
             if out:
                 problems.append(f"{name}: does not parse in Safari's engine: {out[:160]}")
+    for path in sorted(glob.glob(os.path.join(HERE, "app", "*.css"))):
+        name, css = os.path.relpath(path, HERE), open(path).read()
+        for pattern, what in CSS_HAZARDS:
+            for m in re.finditer(pattern, css):
+                problems.append(f"{name}:{css[:m.start()].count(chr(10)) + 1}: {what}, which older Safari cannot read")
     if not os.path.exists(JSC):
         print("  syntax check skipped: JavaScriptCore's jsc is not on this machine")
     tests = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", os.path.join(HERE, "tests"), "-q"], capture_output=True, text=True, timeout=300, cwd=HERE)
