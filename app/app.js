@@ -6477,15 +6477,41 @@ function qSingle(b, st, tm) {
       ${b.better && up ? `<button class="qb-better" data-act="qbSwap" data-v="${esc(bid)}">${swapWords(b.better)}${b.better.source && b.better.source !== "local" ? ` <em>${esc(SVC_NAME(b.better.source))}</em>` : ""}</button>` : ""}${trStars(r.id, r.rating)}${r._keep ? `<span class="qs-keep" title="${T("Pinned")}">${icon("pin")}</span>` : ""}<span class="qs-d">${mmss(r.duration)}</span>
       <button class="nx-x" data-act="qbMore" data-v="${esc(bid)}" aria-label="${T("More")}">${icon("more")}</button></div></div>`;
 }
+// an album on more than one disc, its discs as the queue holds them: each run of songs from one disc, its subtitle
+// ("Noel", "Hark!"), and its own cover where the discs' covers differ (mikes, 2026-12: Songs for Christmas, five EPs in a box)
+function qDiscs(b) {
+  if (b.n < 2) return [];
+  const runs = [];
+  b.rows.forEach(r => {
+    const d = +r.disc || 1, last = runs[runs.length - 1];
+    if (last && last.disc === d) { last.rows.push(r); if (!last.sub) last.sub = r.discsubtitle || ""; } else runs.push({ disc: d, sub: r.discsubtitle || "", rows: [r] });
+  });
+  if (new Set(runs.map(x => x.disc)).size < 2) return [];
+  const arts = new Set(runs.map(x => trackArt(x.rows[0], 80)));
+  runs.forEach(x => { x.art = arts.size > 1 ? trackArt(x.rows[0], 80) : ""; });
+  return runs;
+}
+// a disc's line above its songs: its cover, Disc 2 and its subtitle, its songs and minutes; a disc still to come has a menu
+function qDiscHead(b, d, k, st) {
+  const bid = esc(qBid(b)), ix = d.rows.map(qIdx), up = ix.every(i => i > st.cur), dur = d.rows.reduce((t, r) => t + (+r.duration || 0), 0);
+  const ck = A.qSelect && up ? `<button class="qs-ck ${ix.every(i => A.qSel.has(i)) ? "on" : ""}" data-act="qPickDisc" data-v="${bid}" data-k="${k}" aria-label="${T("Select the disc")}">${icon("check")}</button>` : "";
+  return `<div class="qd">${ck}${d.art ? `<img class="qd-art" loading="lazy" src="${esc(d.art)}" alt="">` : ""}<span class="qd-w"><b>${T("Disc {n}", { n: d.disc })}${d.sub ? `<span class="disc-sub">${esc(d.sub)}</span>` : ""}</b><em>${nn(d.rows.length, "song")} &middot; ${qSpan(dur)}</em></span>
+    ${up ? `<button class="nx-x" data-act="qdMore" data-v="${bid}" data-k="${k}" aria-label="${T("More")}">${icon("more")}</button>` : ""}</div>`;
+}
+const qDiscAt = (bid, k) => { const b = qBlockOf(bid); return b ? qDiscs(b)[+k] : null; };
 function qBlock(b, st, tm, open) {
   if (b.n === 1) return qSingle(b, st, tm);
   const bid = qBid(b), q = (A.qFind || "").trim().toLowerCase(), first = b.rows.find(r => qIdx(r) > st.cur), when = first ? tm.map[qIdx(first)] : 0;
   const rows = q ? b.rows.filter(r => qMatch(r, b, q)) : b.rows; // folded is folded, the album playing too: all of it (Chad, 2026-12-21)
+  // one disc of a set on its own (sent to the end, or queued by itself): which one, by its number and name
+  const d0 = +b.rows[0].disc || 1, dsub = (b.rows.find(r => r.discsubtitle) || {}).discsubtitle || "";
+  const lone = b.rows.every(r => (+r.disc || 1) === d0) && (d0 > 1 || dsub) ? T("Disc {n}", { n: d0 }) + (dsub ? ": " + esc(dsub) : "") : "";
+  const discs = qDiscs(b), nDiscs = new Set(discs.map(x => x.disc)).size, songs = () => discs.length && !q ? discs.map((d, k) => qDiscHead(b, d, k, st) + d.rows.map(r => qRow(r, b, tm, st)).join("")).join("") : rows.map(r => qRow(r, b, tm, st)).join("");
     const nowAt = b.state === "now" && !open && !q ? b.rows.findIndex(r => qIdx(r) === st.cur) : -1;
   // every album header three lines: the album, its artist, its songs and minutes; the album playing, folded, says there
   // which song and how far along instead (Chad, 2026-12-21)
   const sub = esc(b.artist) + `</em><em class="qb-meta${nowAt >= 0 ? " qb-now" : ""}">` + (nowAt >= 0 ? [esc(b.rows[nowAt].title || ""), T("{n} of {total}", { n: nowAt + 1, total: b.n }), T("{done} of {all} min", { done: Math.floor((b.rows.slice(0, nowAt).reduce((t2, r) => t2 + (+r.duration || 0), 0) + (+st.time || 0)) / 60), all: Math.round(b.dur / 60) })].join(" &middot; ")
-    : [nn(b.n, "song"), qSpan(b.dur)].join(" &middot; "));
+    : [discs.length ? nn(nDiscs, "disc") : lone, nn(b.n, "song"), qSpan(b.dur)].filter(Boolean).join(" &middot; "));
   const art = trackArt(b.art, 120), up = b.rows.filter(r => qIdx(r) > st.cur);
   const ck = A.qSelect && up.length ? `<button class="qs-ck ${up.every(r => A.qSel.has(qIdx(r))) ? "on" : ""}" data-act="qPickBlock" data-v="${esc(bid)}" aria-label="${T("Select the album")}">${icon("check")}</button>` : "";
   const grip = b.state === "next" ? `<span class="qb-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : A.qSelect ? "" : `<span class="qb-grip ph"></span>`;
@@ -6493,7 +6519,7 @@ function qBlock(b, st, tm, open) {
     <div class="qb-h">${ck}${grip}<button class="qb-t" data-act="qbToggle" data-v="${esc(bid)}"><span class="qb-sleeve">${art ? `<img class="qb-art" loading="lazy" src="${esc(art)}" alt="">` : `<span class="qb-art noimg"></span>`}</span><span class="qb-w"><b><span class="qb-kind">${icon("disc")}</span>${esc(b.album || b.rows[0].title || "")}</b><em>${sub}</em></span></button>
       ${b.better && up.length ? `<button class="qb-better" data-act="qbSwap" data-v="${esc(bid)}">${swapWords(b.better)}${b.better.source && b.better.source !== "local" ? ` <em>${esc(SVC_NAME(b.better.source))}</em>` : ""}</button>` : ""}${b.keep ? `<span class="qs-keep" title="${T("Pinned")}">${icon("pin")}</span>` : ""}${when && b.state === "next" ? `<span class="qs-t">${qWhen(tm, when)}</span>` : ""}
       <button class="nx-x" data-act="qbMore" data-v="${esc(bid)}" aria-label="${T("More")}">${icon("more")}</button><button class="nx-x qb-chev" data-act="qbToggle" data-v="${esc(bid)}" aria-label="${T("Show the songs")}">${icon("down")}</button></div>
-    <div class="qb-songs" ${open || q ? "" : "hidden"}>${open || q ? rows.map(r => qRow(r, b, tm, st)).join("") : ""}</div></div>`;
+    <div class="qb-songs" ${open || q ? "" : "hidden"}>${open || q ? songs() : ""}</div></div>`;
 }
 // what a change touched, by name: "XO", "Spangle and 2 more" (falling back on a count where it kept no names)
 const qNames = (r, w) => { const n = r.names || []; return !n.length ? w : n.length === 1 ? `“${n[0]}”` : T("“{first}” and {n} more", { first: n[0], n: n.length - 1 }); };
@@ -6675,6 +6701,26 @@ Object.assign(ACT, {
     if (v === "split") return qDo("loose", { indexes: b.rows.map(r => +r["playlist index"]), on: true });
     if (v === "join") return qDo("loose", { indexes: [b.start], on: false });
     if (v === "playlist") { A.plUrls = b.rows.map(r => r.url).filter(Boolean); return openPlaylistPicker("urls"); }
+  },
+  // a disc of an album in the queue (mikes): selected, or its menu: next, last, before or after the disc beside it, out
+  qPickDisc: (v, t) => { const d = qDiscAt(v, t.dataset.k); if (!d) return; const ix = d.rows.map(qIdx), all = ix.every(i => A.qSel.has(i)); ix.forEach(i => (all ? A.qSel.delete(i) : A.qSel.add(i))); qBodyDraw(); },
+  qdMore: (v, t) => {
+    const b = qBlockOf(v), k = +t.dataset.k, discs = b ? qDiscs(b) : [], d = discs[k]; if (!d) return;
+    const cur = A.qSt.cur, prev = discs[k - 1], next = discs[k + 1], dur = d.rows.reduce((s, r) => s + (+r.duration || 0), 0);
+    const name = T("Disc {n}", { n: d.disc }) + (d.sub ? ": " + d.sub : "");
+    openSheet(`<div data-qd="${esc(v)}" data-k="${k}" data-queue="${qIdx(d.rows[0])}"><div class="kicker">${T("In the queue")}</div>${qMenuHead(name, b.artist, b.album, b.lib, [nn(d.rows.length, "song"), qSpan(dur)])}
+      ${qTopRow([qIdx(d.rows[0]) > cur + 1 ? qTopBtn("qdDo", "next", "next_up", T("Spin next")) : "", qTopBtn("qdDo", "end", "move", T("End of the queue"))])}
+      <div class="acts col">${prev && qIdx(prev.rows[0]) > cur ? qRowBtn("qdDo", "before", "up", T("Before disc {n}", { n: prev.disc })) : ""}${next ? qRowBtn("qdDo", "after", "down", T("After disc {n}", { n: next.disc })) : ""}${qRowBtn("qdDo", "playlist", "plus", T("Add to a playlist"))}</div>
+      <div class="acts col">${qRowBtn("qdDo", "remove", "trash", T("Take the disc out"), "danger")}</div></div>`);
+  },
+  qdDo: (v, t) => {
+    const box = t.closest("[data-qd]"), b = qBlockOf(box.dataset.qd), k = +box.dataset.k, discs = b ? qDiscs(b) : [], d = discs[k]; closeSheet(); if (!d) return;
+    const ix = d.rows.map(qIdx);
+    if (v === "next" || v === "end") return qDo("move", { indexes: ix, to: v });
+    if (v === "before") return qDo("move", { indexes: ix, to: { before: qIdx(discs[k - 1].rows[0]) } });
+    if (v === "after") { const after = discs[k + 2]; return qDo("move", { indexes: ix, to: { before: after ? qIdx(after.rows[0]) : qIdx(discs[k + 1].rows[discs[k + 1].rows.length - 1]) + 1 } }); } // past the disc after it: before the one after that, or just past the album's last song
+    if (v === "remove") return qDo("remove", { indexes: ix });
+    if (v === "playlist") { A.plUrls = d.rows.map(r => r.url).filter(Boolean); return openPlaylistPicker("urls"); }
   },
   // a song's menu in the page
   qsMore: v => {

@@ -2265,6 +2265,16 @@ h3 .q-link { text-decoration: none; }
 .qs-d, .qs-t { flex: none; text-align: right; font: 13px var(--sans); font-variant-numeric: tabular-nums; color: var(--faint); }
 .qs-d { min-width: 38px; }
 .qs-t { min-width: 58px; }
+/* a disc of an album in the queue: its cover (where the discs' differ), Disc 2 and its name as the album page has them,
+   its songs and minutes, its menu; the songs under it as ever */
+.qd { display: flex; align-items: center; padding: 14px 0 8px; border-top: 1px solid var(--rule); }
+.qd > * + * { margin-left: 12px; } /* not gap: Safari before 14.1 ignores it in a flex row */
+.qd-art { width: 40px; height: 40px; border-radius: 4px; object-fit: cover; flex: none; background: var(--bg3); box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
+.qd-w { flex: 1; min-width: 0; }
+.qd-w b { display: block; font: 600 11.5px var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qd-w b .disc-sub { margin-left: 10px; font-size: 15px; }
+.qd-w em { display: block; margin-top: 2px; font: italic 13px var(--serif); color: var(--dim); }
+.qd .nx-x { margin-left: auto; }
 .qs-keep .ic { width: 14px; height: 14px; color: var(--accent); }
 .qs-ck { flex: none; width: 26px; height: 26px; margin-right: 4px; border-radius: 50%; border: 1.5px solid var(--faint); display: flex; align-items: center; justify-content: center; color: transparent; }
 .qs-ck .ic { width: 16px; height: 16px; }

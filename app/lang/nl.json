@@ -1544,5 +1544,14 @@
  "When {room} is quiet": "Als het stil is in {room}",
  "then": "dan",
  "Add a room": "Kamer toevoegen",
- "Page {n} of {pages}": "Pagina {n} van {pages}"
+ "Page {n} of {pages}": "Pagina {n} van {pages}",
+ "Disc {n}": "Schijf {n}",
+ "Select the disc": "De schijf selecteren",
+ "Before disc {n}": "Voor schijf {n}",
+ "After disc {n}": "Na schijf {n}",
+ "Take the disc out": "De schijf eruit halen",
+ "#disc": {
+  "one": "schijf",
+  "other": "schijven"
+ }
 }
