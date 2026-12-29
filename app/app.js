@@ -6495,7 +6495,8 @@ function qDiscs(b) {
 function qDiscHead(b, d, k, st) {
   const bid = esc(qBid(b)), ix = d.rows.map(qIdx), up = ix.every(i => i > st.cur), dur = d.rows.reduce((t, r) => t + (+r.duration || 0), 0);
   const ck = A.qSelect && up ? `<button class="qs-ck ${ix.every(i => A.qSel.has(i)) ? "on" : ""}" data-act="qPickDisc" data-v="${bid}" data-k="${k}" aria-label="${T("Select the disc")}">${icon("check")}</button>` : "";
-  return `<div class="qd">${ck}${d.art ? `<img class="qd-art" loading="lazy" src="${esc(d.art)}" alt="">` : ""}<span class="qd-w"><b>${T("Disc {n}", { n: d.disc })}${d.sub ? `<span class="disc-sub">${esc(d.sub)}</span>` : ""}</b><em>${nn(d.rows.length, "song")} &middot; ${qSpan(dur)}</em></span>
+  const grip = A.qSelect ? "" : up ? `<span class="qd-grip" aria-label="${T("Drag to reorder")}">${icon("grip")}</span>` : `<span class="qd-grip ph"></span>`; // the disc playing keeps its place in line with the others
+  return `<div class="qd">${ck}${grip}${d.art ? `<img class="qd-art" loading="lazy" src="${esc(d.art)}" alt="">` : ""}<span class="qd-w"><b>${T("Disc {n}", { n: d.disc })}${d.sub ? `<span class="disc-sub">${esc(d.sub)}</span>` : ""}</b><em>${nn(d.rows.length, "song")} &middot; ${qSpan(dur)}</em></span>
     ${up ? `<button class="nx-x" data-act="qdMore" data-v="${bid}" data-k="${k}" aria-label="${T("More")}">${icon("more")}</button>` : ""}</div>`;
 }
 const qDiscAt = (bid, k) => { const b = qBlockOf(bid); return b ? qDiscs(b)[+k] : null; };
@@ -6506,7 +6507,7 @@ function qBlock(b, st, tm, open) {
   // one disc of a set on its own (sent to the end, or queued by itself): which one, by its number and name
   const d0 = +b.rows[0].disc || 1, dsub = (b.rows.find(r => r.discsubtitle) || {}).discsubtitle || "";
   const lone = b.rows.every(r => (+r.disc || 1) === d0) && (d0 > 1 || dsub) ? T("Disc {n}", { n: d0 }) + (dsub ? ": " + esc(dsub) : "") : "";
-  const discs = qDiscs(b), nDiscs = new Set(discs.map(x => x.disc)).size, songs = () => discs.length && !q ? discs.map((d, k) => qDiscHead(b, d, k, st) + d.rows.map(r => qRow(r, b, tm, st)).join("")).join("") : rows.map(r => qRow(r, b, tm, st)).join("");
+  const discs = qDiscs(b), nDiscs = new Set(discs.map(x => x.disc)).size, songs = () => discs.length && !q ? discs.map((d, k) => `<div class="qdisc" data-start="${qIdx(d.rows[0])}" data-end="${qIdx(d.rows[d.rows.length - 1])}">${qDiscHead(b, d, k, st)}${d.rows.map(r => qRow(r, b, tm, st)).join("")}</div>`).join("") : rows.map(r => qRow(r, b, tm, st)).join("");
     const nowAt = b.state === "now" && !open && !q ? b.rows.findIndex(r => qIdx(r) === st.cur) : -1;
   // every album header three lines: the album, its artist, its songs and minutes; the album playing, folded, says there
   // which song and how far along instead (Chad, 2026-12-21)
@@ -6791,6 +6792,32 @@ document.addEventListener("pointerdown", e => {
     const tgt = to > from ? blks[to + 1] : blks[to];
     list.insertBefore(blk, tgt || null); // at once; the server's answer redraws it
     qDo("move", { indexes: ix, to: tgt ? { before: +tgt.dataset.start } : "end" });
+  };
+  document.addEventListener("pointermove", move); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
+});
+// a disc dragged by its grip to a new place among its album's discs still to come (mikes: reorder a box set by its discs);
+// to somewhere else in the queue, its menu's Spin next and End of the queue
+document.addEventListener("pointerdown", e => {
+  const g = e.target.closest && e.target.closest(".qd-grip"); if (!g || !A.qSt) return;
+  e.preventDefault();
+  const item = g.closest(".qdisc"), cur = A.qSt.cur, items = Array.prototype.slice.call(item.parentNode.children).filter(x => x.classList.contains("qdisc") && +x.dataset.start > cur);
+  const from = items.indexOf(item); if (from < 0) return;
+  const top = items.map(x => x.offsetTop), hh = items.map(x => x.offsetHeight), H = hh[from], y0 = e.clientY;
+  let to = from; A.dragging = true; item.classList.add("dragging");
+  const move = ev => {
+    const dy = ev.clientY - y0, c = top[from] + H / 2 + dy; item.style.transform = "translateY(" + dy + "px)"; to = from;
+    for (let i = 0; i < from; i++) { if (c < top[i] + hh[i] / 2) { to = i; break; } }
+    if (to === from) for (let i = items.length - 1; i > from; i--) { if (c > top[i] + hh[i] / 2) { to = i; break; } }
+    items.forEach((x, i) => { if (x !== item) x.style.transform = from < to && i > from && i <= to ? "translateY(" + (-H) + "px)" : from > to && i < from && i >= to ? "translateY(" + H + "px)" : ""; });
+  };
+  const up = () => {
+    document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); document.removeEventListener("pointercancel", up);
+    items.forEach(x => { x.style.transform = ""; }); item.classList.remove("dragging"); A.dragging = false;
+    if (to === from) return;
+    const tgt = to > from ? items[to + 1] : items[to], last = items[items.length - 1], ix = [];
+    for (let i = +item.dataset.start; i <= +item.dataset.end; i++) ix.push(i);
+    item.parentNode.insertBefore(item, tgt || last.nextSibling); // at once; the server's answer redraws it
+    qDo("move", { indexes: ix, to: { before: tgt ? +tgt.dataset.start : +last.dataset.end + 1 } }); // past the album's last disc: just after its last song
   };
   document.addEventListener("pointermove", move); document.addEventListener("pointerup", up); document.addEventListener("pointercancel", up);
 });
