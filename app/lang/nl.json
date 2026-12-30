@@ -1553,5 +1553,8 @@
  "#disc": {
   "one": "schijf",
   "other": "schijven"
- }
+ },
+ "Add to existing": "Aan een bestaande toevoegen",
+ "Create new station": "Nieuwe zender maken",
+ "Add to station": "Aan zender toevoegen"
 }

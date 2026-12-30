@@ -2537,13 +2537,21 @@ function stationPreview(k, over, tries) {
 
 // an artist among a station's seeds, anywhere: the + is lit
 const isSeed = name => !!(A.stations && name && A.stations.stations.some(st => st.seeds.some(x => norm(x) === norm(name))));
-function seedSheet(name) {
+function seedSheet(name) { // stations to add the artist to, or a new one; nothing changes until the button at the foot
   const list = (A.stations && A.stations.stations) || [];
   openSheet(`<div class="kicker">${T("Station seed")}</div><h3>${esc(name)}</h3>
-    <div class="gpicks" data-artist="${esc(name)}">${list.map(st => `<button class="gpick ${st.seeds.some(x => norm(x) === norm(name)) ? "on" : ""}" data-act="seedToggle" data-v="${esc(st.key)}">${esc(st.name)}</button>`).join("")}</div>
-    <div class="seed-add"><input id="st-new" type="text" maxlength="60" placeholder="${T("New station")}" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn ghost" data-act="seedNewStation" data-v="${esc(name)}">${T("Add")}</button></div>
-    <p class="plan-note">${T("Highlighted stations use this artist as a seed. Tap a station to add or remove them. A new station starts with them as its seed.")}</p><div class="acts col"><button class="btn ghost" data-act="closeSheet">${T("Done")}</button></div>`);
-  $("#st-new").addEventListener("keydown", e => { if (e.key === "Enter") ACT.seedNewStation(name); });
+    ${list.length ? `<div class="seed-lbl">${T("Add to existing")}</div><div class="gpicks" data-artist="${esc(name)}">${list.map(st => { const was = st.seeds.some(x => norm(x) === norm(name)); return `<button class="gpick ${was ? "on" : ""}" data-was="${was ? 1 : ""}" data-act="seedToggle" data-v="${esc(st.key)}">${esc(st.name)}</button>`; }).join("")}</div>` : ""}
+    <div class="seed-add"><input id="st-new" type="text" maxlength="60" placeholder="${T("Create new station")}" autocomplete="off" autocorrect="off" spellcheck="false"></div>
+    <p class="plan-note">${T("Highlighted stations use this artist as a seed. Tap a station to add or remove them. A new station starts with them as its seed.")}</p><div class="acts col"><button class="btn" id="seed-go" data-act="seedGo" data-v="${esc(name)}">${T("Done")}</button></div>`);
+  const input = $("#st-new");
+  input.addEventListener("input", seedLabel);
+  input.addEventListener("keydown", e => { if (e.key === "Enter") ACT.seedGo(name); });
+}
+// the foot button says what it will do: a new name typed creates that station, a newly picked station gets the artist
+function seedLabel() {
+  const go = $("#seed-go"), input = $("#st-new"); if (!go || !input) return;
+  const added = Array.from(document.querySelectorAll("#sheet .gpick")).some(b => b.classList.contains("on") && !b.dataset.was);
+  go.textContent = input.value.trim() ? T("Create new station") : added ? T("Add to station") : T("Done");
 }
 function stationEdit(body, words) {
   return api("/api/station-edit", body).then(r => { if (r.error) { toast(r.error); return r; } return loadStations().then(() => { if (words) toast(words); redrawDiscover(); redrawStations(); return r; }); });
@@ -5222,22 +5230,24 @@ const ACT = {
     if (v === "ma") maSettings($("#ma-body", box));
     Array.from(box.querySelectorAll(".set-tabs button")).forEach(b => b.classList.toggle("on", b.dataset.v === v)); main().scrollTop = 0; },
   seedSheet: v => { if (!v) return; (A.stations ? Promise.resolve() : loadStations()).then(() => seedSheet(v)); },
-  seedNewStation: v => {
-    const title = ($("#st-new").value || "").replace(/\s+/g, " ").trim(); if (!title) return;
-    const have = ((A.stations && A.stations.stations) || []).find(st => norm(st.name) === norm(title));
-    (have ? Promise.resolve({ key: have.key }) : api("/api/station-edit", { what: "new", name: title })).then(r => {
-      if (r.error) return toast(r.error);
-      return stationEdit({ what: "add", key: r.key, artist: v }, `${v} seeds ${title}`).then(() => {
-        seedSheet(v); Array.from(document.querySelectorAll(".seed-btn")).forEach(b => b.classList.toggle("on", isSeed(b.dataset.v)));
+  seedToggle: (v, t) => { t.classList.toggle("on"); seedLabel(); },
+  seedGo: v => {
+    const title = (($("#st-new") || {}).value || "").replace(/\s+/g, " ").trim(), picks = Array.from(document.querySelectorAll("#sheet .gpick"));
+    const edits = picks.filter(b => b.classList.contains("on") !== !!b.dataset.was).map(b => ({ what: b.classList.contains("on") ? "add" : "remove", key: b.dataset.v, artist: v, name: b.textContent }));
+    const have = title && ((A.stations && A.stations.stations) || []).find(st => norm(st.name) === norm(title));
+    const made = !title ? Promise.resolve(null) : have ? Promise.resolve({ key: have.key }) : api("/api/station-edit", { what: "new", name: title });
+    made.then(r => {
+      if (r && r.error) return toast(r.error);
+      if (r && r.key && !edits.some(e => e.key === r.key)) edits.push({ what: "add", key: r.key, artist: v, name: title });
+      if (!edits.length) return closeSheet();
+      closeSheet();
+      return edits.reduce((go, e) => go.then(() => api("/api/station-edit", { what: e.what, key: e.key, artist: e.artist })), Promise.resolve()).then(() => loadStations()).then(() => {
+        redrawDiscover(); redrawStations();
+        Array.from(document.querySelectorAll(".seed-btn")).forEach(b => b.classList.toggle("on", isSeed(b.dataset.v)));
+        const adds = edits.filter(e => e.what === "add").map(e => e.name), offs = edits.filter(e => e.what === "remove").map(e => e.name);
+        toast(adds.length ? `${v} seeds ${adds.join(", ")}` : `${v} is off ${offs.join(", ")}`);
       });
     }).catch(() => toast(T("The server didn't answer")));
-  },
-  seedToggle: (v, t) => {
-    const name = t.parentNode.dataset.artist, add = !t.classList.contains("on");
-    t.classList.toggle("on", add);
-    stationEdit({ what: add ? "add" : "remove", key: v, artist: name }, add ? `${name} seeds ${t.textContent}` : `${name} is off ${t.textContent}`).then(() => {
-      Array.from(document.querySelectorAll(".seed-btn")).forEach(b => b.classList.toggle("on", isSeed(b.dataset.v)));
-    });
   },
   seedRemove: v => { const k = $("#sheet [data-station]").dataset.station; stationEdit({ what: "remove", key: k, artist: v }).then(() => openStation(k)); },
   stationRename: () => {
