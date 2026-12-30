@@ -333,7 +333,7 @@ document.addEventListener("error", e => {
   const src = (img.getAttribute("src") || "").replace(/[?&]r=\d+$/, "");
   if (!/\/cover\/|\/img\?/.test(src)) return;
   const n = +(img.dataset.retry || 0);
-  if (n >= 3) { if (/\/cover\//.test(src)) img.src = NO_COVER; return; }
+  if (n >= 3) { img.src = NO_COVER; return; } // a service's cover that never came too (Lettuce's "No" on the wall, 2026-12-30)
   img.dataset.retry = n + 1;
   setTimeout(() => { img.src = src + (src.indexOf("?") < 0 ? "?" : "&") + "r=" + (n + 1); }, [2000, 5000, 10000][n]);
 }, true);
@@ -629,10 +629,13 @@ const albumsBy = name => (A.byArtist.get(ak(name)) || []).slice().sort((a, b) =>
 /* a profile asked for and not answered (a request lost in a restart, a proxy holding it): asked again rather than the
    page turning its disc for ever */
 const answered = (pr, ms) => Promise.race([pr, new Promise((ok, no) => setTimeout(() => no(new Error("no answer")), ms))]);
+const PROFILE_FRESH = 30 * 60 * 1000;
 function profile(name) {
   const k = norm(name);
   const have = A.profiles.get(k);
-  if (have && (!have.partial || Date.now() - have._at < 1200)) return have._p || Promise.resolve(have);
+  // kept a while, then asked again: the server fills in what it lacked (MusicBrainz busy when the wall first asked had
+  // Lettuce's records with no years for days, the wall never reloading; 2026-12-30)
+  if (have && (have.partial ? Date.now() - have._at < 1200 : Date.now() - have._at < PROFILE_FRESH)) return have._p || Promise.resolve(have);
   const p = answered(api("/api/artist?name=" + encodeURIComponent(name)), 15000).then(d => { d._at = Date.now(); if (d.rgs) d.rgs.picks = d.rg_picks || {}; A.profiles.set(k, d); return d; })
     .catch(e => { A.profiles.delete(k); throw e; });
   A.profiles.set(k, Object.assign(have || {}, { _p: p, partial: true, _at: Date.now() }));
