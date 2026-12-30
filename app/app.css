@@ -2515,6 +2515,7 @@ h3 .q-link { text-decoration: none; }
 .np-info > .tr-rate { margin: 2px 0 6px -6px; }
 .trk-rate { display: inline-flex; margin-left: auto; margin-right: 10px; }
 .trk-rate:empty { display: none; }
+.trk .mk:empty { display: none; } /* the retired heart's place: no gap kept for it */
 .song .tr-rate, .plrow .tr-rate { margin-left: auto; }
 .hrow .tr-rate { margin: 0 8px; }
 @media (max-width: 760px) { .tr-rate:not(.full) .star { width: 17px; } .tr-rate:not(.full) .star .ic { width: 12px; height: 12px; } } /* a phone's rows: the squatches smaller, the titles room */
@@ -2524,9 +2525,9 @@ h3 .q-link { text-decoration: none; }
 @media (max-width: 760px) { .qm .tr-rate, .trk .trk-rate { margin: 0 6px; } }
 @media (max-width: 760px) { /* a phone's album rows: the squatches on a line of their own under the title, which comes first (it had
   shrunk to "En" beside them; Chad 2026-12-30) */
-  .trk { flex-wrap: wrap; row-gap: 0; }
+  .trk { flex-wrap: wrap; row-gap: 0; column-gap: 10px; }
   .trk .tt { min-width: 0; flex-basis: 0; }
-  .trk .trk-rate:not(:empty) { -webkit-box-ordinal-group: 11; order: 10; flex: 0 0 calc(100% - 39px); margin: -2px 0 -8px 39px; }
+  .trk .trk-rate:not(:empty) { -webkit-box-ordinal-group: 11; order: 10; flex: 0 0 calc(100% - 39px); margin: -2px 0 -8px 36px; }
 }
 @media (max-width: 760px) { /* a phone's song rows: a long title wraps to a second line rather than shrinking to "Concerning T…" */
   .qs-w b, .qm .qb.single .qb-w b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
@@ -2558,3 +2559,11 @@ h3 .q-link { text-decoration: none; }
    (Jeff07971, 2026-12-29). Rules of their own: one selector Firefox can't read would drop the whole rule. */
 input[type=range].vol::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(242, 236, 226, .2); }
 input[type=range].vol::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 11px; background: var(--ink); box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
+@media (max-width: 760px) { /* a phone's buyer's guide: the year a kicker over the title, the title the room the year's column had
+  (it ran a word a line beside its two buttons; 2026-12-30) */
+  .mag-guide li a, .mag-guide button.mag-away { grid-template-columns: 52px minmax(0, 1fr); grid-template-rows: auto auto auto; gap: 0 12px; }
+  .mag-guide li a > img, .mag-guide li a > .noart, .mag-guide button.mag-away img, .mag-guide button.mag-away .noart { grid-row: 1 / 4; grid-column: 1; width: 52px; height: 52px; }
+  .mag-guide li a > .y, .mag-guide button.mag-away .y { grid-row: 1; grid-column: 2; font-size: 11px; letter-spacing: .12em; margin-bottom: 2px; }
+  .mag-guide li a > b, .mag-guide li a > em { grid-column: 2; }
+  .mag-guide b { font-size: 16px; }
+}
